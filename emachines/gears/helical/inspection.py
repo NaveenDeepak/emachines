@@ -8,15 +8,16 @@ from dataclasses import dataclass, field
 
 import numpy as np
 from matplotlib.figure import Figure
+from matplotlib.patches import Circle
 
 from .geometry import HelicalGear
 from .manufacturing import helical_tolerances
 
 # %% auto #0
-__all__ = ['TOLERANCE_PARAMETERS', 'PROCESSES', 'inspection_tolerances', 'class_table', 'achieved_class', 'ProcessSignature',
-           'GearMeasurement', 'evaluation_ranges', 'simulate_measurement', 'evaluate_trace', 'InspectionReport',
-           'evaluate_measurement', 'plot_tester_chart', 'plot_pitch_runout', 'plot_flank_topography',
-           'plot_tooth_deviation']
+__all__ = ['TOLERANCE_PARAMETERS', 'PROCESSES', 'inspection_tolerances', 'class_table', 'achieved_class', 'deviation_sketch',
+           'ProcessSignature', 'GearMeasurement', 'evaluation_ranges', 'simulate_measurement', 'evaluate_trace',
+           'InspectionReport', 'evaluate_measurement', 'plot_tester_chart', 'plot_pitch_runout',
+           'plot_flank_topography', 'plot_tooth_deviation']
 
 # %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0006
 TOLERANCE_PARAMETERS: dict[str, tuple[str, str]] = {
@@ -57,7 +58,258 @@ def achieved_class(g: HelicalGear, key: str, value: float) -> int:
             return A
     return 12
 
-# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0012
+# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0008
+_RED, _BLUE, _GREY, _ORANGE, _BAND = "#d73027", "#4575b4", "#888888", "#e08a00", "#b8322a"
+
+
+def _tooth_flank(z: int, m: float = 1.0, alpha: float = math.radians(20), n: int = 80,
+                 side: str = "left", rot: float = 0.0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    "Schematic spur tooth flank (tooth axis at angle π/2 + rot): points root→tip, outward unit normals and t ∈ [0, 1]."
+    rb, ra, rf = m * z * math.cos(alpha) / 2, m * z / 2 + m, m * z / 2 - 1.25 * m
+    r = np.linspace(max(rb, rf) * 1.0005, ra, n)
+    a_r = np.arccos(rb / r)
+    psi = math.pi / (2 * z) + (math.tan(alpha) - alpha) - (np.tan(a_r) - a_r)
+    sgn = 1 if side == "left" else -1
+    th = np.pi / 2 + rot + sgn * psi
+    P = np.c_[r * np.cos(th), r * np.sin(th)]
+    T = np.gradient(P, axis=0)
+    N = np.c_[T[:, 1], -T[:, 0]]
+    N /= np.linalg.norm(N, axis=1)[:, None]
+    e_th = np.c_[-np.sin(th), np.cos(th)]
+    N *= (sgn * np.sign(np.sum(N * e_th, axis=1)))[:, None]
+    return P, N, (r - r[0]) / (r[-1] - r[0])
+
+
+def _gear_outline(ax, z: int, m: float = 1.0, shifts: np.ndarray | None = None, centre=(0.0, 0.0),
+                  teeth=None, **kw) -> None:
+    "Draw a schematic spur gear outline; tooth k rotated by 2πk/z + shifts[k]."
+    shifts = np.zeros(z) if shifts is None else shifts
+    cx, cy = centre
+    for k in (range(z) if teeth is None else teeth):
+        rot = 2 * np.pi * k / z + shifts[k]
+        L, _, _ = _tooth_flank(z, m, side="left", rot=rot)
+        R, _, _ = _tooth_flank(z, m, side="right", rot=rot)
+        rf = m * z / 2 - 1.25 * m
+        a_l, a_r = (math.atan2(L[0, 1], L[0, 0]), math.atan2(R[0, 1], R[0, 0]))
+        pts = np.r_[[[rf * math.cos(a_r), rf * math.sin(a_r)]], R, L[::-1], [[rf * math.cos(a_l), rf * math.sin(a_l)]]]
+        ax.plot(pts[:, 0] + cx, pts[:, 1] + cy, **kw)
+        nxt = shifts[(k + 1) % z] - shifts[k] + 2 * np.pi / z            # right flank of the next tooth
+        aa = np.linspace(a_l, a_r + nxt, 12)
+        ax.plot(rf * np.cos(aa) + cx, rf * np.sin(aa) + cy, **kw)
+
+
+def _shade(ax, P: np.ndarray, Q: np.ndarray, dev: np.ndarray) -> None:
+    "Fill between design points P and actual points Q, red where material is in excess, blue where missing."
+    for i in range(len(P) - 1):
+        poly = np.array([P[i], P[i + 1], Q[i + 1], Q[i]])
+        ax.fill(*poly.T, color=_RED if dev[i] + dev[i + 1] > 0 else _BLUE, alpha=0.55, lw=0)
+
+
+def _dim_arrow(ax, p0, p1, text: str, color: str = "k", offset=(0, 0), **kw) -> None:
+    ax.annotate("", xy=p1, xytext=p0, arrowprops=dict(arrowstyle="<->", color=color, lw=1.0, shrinkA=0, shrinkB=0))
+    ax.text((p0[0] + p1[0]) / 2 + offset[0], (p0[1] + p1[1]) / 2 + offset[1], text, color=color, ha="center",
+            va="center", fontsize=10, **kw)
+
+
+def _trace_axes(ax, ylabel: str, top: str, bottom: str) -> None:
+    ax.axvline(0, color=_GREY, lw=1.0)
+    ax.set_xlabel("deviation (+ = excess material)  →")
+    ax.set_ylabel(ylabel)
+    ax.set_xticks([]); ax.set_yticks([])
+    ax.text(0.02, 0.99, top, transform=ax.transAxes, va="top", fontsize=8, color="#555")
+    ax.text(0.02, 0.01, bottom, transform=ax.transAxes, va="bottom", fontsize=8, color="#555")
+
+
+def _band_parts(t, y, lo, hi):
+    "Mean line (slope, offset) and residual extremes over [lo, hi]."
+    k = (t >= lo) & (t <= hi)
+    c = np.polyfit(t[k], y[k], 1)
+    res = y[k] - np.polyval(c, t[k])
+    return c, k, res.min(), res.max()
+
+
+def _trace_panel(ax, t: np.ndarray, y: np.ndarray, key: str, lo: float, hi: float, sym: str) -> None:
+    "Tester-chart panel of a trace y(t) with the construction of F, f_f or f_H drawn on it."
+    ax.plot(y, t, color="#1f3f8f", lw=1.3)
+    for v in (lo, hi):
+        ax.plot([-0.16, -0.12], [v, v], color="k", lw=1.2)
+    k = (t >= lo) & (t <= hi)
+    c, _, rmin, rmax = _band_parts(t, y, lo, hi)
+    tt = np.array([lo, hi])
+    if key.startswith("F_"):                                    # total: band of two design lines (vertical)
+        a, b = y[k].min(), y[k].max()
+        for v in (a, b):
+            ax.axvline(v, color=_BAND, lw=1.0, ls="--")
+        _dim_arrow(ax, (a, hi + 0.04), (b, hi + 0.04), f"$F_{{{sym}}}$", _BAND, offset=(0, 0.035))
+    elif key.startswith("f_f"):                                 # form: band parallel to the mean line
+        ax.plot(np.polyval(c, tt), tt, color=_ORANGE, lw=1.2, ls="--")
+        for off in (rmin, rmax):
+            ax.plot(np.polyval(c, tt) + off, tt, color=_BAND, lw=1.0, ls="--")
+        tm = (lo + hi) / 2
+        _dim_arrow(ax, (np.polyval(c, tm) + rmin, tm), (np.polyval(c, tm) + rmax, tm), "", _BAND)
+        ax.text(np.polyval(c, tm) + rmax + 0.02, tm + 0.05, f"$f_{{f{sym}}}$", color=_BAND, fontsize=10)
+    else:                                                       # slope: mean line rise between the range ends
+        ax.plot(np.polyval(c, tt), tt, color=_ORANGE, lw=1.6, ls="--")
+        y0, y1 = float(np.polyval(c, lo)), float(np.polyval(c, hi))
+        for yv, tv in ((y0, lo), (y1, hi)):
+            ax.plot([yv, yv], [tv, hi + 0.06], color=_BAND, lw=0.8, ls=":")
+        _dim_arrow(ax, (y0, hi + 0.05), (y1, hi + 0.05), f"$f_{{H{sym}}}$", _BAND, offset=(0, 0.035))
+    ax.set_xlim(-0.18, 0.18)
+    ax.set_ylim(-0.03, 1.13)
+
+
+def _profile_dev(key: str, t: np.ndarray) -> np.ndarray:
+    wav = 0.022 * np.sin(2 * np.pi * 4.5 * t + 0.4) + 0.010 * np.sin(2 * np.pi * 11 * t + 1.0)
+    slope = 0.10 * (t - 0.5)
+    return {"F_alpha": 0.7 * slope + wav, "f_falpha": 0.15 * slope + 1.4 * wav, "f_Halpha": slope + 0.15 * wav}[key]
+
+
+def _helix_dev(key: str, t: np.ndarray) -> np.ndarray:
+    wav = 0.020 * np.sin(2 * np.pi * 3.2 * t + 0.3) + 0.008 * np.sin(2 * np.pi * 9 * t)
+    slope = 0.10 * (t - 0.5)
+    return {"F_beta": 0.7 * slope + wav, "f_fbeta": 0.15 * slope + 1.4 * wav, "f_Hbeta": slope + 0.15 * wav}[key]
+
+
+def deviation_sketch(key: str) -> Figure:
+    """
+    Schematic of one ISO 1328-1 deviation (key of `TOLERANCE_PARAMETERS`): on the left as it appears on the
+    part, deviation exaggerated and shaded (red = excess material, blue = missing); on the right as the gear
+    tester records it, with the construction that gives the value.
+    """
+    if key not in TOLERANCE_PARAMETERS:
+        raise KeyError(f"unknown deviation {key!r}; choose from {list(TOLERANCE_PARAMETERS)}")
+    fig = Figure(figsize=(11, 4.8))
+    gs = fig.add_gridspec(1, 2, width_ratios=[1.25, 1], wspace=0.12)
+    ax, at = fig.add_subplot(gs[0]), fig.add_subplot(gs[1])
+    name = TOLERANCE_PARAMETERS[key][0]
+    z = 18
+    if key in ("F_alpha", "f_falpha", "f_Halpha"):
+        sym = "\\alpha"
+        for side in ("left", "right"):
+            P, N, t = _tooth_flank(z, 1.0, side=side, n=200)
+            dev = _profile_dev(key, t)
+            Q = P + N * dev[:, None] * 2.2
+            ax.plot(*P.T, color=_GREY, lw=1.6, ls="--")
+            ax.plot(*Q.T, color="k", lw=1.2)
+            _shade(ax, P, Q, dev)
+        _gear_outline(ax, z, teeth=[1, z - 1], color="#bbb", lw=0.8)
+        for r, lab in ((z / 2 + 1, "tip"), (z / 2, "reference circle"), (z / 2 - 1.25, "root")):
+            aa = np.linspace(np.pi / 2 - 1.3 * np.pi / z, np.pi / 2 + 1.3 * np.pi / z, 50)
+            ax.plot(r * np.cos(aa), r * np.sin(aa), color="#ccc", lw=0.6, ls="-.")
+            ax.text(r * np.cos(aa[0]) + 0.05, r * np.sin(aa[0]), lab, fontsize=7, color="#888", va="center")
+        ax.set_xlim(-2.6, 2.9); ax.set_ylim(z / 2 - 1.7, z / 2 + 1.35)
+        ax.set_title("on the tooth: transverse section (deviation exaggerated)", fontsize=9)
+        t = np.linspace(0, 1, 300)
+        _trace_panel(at, t, _profile_dev(key, t), key, 0.08, 0.95, "\\alpha")
+        _trace_axes(at, "roll length ξ (root → tip)", "tip", "start of active profile")
+        at.set_title("tester profile chart (one flank)", fontsize=9)
+    elif key in ("F_beta", "f_fbeta", "f_Hbeta"):
+        sym = "\\beta"
+        tb = math.tan(math.radians(20))
+        zf = np.linspace(0, 1, 200)
+        s = 0.45
+        dev = _helix_dev(key, zf)
+        dev_lo = dev if key != "f_Hbeta" else -dev                      # helix angle error: opposite material sign
+        for base, d_, sgn in ((zf * tb + s, dev, 1), (zf * tb, dev_lo, -1)):
+            P = np.c_[zf, base]
+            Q = np.c_[zf, base + sgn * d_ * 1.6]
+            ax.plot(*P.T, color=_GREY, lw=1.6, ls="--")
+            ax.plot(*Q.T, color="k", lw=1.2)
+            _shade(ax, P, Q, d_)
+        for off in (-1.0, 1.0):
+            ax.plot(zf, zf * tb + off, color="#bbb", lw=0.8); ax.plot(zf, zf * tb + off + s, color="#bbb", lw=0.8)
+        ax.text(0.5, 0.5 * tb + s / 2, "tooth", ha="center", va="center", fontsize=9, color="#555", rotation=20)
+        ax.text(0.02, s + 0.09, "right flank", fontsize=8); ax.text(0.55, 0.55 * tb - 0.12, "left flank", fontsize=8)
+        ax.set_xlabel("face width: face I → face II"); ax.set_yticks([])
+        ax.set_xlim(-0.05, 1.05); ax.set_ylim(-0.45, 1.05)
+        ax.set_title("on the tooth: view onto the pitch cylinder (deviation exaggerated)", fontsize=9)
+        if key == "f_Hbeta":
+            fig.text(0.31, 0.005, "helix angle error: both flank lines turn the same way, so the material sign\n"
+                    "is opposite on left and right. A taper (same sign) makes the tooth thicker at one end.",
+                    ha="center", va="bottom", fontsize=7.5, color="#444")
+        _trace_panel(at, zf, dev, key, 0.05, 0.95, sym)
+        _trace_axes(at, "face position (face I → face II)", "face II", "face I")
+        at.set_title("tester helix chart (one flank)", fontsize=9)
+    elif key in ("f_p", "F_p"):
+        pa = 2 * np.pi / z
+        k_ = np.arange(z)
+        if key == "f_p":
+            shifts = np.where(k_ == 0, 0.16 * pa, 0.0)
+            teeth = [z - 2, z - 1, 0, 1, 2]
+            _gear_outline(ax, z, teeth=teeth, color=_GREY, lw=1.0, ls="--")
+            _gear_outline(ax, z, shifts=shifts, teeth=teeth, color="k", lw=1.2)
+            r = z / 2
+            def lf(k, sh=0.0):                                      # left flank point on the reference circle
+                th = np.pi / 2 + 2 * np.pi * k / z + sh + np.pi / (2 * z)
+                return np.array([r * np.cos(th), r * np.sin(th)])
+            _dim_arrow(ax, lf(z - 1) * 1.14, lf(0) * 1.14, "design $p_t$", _GREY, offset=(0, 0.45))
+            _dim_arrow(ax, lf(z - 1) * 0.86, lf(0, shifts[0]) * 0.86, "actual $p_t + f_{p}$", _BAND, offset=(0, -0.45))
+            ax.set_xlim(-6, 6); ax.set_ylim(r - 3, r + 2.6)
+            ax.set_title("on the gear: one tooth out of place (grey = design positions)", fontsize=9)
+            fpi = np.zeros(z); fpi[0], fpi[1] = 0.16, -0.16
+            rng = np.random.default_rng(3); fpi += rng.normal(0, 0.02, z)
+            j = int(np.argmax(np.abs(fpi)))
+            at.bar(k_ + 1, fpi, color=[_BAND if i == j else "#7a9cc6" for i in k_])
+            at.text(j + 2.0, fpi[j], "← $f_p$ = largest |single pitch deviation|", fontsize=9, va="center")
+            at.set_ylabel("single pitch deviation $f_{pi}$")
+            at.set_ylim(-0.25, 0.27)
+        else:
+            shifts = 0.2 * pa * np.sin(2 * np.pi * k_ / z)
+            _gear_outline(ax, z, color=_GREY, lw=0.8, ls="--")
+            _gear_outline(ax, z, shifts=shifts, color="k", lw=1.0)
+            for k in (z // 4, 3 * z // 4):
+                th0 = np.pi / 2 + 2 * np.pi * k / z
+                aa = np.linspace(th0, th0 + shifts[k], 10)
+                ax.plot((z / 2 + 1.6) * np.cos(aa), (z / 2 + 1.6) * np.sin(aa), color=_BAND, lw=3)
+            ax.plot(0, 0, "k+", ms=10)
+            ax.text(0, -z / 2 - 2.4, "teeth run ahead on one side and behind on the other\n(e.g. eccentric clamping when cut)",
+                    ha="center", va="top", fontsize=8, color="#444")
+            lim = z / 2 + 2.5
+            ax.set_xlim(-lim, lim); ax.set_ylim(-lim - 1.5, lim)
+            ax.set_title("on the gear: tooth positions drift around the gear", fontsize=9)
+            Fpi = 0.12 * np.sin(2 * np.pi * k_ / z) + np.random.default_rng(4).normal(0, 0.01, z)
+            at.plot(k_ + 1, Fpi, "o-", color="#1f3f8f")
+            for v in (Fpi.max(), Fpi.min()):
+                at.axhline(v, color=_BAND, ls="--", lw=1)
+            _dim_arrow(at, (z + 1.2, Fpi.min()), (z + 1.2, Fpi.max()), "$F_p$", _BAND, offset=(0.9, 0))
+            at.set_xlim(0, z + 3)
+            at.set_ylabel("cumulative pitch deviation $F_{pi}$")
+        at.axhline(0, color=_GREY, lw=0.8)
+        at.set_xlabel("tooth number"); at.set_yticks([])
+        at.set_title("tester pitch chart (one flank, all teeth)", fontsize=9)
+    else:                                                       # F_r
+        e = 0.9
+        _gear_outline(ax, z, centre=(0, e), color="k", lw=1.0)
+        ax.add_patch(Circle((0, 0), 2.0, fill=False, lw=1.2))
+        ax.plot(0, 0, "k+", ms=12); ax.plot(0, e, "+", color=_BAND, ms=12)
+        ax.text(2.6, -0.8, "bore = datum axis", fontsize=8); ax.text(2.6, e + 0.3, "centre of the teeth", fontsize=8, color=_BAND)
+        for k in range(z):
+            th = np.pi / 2 + 2 * np.pi * (k + 0.5) / z
+            ax.add_patch(Circle((z / 2 * np.cos(th), z / 2 * np.sin(th) + e), 0.8, color="#7a9cc6", alpha=0.7))
+        for y0, lab in ((z / 2 + e, "largest reading"), (-z / 2 + e, "smallest reading")):
+            ax.annotate(lab, xy=(np.cos(np.pi / 2 + np.pi / z) * z / 2 * 0 + 0, y0 + np.sign(y0) * 0.8),
+                        xytext=(4.5, y0 + np.sign(y0) * 2.0), fontsize=8, arrowprops=dict(arrowstyle="->"))
+        lim = z / 2 + 3.2
+        ax.set_xlim(-lim, lim); ax.set_ylim(-lim + e, lim + e)
+        ax.set_title("on the gear: teeth eccentric to the bore; a ball in every space", fontsize=9)
+        k_ = np.arange(z)
+        rr = e * np.cos(2 * np.pi * (k_ + 0.5) / z) + np.random.default_rng(5).normal(0, 0.06, z)
+        at.bar(k_ + 1, rr, color="#7a9cc6")
+        at.plot(k_ + 1, e * np.cos(2 * np.pi * (k_ + 0.5) / z), color="k", lw=1)
+        for v in (rr.max(), rr.min()):
+            at.axhline(v, color=_BAND, ls="--", lw=1)
+        _dim_arrow(at, (z + 1.2, rr.min()), (z + 1.2, rr.max()), "$F_r$", _BAND, offset=(0.9, 0))
+        at.set_xlim(0, z + 3); at.axhline(0, color=_GREY, lw=0.8)
+        at.set_xlabel("space number"); at.set_ylabel("radial ball position"); at.set_yticks([])
+        at.set_title("runout chart: dial reading per space", fontsize=9)
+    ax.set_aspect("equal")
+    if key not in ("F_beta", "f_fbeta", "f_Hbeta"):
+        ax.axis("off")
+    fig.subplots_adjust(bottom=0.2, top=0.86)
+    fig.suptitle(f"{key}: {name} — {TOLERANCE_PARAMETERS[key][1]}", fontsize=11)
+    return fig
+
+# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0033
 @dataclass(frozen=True)
 class ProcessSignature:
     """
@@ -117,7 +369,7 @@ PROCESSES: dict[str, ProcessSignature] = {
                                             thickness_random=4.0, noise=0.4),
 }
 
-# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0014
+# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0035
 @dataclass
 class GearMeasurement:
     """
@@ -219,7 +471,7 @@ def simulate_measurement(g: HelicalGear, process: str | ProcessSignature = "hobb
     return GearMeasurement(g, f"{ps.name}: {ps.description}", teeth, xi, zf, (xN, xE), (z0, z1),
                            prof, hel, topo, pitch, runout)
 
-# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0017
+# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0038
 def evaluate_trace(x: np.ndarray, y: np.ndarray, lo: float, hi: float) -> dict[str, float]:
     "Total, form and slope deviation [µm] of a trace y(x) over the evaluation range lo..hi (see above)."
     m = (x >= lo) & (x <= hi)
@@ -326,7 +578,7 @@ def evaluate_measurement(m: GearMeasurement, target: int = 6) -> InspectionRepor
         d.append("no systematic deviation stands out; deviations are random and within the class")
     return InspectionReport(g, vals, classes, target, flanks, ecc, d)
 
-# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0022
+# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0043
 def _cls_color(c: int, target: int) -> str:
     return "#2a8a4a" if c <= target else "#b8322a"
 
@@ -383,7 +635,7 @@ def plot_tester_chart(m: GearMeasurement, rep: InspectionReport, scale_um: float
     fig.suptitle(f"Gear z = {g.z}, m_n = {g.mn:g}, β = {math.degrees(g.beta):.2f}° {g.hand} — {m.process}", fontsize=10)
     return fig
 
-# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0027
+# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0048
 def plot_pitch_runout(m: GearMeasurement, rep: InspectionReport) -> Figure:
     "Single and cumulative pitch deviations of both flanks, and radial runout with its eccentricity fit."
     g = m.gear
@@ -418,7 +670,7 @@ def plot_pitch_runout(m: GearMeasurement, rep: InspectionReport) -> Figure:
     fig.tight_layout()
     return fig
 
-# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0030
+# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0051
 def plot_flank_topography(m: GearMeasurement, rep: InspectionReport | None = None) -> Figure:
     "Colour maps of the flank deviation (left and right flank of the first traced tooth)."
     g = m.gear
@@ -440,7 +692,7 @@ def plot_flank_topography(m: GearMeasurement, rep: InspectionReport | None = Non
     fig.tight_layout()
     return fig
 
-# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0033
+# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0054
 def _flank_points(g: HelicalGear, xi: np.ndarray, side: str) -> tuple[np.ndarray, np.ndarray]:
     "Points [mm] of the design transverse flank of the tooth on the +y axis at roll lengths xi, and their outward normals."
     rb = g.db / 2
