@@ -14,6 +14,7 @@ from matplotlib.patches import Polygon, Rectangle, Circle
 from ..manufacturing import iso286_limits
 from .manufacturing import helical_outline, helical_tolerances
 from .design import HelicalDesign, data_sheets
+from .geometry import HelicalGear
 
 # %% auto #0
 __all__ = ['gear_drawing', 'save_drawings']
@@ -315,6 +316,119 @@ def _title(sh: _Sheet, part: str, d: HelicalDesign, scale: float):
     sh.line([[cxs, cys - 1.2], [cxs + 6, cys - 2.2], [cxs + 6, cys + 2.2], [cxs, cys + 1.2], [cxs, cys - 1.2]], lw=_THIN)
 
 # %% ../../../nbs/gears/helical/08_drawing.ipynb #2f200012
+def _tooth_window(g: HelicalGear, P: np.ndarray, n_pitch: float = 1.1) -> tuple[np.ndarray, float]:
+    "Part of the outline P around the tooth nearest the +y axis, rotated so that the tooth is on +y; and that rotation."
+    r = np.hypot(P[:, 0], P[:, 1])
+    th = np.arctan2(P[:, 1], P[:, 0])
+    tip = r > g.da / 2 - 0.05 * g.mn
+    dth = (th[tip] - np.pi / 2 + np.pi) % (2 * np.pi) - np.pi
+    near = np.abs(dth) < np.pi / g.z
+    rot = -float(np.mean(dth[near]))
+    a = (th + rot - np.pi / 2 + np.pi) % (2 * np.pi) - np.pi
+    keep = np.abs(a) <= n_pitch * np.pi / g.z
+    idx = np.flatnonzero(keep)
+    # the window is one contiguous run of the closed outline; start it where the run starts
+    gaps = np.flatnonzero(np.diff(idx) > 1)
+    if len(gaps):
+        idx = np.r_[idx[gaps[0] + 1:], idx[:gaps[0] + 1]]
+    c, s_ = math.cos(rot), math.sin(rot)
+    Q = P[idx] @ np.array([[c, s_], [-s_, c]])
+    return Q[np.argsort(np.arctan2(Q[:, 1], Q[:, 0]))[::-1]], rot
+
+
+def _flank_at(Q: np.ndarray, radius: float, side: int) -> np.ndarray:
+    "Point of the central tooth (x sign `side`) on the given radius, interpolated along the outline window Q."
+    r = np.hypot(Q[:, 0], Q[:, 1])
+    best = None
+    for i in range(len(Q) - 1):
+        if (r[i] - radius) * (r[i + 1] - radius) <= 0 and r[i] != r[i + 1]:
+            p = Q[i] + (Q[i + 1] - Q[i]) * (radius - r[i]) / (r[i + 1] - r[i])
+            if np.sign(p[0]) == side and (best is None or abs(p[0]) < abs(best[0])):
+                best = p
+    return np.array([0.0, radius]) if best is None else best
+
+
+_DETAIL_SCALES = (50.0, 20.0, 10.0, 5.0, 2.0, 1.0)
+
+
+def _tooth_detail(sh: _Sheet, d: HelicalDesign, key: str, x0: float, y0: float, w: float, h: float,
+                  front: tuple[float, float, float]) -> None:
+    """
+    Detail Z: one tooth and its neighbouring spaces in the transverse section at mean thickness, enlarged,
+    with the diameters, tooth thickness, root fillet, active profile and the profile tolerances.
+    Drawn in the field (x0, y0, w, h) [sheet mm]; `front` = (cx, cy, s) of the front view for the Z mark.
+    """
+    g = getattr(d.pair, key)
+    al = d.allowances["allowances"][key]
+    P = helical_outline(g, (al.A_sne + al.A_sni) / 2)
+    Q, rot = _tooth_window(g, P, 1.6)
+    rf, ra = g.df / 2, g.da / 2
+    span_x = 2 * float(np.abs(Q[:, 0]).max())
+    hgt = ra - rf + 0.6 * g.mn
+    S = next((v for v in _DETAIL_SCALES if hgt * v <= h - 17 and span_x * v <= w * 0.58), _DETAIL_SCALES[-1])
+    ox = x0 + span_x / 2 * S + 4                                   # sheet position of the gear axis' x
+    oy = y0 + 13 - (rf - 0.3 * g.mn) * S                             # so that the root sits at the field bottom
+
+    def T(p):
+        p = np.atleast_2d(p)
+        return np.c_[ox + p[:, 0] * S, oy + p[:, 1] * S]
+    sh.line(T(Q), lw=_INK)
+    a_max = float(np.max(np.abs(np.arctan2(Q[:, 0], Q[:, 1]))))
+    t = np.linspace(np.pi / 2 - a_max, np.pi / 2 + a_max, 80)
+    mesh = d.pair.mesh
+    d_Nf = mesh.d_Nf1 if key == "pinion" else mesh.d_Nf2
+    circles = [(g.da, "d_a", "-", _THIN), (g.d, "d", "chain", _THIN), (d_Nf, "d_Nf", "--", _THIN),
+               (g.df, "d_f", "-", _THIN)]
+    if g.db > g.df:
+        circles.append((g.db, "d_b", ":", _THIN))
+    xr = ox + span_x / 2 * S + 3
+    label_y: list[float] = []
+    for D, lab, ls, lw in sorted(circles, key=lambda c: -c[0]):
+        arc = T(np.c_[D / 2 * np.cos(t), D / 2 * np.sin(t)])
+        if ls == "chain":
+            sh.chain(arc)
+        else:
+            sh.line(arc, lw=lw, ls=ls)
+        yl = arc[0, 1]
+        while any(abs(yl - y_) < 3.2 for y_ in label_y):
+            yl -= 3.2
+        label_y.append(yl)
+        sh.line([arc[0], [xr, yl]], lw=_THIN * 0.6)
+        sh.text(xr + 1, yl, f"{lab} = {D:.3f}", size=2.2, va="center")
+    # tooth thickness: chord on the reference circle
+    pl, pr = _flank_at(Q, g.d / 2, -1), _flank_at(Q, g.d / 2, 1)
+    sh.dim(T(pl)[0], T(pr)[0], f"s_t {np.linalg.norm(pr - pl):.3f} (chord)", (0, (ra - g.d / 2) * S + 3))
+    # active profile on the right flank, with the profile tolerance band shown as a thick line
+    r_q = np.hypot(Q[:, 0], Q[:, 1])
+    a_q = np.arctan2(Q[:, 0], Q[:, 1])
+    k = (a_q > 0) & (a_q < 0.75 * np.pi / g.z) & (r_q >= d_Nf / 2) & (r_q <= ra - 0.1 * g.mn)
+    if k.sum() > 2:
+        sh.ax.plot(*T(Q[k]).T, lw=3.0, color="#b8322a", alpha=0.55, solid_capstyle="butt")
+    tol = helical_tolerances(g, d.req.grade)
+    sh.text(x0 + 2, y0 + h - 4,
+            f"Detail Z  {_scale_text(S)}  (transverse section at mean tooth thickness)", size=2.6, weight="bold")
+    note = (f"red: active profile d_Nf {d_Nf:.2f} to tip; class {d.req.grade}: "
+            f"F_α {tol['F_alphaT']:.1f} µm, f_fα {tol['f_falphaT']:.1f} µm, f_Hα ±{tol['f_HalphaT']:.1f} µm")
+    sh.text(x0 + 2, y0 + 2, note, size=2.0)
+    # root fillet
+    a_q = np.arctan2(Q[:, 0], Q[:, 1])
+    root = Q[(a_q < -np.pi / g.z * 0.55) & (a_q > -np.pi / g.z * 1.2)]
+    if len(root):
+        rr = np.hypot(root[:, 0], root[:, 1])
+        pf = root[np.argmin(np.abs(rr - (rf + 0.25 * g.mn)))]
+        F = T(pf)[0]
+        yb = oy + (rf - 0.05 * g.mn) * S - 6                          # below the root circle
+        sh.line([F, [F[0] - 3, yb], [F[0] - 15, yb]], lw=_THIN)
+        sh.text(F[0] - 15, yb + 0.6, f"ρ_f ≈ {g.rho_f * g.mn:.2f}", size=2.0)
+    # mark Z on the front view
+    cx, cy, s = front
+    ang = np.pi / 2 - rot
+    zc = (cx + g.d / 2 * s * math.cos(ang), cy + g.d / 2 * s * math.sin(ang))
+    rz = max(2.2 * g.mn * s, 4.0)
+    sh.ax.add_patch(Circle(zc, rz, fill=False, lw=_THIN, ec="k"))
+    sh.text(zc[0] + rz * 0.8, zc[1] + rz * 0.8, "Z", size=3.0)
+
+
 def gear_drawing(d: HelicalDesign, part: str = "gear") -> Figure:
     "A3 part drawing of the 'pinion' or the 'gear' of a design (see above); returns the matplotlib figure."
     if part not in ("pinion", "gear"):
@@ -334,6 +448,7 @@ def gear_drawing(d: HelicalDesign, part: str = "gear") -> Figure:
         cx = fx + (g.da / 2 + 4) * s + 25 + (shf["gear_from_A"] + bA["width"] / 2 + max(1.5 * d.req.shaft_d1, 15.0)) * s
         _shaft_view(sh, d, cx, 185, s)
         title = "Pinion shaft"
+        _tooth_detail(sh, d, part, 22, 57, 255, 185 - 63 - 57, (fx, 185, s))
     else:
         L_hub = max(hub.get("hub_length", g.b), g.b)
         s = _scale_for(g.da + 8, g.da + 8, 115, 150)
@@ -341,6 +456,7 @@ def gear_drawing(d: HelicalDesign, part: str = "gear") -> Figure:
         fx = 30 + (g.da / 2 + 4) * s
         _front_view(sh, d, part, fx, 180, s)
         _bored_section(sh, d, part, fx + (g.da / 2 + 4) * s + 30 + L_hub / 2 * s + 15, 180, s)
+        _tooth_detail(sh, d, part, 22, 57, 255, 180 - (g.da / 2 + 4) * s - 12 - 57, (fx, 180, s))
         title = "Pinion" if part == "pinion" else "Gear"
     rows = data_sheets(d)[part]
     _table(sh, rows)
