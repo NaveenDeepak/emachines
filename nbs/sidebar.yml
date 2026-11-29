@@ -3,6 +3,10 @@ website:
     contents:
       - index.ipynb
       - 00_init.ipynb
+      - llms.txt
+      - nbdev.yml
+      - sidebar.yml
+      - styles.css
       - section: gears
         contents:
           - gears/00_overview.ipynb
@@ -12,8 +16,8 @@ website:
           - gears/04_components.ipynb
           - gears/05_manufacturing.ipynb
           - gears/06_design.ipynb
-          - gears/08_drawing.ipynb
           - gears/07_api.ipynb
+          - gears/08_drawing.ipynb
           - section: helical
             contents:
               - gears/helical/00_overview.ipynb
@@ -23,18 +27,51 @@ website:
               - gears/helical/04_components.ipynb
               - gears/helical/05_manufacturing.ipynb
               - gears/helical/06_design.ipynb
+              - gears/helical/07_api.ipynb
               - gears/helical/08_drawing.ipynb
               - gears/helical/09_inspection.ipynb
-              - gears/helical/07_api.ipynb
+              - section: helical_package
+                contents:
+                  - gears/helical/helical_package/component_dimensions.csv
+                  - gears/helical/helical_package/gear.dxf
+                  - gears/helical/helical_package/gear_data_gear.csv
+                  - gears/helical/helical_package/gear_data_pinion.csv
+                  - gears/helical/helical_package/gear_drawing.pdf
+                  - gears/helical/helical_package/gear_drawing.svg
+                  - gears/helical/helical_package/layout.svg
+                  - gears/helical/helical_package/parts.csv
+                  - gears/helical/helical_package/pinion.dxf
+                  - gears/helical/helical_package/pinion_drawing.pdf
+                  - gears/helical/helical_package/pinion_drawing.svg
+                  - gears/helical/helical_package/report.md
       - section: inductance
         contents:
           - inductance/00_theory.ipynb
           - inductance/01_geometry.ipynb
+          - inductance/02_api.ipynb
           - inductance/03_airgap.ipynb
           - inductance/04_slot_leakage.ipynb
           - inductance/05_end_winding.ipynb
           - inductance/06_stator.ipynb
-          - inductance/02_api.ipynb
+          - section: images
+            contents:
+              - inductance/images/carter.svg
+              - inductance/images/end_turn_geometry.svg
+              - inductance/images/flux_paths.svg
+              - inductance/images/harmonic_split.svg
+              - inductance/images/inductance_components.svg
+              - inductance/images/layer_taper.svg
+              - inductance/images/make_end_figs.py
+              - inductance/images/make_geometry_figs.py
+              - inductance/images/make_slot_figs.py
+              - inductance/images/make_theory_figs.py
+              - inductance/images/self_mutual.svg
+              - inductance/images/slot_geometry.svg
+              - inductance/images/slot_leakage_field.svg
+              - inductance/images/stator_geometry.svg
+              - inductance/images/winding_comparison.svg
+              - inductance/images/winding_function_product.svg
+              - inductance/images/winding_function_steps.svg
       - section: magnetics
         contents:
           - magnetics/01_bh_models.ipynb
@@ -59,6 +96,10 @@ website:
         contents:
           - transformer/01_single_phase.ipynb
           - transformer/02_api.ipynb
+          - section: images
+            contents:
+              - transformer/images/single_phase_core.svg
+              - transformer/images/single_phase_mec.svg
       - section: winding
         contents:
           - winding/01_factors.ipynb

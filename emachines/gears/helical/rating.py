@@ -74,7 +74,7 @@ def transverse_factor_helical(grade: int, helical: bool, surface_hardened: bool,
     limit = (eps_alpha + eps_beta) / (eps_alpha * Z_eps ** 2)
     return max(1.0, min(k, limit))
 
-# %% ../../../nbs/gears/helical/03_rating.ipynb #c6790012
+# %% ../../../nbs/gears/helical/03_rating.ipynb #c6790013
 @dataclass(frozen=True)
 class HelicalPairRating:
     """
