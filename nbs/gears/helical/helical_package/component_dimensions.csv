@@ -1,0 +1,15 @@
+part,feature,specification
+pinion shaft,teeth,cut on the shaft; bearing shoulders stand above the root: 11.1 mm hob run-out each side of the teeth
+input shaft,bearing journal A,"Ø25 k5 (+0.011/+0.002) for 6205 (located (takes F_a)), shoulder per bearing maker; journal stepped up from Ø15"
+input shaft,bearing journal B,"Ø20 k5 (+0.011/+0.002) for 6204 (floating), shoulder per bearing maker; journal stepped up from Ø15"
+pinion,faces,run-out to bore/journals ≤ 0.013 mm
+gear,bore,"Ø25 H7 (+0.021/0) (shaft k6), hub length 30 mm"
+gear,key groove,"width 8 P9 (-0.015/-0.051), depth 28.3 +0.1 over bore side"
+output shaft,key seat,"width 8 P9, depth t1 = 4 +0.1 mm; DIN 6885-1 A 8 × 7 × 28"
+output shaft,axial location,shaft shoulder + DIN 471 retaining ring or nut for F_a = 326 N (both directions)
+output shaft,bearing journal A,"Ø25 k5 (+0.011/+0.002) for 6005 (located (takes F_a)), shoulder per bearing maker"
+output shaft,bearing journal B,"Ø25 k5 (+0.011/+0.002) for 6005 (floating), shoulder per bearing maker"
+gear,faces,run-out to bore/journals ≤ 0.019 mm
+housing,centre distance,52.500 ±15 µm
+housing,axis parallelism,"f_Σβ ≤ 14 µm, f_Σδ ≤ 27 µm over the 66 mm bearing span (ISO/TR 10064-3)"
+housing,bearing bores,"bearing seats H7 (or K6 for the located bearing under reversing load), coaxial within IT5"

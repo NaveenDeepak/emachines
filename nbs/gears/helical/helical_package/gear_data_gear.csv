@@ -1,0 +1,41 @@
+item,symbol,value
+Gear,,gear
+Type,,"helical, external"
+Number of teeth,z,51
+Normal module,m_n,1.5 mm
+Normal pressure angle,α_n,20°
+Helix angle,β,12.0000° (12° 0.00′)
+Hand of helix,,left
+Transverse module,m_t,1.53351 mm
+Transverse pressure angle,α_t,20.4103°
+Base helix angle,β_b,11.2665°
+Lead,p_z,1155.932 mm
+Basic rack profile,,"ISO 53 profile A: h_aP = 1 m_n, h_fP = 1.25 m_n, ρ_fP = 0.38 m_n"
+Profile shift coefficient,x_n,-0.0583
+Reference diameter,d,78.2091 mm
+Base diameter,d_b,73.2990 mm
+Tip diameter,d_a,81.017 mm h11 (0/-0.220)
+Root diameter,d_f,74.284 mm (max)
+Root form diameter,d_Ff,≤ 75.518 mm (active profile starts at 76.258 mm)
+Face width,b,23 mm ±0.1
+Normal tooth thickness on d (arc),s_n,"2.2925 mm, allowances -0.055/-0.090 mm"
+Span measurement (normal plane),W_k (k = 6),25.3847 / 25.3519 mm
+Dimension over balls,M_d (D_M = 2.62 mm),"81.6216 / 81.5317 mm (odd z: balls in one transverse plane, across one tooth space)"
+Flank tolerance class,,ISO 1328-1:2013 class 6
+Single pitch tolerance,f_pT,8 µm
+Total cumulative pitch tolerance,F_pT,26 µm
+Total profile tolerance,F_αT,9.5 µm
+Profile slope tolerance,f_HαT,±6 µm
+Total helix tolerance,F_βT,9.5 µm
+Helix slope tolerance,f_HβT,±8.5 µm
+Radial runout tolerance,F_rT,23 µm
+Mating gear,,"pinion, z = 17, right hand"
+Centre distance,a_w,52.5000 mm ±15 µm
+Material,,20MnCr5 (1.7147) or 18CrNiMo7-6 (1.6587)
+Heat treatment,,"case carburized, hardened and tempered"
+Hardness,,"58–62 HRC surface, core 30–42 HRC"
+Hardening depth,,CHD 550 HV1 = 0.30–0.45 mm after grinding (ISO 2639)
+Flank roughness,,Ra ≤ 0.4 µm (Rz ≤ 3)
+Root roughness,,"Ra ≤ 3.2 µm, no grinding notch in the root"
+Tip edge,,chamfer or round 0.1–0.15 m_n (0.15–0.22 mm); break the acute end-face edge of the helix
+Process route,,"turn blank (bore and faces as datum) → hob (helical, hob swivelled to β) → carburize, harden, temper → grind bore and faces → grind flanks (generating or profile grinding)"
