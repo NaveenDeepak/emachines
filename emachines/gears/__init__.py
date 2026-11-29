@@ -97,6 +97,15 @@ from emachines.gears.design import (
     report_markdown,
     write_package,
 )
+from emachines.gears.drawing import (
+    DRAWINGS,
+    gear_drawing,
+    pin_drawing,
+    carrier_drawing,
+    assembly_drawing,
+    part_drawing,
+    save_drawings,
+)
 
 __all__ = [
     'inv', 'inv_inverse', 'ISO54_SERIES_I', 'ISO54_SERIES_II', 'standard_modules', 'GearGeometry',
@@ -115,4 +124,5 @@ __all__ = [
     'case_depth', 'DataRow', 'gear_data_sheet', 'gear_outline', 'write_dxf',
     'PlanetaryRequirements', 'PlanetaryDesign', 'evaluate', 'design_planetary', 'layout_svg',
     'component_rows', 'data_sheets', 'parts_list', 'report_markdown', 'write_package',
+    'DRAWINGS', 'gear_drawing', 'pin_drawing', 'carrier_drawing', 'assembly_drawing', 'part_drawing', 'save_drawings',
 ]

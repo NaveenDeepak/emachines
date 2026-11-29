@@ -12,6 +12,7 @@ website:
           - gears/04_components.ipynb
           - gears/05_manufacturing.ipynb
           - gears/06_design.ipynb
+          - gears/08_drawing.ipynb
           - gears/07_api.ipynb
       - section: inductance
         contents:
