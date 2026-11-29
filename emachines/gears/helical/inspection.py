@@ -309,7 +309,7 @@ def deviation_sketch(key: str) -> Figure:
     fig.suptitle(f"{key}: {name} — {TOLERANCE_PARAMETERS[key][1]}", fontsize=11)
     return fig
 
-# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0034
+# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0036
 @dataclass(frozen=True)
 class ProcessSignature:
     """
@@ -369,7 +369,7 @@ PROCESSES: dict[str, ProcessSignature] = {
                                             thickness_random=4.0, noise=0.4),
 }
 
-# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0036
+# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0038
 @dataclass
 class GearMeasurement:
     """
@@ -471,7 +471,7 @@ def simulate_measurement(g: HelicalGear, process: str | ProcessSignature = "hobb
     return GearMeasurement(g, f"{ps.name}: {ps.description}", teeth, xi, zf, (xN, xE), (z0, z1),
                            prof, hel, topo, pitch, runout)
 
-# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0039
+# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0041
 def evaluate_trace(x: np.ndarray, y: np.ndarray, lo: float, hi: float) -> dict[str, float]:
     "Total, form and slope deviation [µm] of a trace y(x) over the evaluation range lo..hi (see above)."
     m = (x >= lo) & (x <= hi)
@@ -578,7 +578,7 @@ def evaluate_measurement(m: GearMeasurement, target: int = 6) -> InspectionRepor
         d.append("no systematic deviation stands out; deviations are random and within the class")
     return InspectionReport(g, vals, classes, target, flanks, ecc, d)
 
-# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0044
+# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0046
 def _cls_color(c: int, target: int) -> str:
     return "#2a8a4a" if c <= target else "#b8322a"
 
@@ -635,7 +635,7 @@ def plot_tester_chart(m: GearMeasurement, rep: InspectionReport, scale_um: float
     fig.suptitle(f"Gear z = {g.z}, m_n = {g.mn:g}, β = {math.degrees(g.beta):.2f}° {g.hand} — {m.process}", fontsize=10)
     return fig
 
-# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0049
+# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0051
 def plot_pitch_runout(m: GearMeasurement, rep: InspectionReport) -> Figure:
     "Single and cumulative pitch deviations of both flanks, and radial runout with its eccentricity fit."
     g = m.gear
@@ -670,7 +670,7 @@ def plot_pitch_runout(m: GearMeasurement, rep: InspectionReport) -> Figure:
     fig.tight_layout()
     return fig
 
-# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0052
+# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0054
 def plot_flank_topography(m: GearMeasurement, rep: InspectionReport | None = None) -> Figure:
     "Colour maps of the flank deviation (left and right flank of the first traced tooth)."
     g = m.gear
@@ -692,7 +692,7 @@ def plot_flank_topography(m: GearMeasurement, rep: InspectionReport | None = Non
     fig.tight_layout()
     return fig
 
-# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0055
+# %% ../../../nbs/gears/helical/09_inspection.ipynb #12fa0057
 def _flank_points(g: HelicalGear, xi: np.ndarray, side: str) -> tuple[np.ndarray, np.ndarray]:
     "Points [mm] of the design transverse flank of the tooth on the +y axis at roll lengths xi, and their outward normals."
     rb = g.db / 2

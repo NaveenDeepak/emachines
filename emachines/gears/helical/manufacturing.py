@@ -23,7 +23,7 @@ def helical_tolerances(g: HelicalGear, A: int) -> dict[str, float]:
     "ISO 1328-1:2013 flank tolerances [µm] of a helical gear for flank tolerance class A."
     return iso1328_tolerances(SimpleNamespace(d=g.d, m=g.mn, b=g.b), A)  # type: ignore[arg-type]
 
-# %% ../../../nbs/gears/helical/05_manufacturing.ipynb #8e8d0009
+# %% ../../../nbs/gears/helical/05_manufacturing.ipynb #8e8d0010
 def pair_backlash(pair: HelicalPair, A: int) -> dict:
     "Normal thickness allowances of pinion and gear and the normal backlash range [mm] (see above)."
     p, g, mc = pair.pinion, pair.gear, pair.mesh
@@ -44,7 +44,7 @@ def pair_backlash(pair: HelicalPair, A: int) -> dict:
     return {"allowances": out, "backlash_n": (j_lo, j_hi), "j_bn_min_required": jmin, "f_a": f_a,
             "backlash_t": tuple(j / (math.cos(p.beta_b) * math.cos(mc.alpha_wt)) for j in (j_lo, j_hi))}
 
-# %% ../../../nbs/gears/helical/05_manufacturing.ipynb #8e8d0014
+# %% ../../../nbs/gears/helical/05_manufacturing.ipynb #8e8d0016
 def _dev(d: float, fit: str) -> str:
     up, lo = iso286_limits(d, fit)
     f = lambda v: "0" if abs(v) < 5e-7 else f"{v:+.3f}"
@@ -139,7 +139,7 @@ def helical_data_sheet(g: HelicalGear, mate: HelicalGear, a_w: float, allowance:
     ]
     return rows
 
-# %% ../../../nbs/gears/helical/05_manufacturing.ipynb #8e8d0018
+# %% ../../../nbs/gears/helical/05_manufacturing.ipynb #8e8d0021
 def helical_outline(g: HelicalGear, ds_n: float | None = None) -> np.ndarray:
     "Closed transverse outline (N×2, mm) of helical gear g, normal thickness change ds_n [mm] (default 0)."
     ds_t = 0.0 if ds_n is None else ds_n / math.cos(g.beta)

@@ -68,7 +68,7 @@ def face_width_for_overlap(mn: float, beta: float, eps_beta: float) -> float:
         raise ValueError("a spur gear has no overlap")
     return eps_beta * math.pi * mn / math.sin(beta)
 
-# %% ../../../nbs/gears/helical/02_layout.ipynb #43820013
+# %% ../../../nbs/gears/helical/02_layout.ipynb #43820014
 def undercut_shift_helical(z: int, beta: float, hf: float = 1.25, rho_f: float = 0.38,
                            alpha_n: float = math.radians(20.0)) -> float:
     "Smallest profile shift that avoids undercut of a hobbed helical gear with z teeth."
@@ -90,7 +90,7 @@ def split_shift_sum(z1: int, z2: int, x_sum: float, beta: float,
     x1 = min(x1, x_sum - lo2) if x_sum - lo2 >= lo1 else x1
     return x1, x_sum - x1
 
-# %% ../../../nbs/gears/helical/02_layout.ipynb #43820016
+# %% ../../../nbs/gears/helical/02_layout.ipynb #43820017
 def tidy_centre_distance(a: float) -> float:
     "Round a centre distance [mm] up: 0.1 mm below 20 mm, 0.5 mm below 100 mm, else 1 mm."
     step = 0.1 if a < 20 else (0.5 if a < 100 else 1.0)
