@@ -208,8 +208,9 @@ def size_pair_components(pair: HelicalPair, rating: HelicalPairRating, ci: PairC
                                           ("gear", g, ci.shaft_d2, ci.span2, f["r_w2"], rating.T2, n_in / pair.ratio)):
         sel_prev = None
         B_guess = 8.0
-        for _ in range(3):                                    # span depends on the bearing width
-            L = span if span is not None else gear.b + B_guess + 6.0
+        L_ro = 0.0
+        for _ in range(4):                                    # span depends on the bearing width (and hob run-out)
+            L = span if span is not None else gear.b + B_guess + 6.0 + 2 * L_ro
             R = shaft_reactions(f["F_t"], f["F_r"], f["F_a"], r_w, L, ci.gear_position)
             d_min = (32 * K_A * math.hypot(R["M"], math.sqrt(0.75) * T) * 1000 / (math.pi * ci.sigma_shaft_allow)) ** (1 / 3)
             integral = gear is p and ph["joint"] == "integral"
@@ -222,13 +223,20 @@ def size_pair_components(pair: HelicalPair, rating: HelicalPairRating, ci: PairC
                 sel[side] = (FR, Fa, P, C_req, brg)
             widths = [s[4][3] for s in sel.values() if s[4] is not None]
             B_new = max(widths) if widths else B_guess
-            if span is not None or sel_prev == B_new:
+            if integral:                                      # journals (and shoulders) above the root need run-out
+                d_j = max([s[4][1] for s in sel.values() if s[4] is not None] or [d])
+                L_ro = hob_runout(d_j / 2 + 1.5 - (gear.df / 2 - 0.25 * gear.mn), ci.hob_d)
+            if span is not None or sel_prev == (B_new, L_ro):
                 break
-            sel_prev, B_guess = B_new, B_new
+            sel_prev, B_guess = (B_new, L_ro), B_new
+        if integral:
+            ph["hob_runout"] = L_ro
+            ph["note"] = ("journals and shoulders below the root: the hob runs out freely" if L_ro == 0 else
+                          f"bearing shoulders stand above the root: {L_ro:.1f} mm hob run-out each side of the teeth")
         I = math.pi * d ** 4 / 64
         F_res = math.sqrt(f["F_t"] ** 2 + f["F_r"] ** 2)
         y = F_res * R["l_A"] ** 2 * R["l_B"] ** 2 / (3 * E * I * L)
-        shafts[key] = {"span": L, "gear_from_A": R["l_A"], "M_max": R["M"], "T": T, "d_min": d_min, "d": d,
+        shafts[key] = {"span": L, "gear_from_A": R["l_A"], "hob_runout": L_ro if integral else 0.0, "M_max": R["M"], "T": T, "d_min": d_min, "d": d,
                        "section_at_gear": d_seat, "deflection_at_gear": y, "deflection_per_mn": y / gear.mn}
         checks.append(Check(f"{key} shaft section at the gear vs strength minimum"
                             + (" (root diameter)" if integral else ""), d_seat, d_min, "mm", upper=False))

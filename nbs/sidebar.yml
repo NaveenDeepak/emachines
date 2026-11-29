@@ -22,6 +22,8 @@ website:
               - gears/helical/04_components.ipynb
               - gears/helical/05_manufacturing.ipynb
               - gears/helical/06_design.ipynb
+              - gears/helical/08_drawing.ipynb
+              - gears/helical/09_inspection.ipynb
               - gears/helical/07_api.ipynb
       - section: inductance
         contents:

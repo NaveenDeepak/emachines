@@ -21,7 +21,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   ISO 1328-1 tolerances, backlash → normal thickness allowances, ISO 1340 data tables with hand and lead,
   transverse DXF outline and CAD twist angle. `design`: `design_helical_pair(HelicalRequirements)`, application profiles
   (`APPLICATIONS`, `requirements_for`: industrial, uniform, moderate/heavy shock, vehicle, servo, tool) and
-  `write_package` (report, data tables, parts list, component dimensions, layout SVG, DXF).
+  `write_package` (report, data tables, parts list, component dimensions, layout SVG, DXF, drawings).
+  `drawing`: `gear_drawing` / `save_drawings`, A3 part drawings of pinion and gear (views, datums, fits,
+  ISO 1340 gear data table, notes, title block) as PDF/SVG. `inspection`: ISO 1328-1 elemental deviations and
+  `class_table`/`achieved_class`, process signatures (`PROCESSES`: ground, hobbed, shaped, hobbed + case
+  hardened), `simulate_measurement`, `evaluate_measurement` (mean-line evaluation, class per parameter,
+  diagnosis from flank sign patterns) and gear-tester charts: profile/helix traces, pitch and runout,
+  flank topography and magnified tooth overlay.
 ### Fixed
 - Slot-leakage notebook: the "layers rotated pole by pole" variant of the EP 2 237 392 B1 winding
   overfilled some slot positions and cannot be built; the example now shows why and checks the fill.

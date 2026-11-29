@@ -549,7 +549,7 @@ def report_markdown(d: HelicalDesign) -> str:
     return "\n".join(L) + "\n"
 
 
-def write_package(d: HelicalDesign, folder: str) -> list[str]:
+def write_package(d: HelicalDesign, folder: str, drawings: bool = True) -> list[str]:
     "Write the manufacturing package (see the table above) into `folder`; returns the file paths."
     os.makedirs(folder, exist_ok=True)
     paths: list[str] = []
@@ -580,6 +580,9 @@ def write_package(d: HelicalDesign, folder: str) -> list[str]:
                               ("gear", pr.gear, d.req.d2, d.components.gear_hub)):
         circles = [] if hub["joint"] == "integral" else [(0, 0, dsh / 2)]
         write_dxf(pth(f"{key}.dxf"), [helical_outline(gg, (al[key].A_sne + al[key].A_sni) / 2)], circles)
+    if drawings:
+        from emachines.gears.helical.drawing import save_drawings     # drawing imports this module
+        paths += save_drawings(d, folder)
     return paths
 
 

@@ -1,0 +1,11 @@
+item,part,qty,description,material_or_standard
+1,Pinion shaft,1,"z 17, m_n 1.5, β 12.00° right, b 23, journals Ø15 k5","20MnCr5 (1.7147) or 18CrNiMo7-6 (1.6587), case carburized, hardened and tempered"
+2,Gear,1,"z 51, m_n 1.5, β 12.00° left, b 23, bore Ø25","20MnCr5 (1.7147) or 18CrNiMo7-6 (1.6587), case carburized, hardened and tempered"
+3,Parallel key (gear),1,DIN 6885-1 A 8 × 7 × 28,"C45+C, DIN 6885-1"
+4,Retaining ring (gear),1,DIN 471 for Ø25 shaft (axial location against F_a),spring steel
+5,Output shaft,1,"Ø25, journals k5",42CrMo4 Q&T (1.7225) or C45
+6,Deep groove ball bearing,1,"6205 (25 × 52 × 15, C_r ≈ 14.8 kN)","ISO 15, 2RS or Z shields as the lubrication needs"
+7,Deep groove ball bearing,1,"6204 (20 × 47 × 14, C_r ≈ 13.5 kN)","ISO 15, 2RS or Z shields as the lubrication needs"
+8,Deep groove ball bearing,2,"6005 (25 × 47 × 12, C_r ≈ 11.9 kN)","ISO 15, 2RS or Z shields as the lubrication needs"
+9,Bearing retaining ring / cover,2,locate bearing A of each shaft in both directions,
+10,Shaft seal,2,radial lip seals Ø15 and Ø25 (DIN 3760) where shafts leave the housing,NBR or FKM

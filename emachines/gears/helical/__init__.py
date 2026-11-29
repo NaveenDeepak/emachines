@@ -72,6 +72,28 @@ from emachines.gears.helical.design import (
     report_markdown,
     write_package,
 )
+from emachines.gears.helical.drawing import (
+    gear_drawing,
+    save_drawings,
+)
+from emachines.gears.helical.inspection import (
+    TOLERANCE_PARAMETERS,
+    PROCESSES,
+    inspection_tolerances,
+    class_table,
+    achieved_class,
+    ProcessSignature,
+    GearMeasurement,
+    evaluation_ranges,
+    simulate_measurement,
+    evaluate_trace,
+    InspectionReport,
+    evaluate_measurement,
+    plot_tester_chart,
+    plot_pitch_runout,
+    plot_flank_topography,
+    plot_tooth_deviation,
+)
 
 __all__ = [
     'HelicalGear',
@@ -130,4 +152,22 @@ __all__ = [
     'parts_list',
     'report_markdown',
     'write_package',
+    'gear_drawing',
+    'save_drawings',
+    'TOLERANCE_PARAMETERS',
+    'PROCESSES',
+    'inspection_tolerances',
+    'class_table',
+    'achieved_class',
+    'ProcessSignature',
+    'GearMeasurement',
+    'evaluation_ranges',
+    'simulate_measurement',
+    'evaluate_trace',
+    'InspectionReport',
+    'evaluate_measurement',
+    'plot_tester_chart',
+    'plot_pitch_runout',
+    'plot_flank_topography',
+    'plot_tooth_deviation',
 ]
