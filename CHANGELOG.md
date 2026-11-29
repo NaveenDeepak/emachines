@@ -10,6 +10,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   overfilled some slot positions and cannot be built; the example now shows why and checks the fill.
 
 ### Added
+- `emachines.gears.drawing` — A3 drawings of a planetary design (ISO 128 / ISO 2203 / ISO 1101):
+  `assembly_drawing` (view with the planets in mesh, true section A–A with item balloons, parts
+  list), `gear_drawing` for sun (bored, or cut on the input shaft), planet and ring (views,
+  ISO 286 limits, run-out tolerances, gear data table, enlarged tooth detail with the active
+  profile), `pin_drawing` (seat, raceway, DIN 471 groove) and `carrier_drawing` (pin-hole
+  position tolerance, single or double plate with posts). `save_drawings` writes PDF/SVG sheets
+  and one multi-page PDF; also `PlanetaryDesign.drawing` and `PlanetaryDesign.save_drawings`.
 - `emachines.inductance.endwinding` — `EndTurn` (straight extension, axial tier offset per slot
   position, arc factor, empirical end-winding factor λ_w), `coil_end_length`, `mean_turn_length`,
   `phase_resistance` (DC, per phase, from copper area or fill factor, at temperature) and
