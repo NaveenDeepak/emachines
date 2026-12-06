@@ -10,9 +10,9 @@ from .involute import GearGeometry, inv
 from .layout import PlanetarySet
 
 # %% auto #0
-__all__ = ['MATERIALS', 'K_GAMMA', 'GearMaterial', 'form_factors', 'rim_factor', 'load_sharing_factor', 'dynamic_factor',
-           'transverse_factor', 'life_factor_contact', 'life_factor_bending', 'RatingInputs', 'GearRating',
-           'PlanetaryRating', 'rate_planetary']
+__all__ = ['MATERIALS', 'PART_MATERIALS', 'K_GAMMA', 'GearMaterial', 'PartMaterial', 'form_factors', 'rim_factor',
+           'load_sharing_factor', 'dynamic_factor', 'transverse_factor', 'life_factor_contact', 'life_factor_bending',
+           'RatingInputs', 'GearRating', 'PlanetaryRating', 'rate_planetary']
 
 # %% ../../nbs/gears/03_rating.ipynb #50af4453
 @dataclass(frozen=True)
@@ -27,6 +27,7 @@ class GearMaterial:
     sigma_Flim : float  Bending endurance limit [MPa]
     kind       : str    'case' (carburized/induction), 'nitrided' or 'through' — selects the life curves
     E, nu      : float  Young's modulus [MPa] and Poisson's ratio
+    standard   : str    Steel standard and delivery condition of the blank, for the drawing
     """
     name: str
     treatment: str
@@ -36,17 +37,61 @@ class GearMaterial:
     kind: str
     E: float = 206_000.0
     nu: float = 0.3
+    standard: str = ""
 
 
 MATERIALS: dict[str, GearMaterial] = {
-    "case_carburized": GearMaterial("20MnCr5 (1.7147) or 18CrNiMo7-6 (1.6587)", "case carburized, hardened and tempered",
-                                    "58–62 HRC surface, core 30–42 HRC", 1500.0, 500.0, "case"),
+    "case_carburized": GearMaterial("18CrNiMo7-6 (1.6587)", "case carburized, hardened and tempered",
+                                    "58–62 HRC surface, core 30–42 HRC", 1500.0, 500.0, "case",
+                                    standard="EN ISO 683-3, +FP (ferrite-pearlite annealed) blank"),
+    "case_carburized_20MnCr5": GearMaterial("20MnCr5 (1.7147)", "case carburized, hardened and tempered",
+                                            "58–62 HRC surface, core 30–42 HRC", 1500.0, 500.0, "case",
+                                            standard="EN ISO 683-3, +FP (ferrite-pearlite annealed) blank"),
     "nitrided": GearMaterial("31CrMoV9 (1.8519)", "quenched and tempered, gas nitrided",
-                             "≥ 650 HV1 surface, NHD per drawing", 1250.0, 420.0, "nitrided"),
+                             "≥ 650 HV1 surface, NHD per drawing", 1250.0, 420.0, "nitrided",
+                             standard="EN 10085, +QT blank"),
     "qt_nitrided": GearMaterial("42CrMo4 (1.7225)", "quenched and tempered, gas nitrided",
-                                "≥ 500 HV1 surface, core 28–34 HRC", 1000.0, 360.0, "nitrided"),
+                                "≥ 500 HV1 surface, core 28–34 HRC", 1000.0, 360.0, "nitrided",
+                                standard="EN ISO 683-2, +QT blank"),
     "through_hardened": GearMaterial("42CrMo4 (1.7225)", "quenched and tempered",
-                                     "290–330 HB (≈ 315 HV)", 1.313 * 315 + 373, 0.425 * 315 + 187, "through"),
+                                     "290–330 HB (≈ 315 HV)", 1.313 * 315 + 373, 0.425 * 315 + 187, "through",
+                                     standard="EN ISO 683-2, +QT blank"),
+}
+
+# %% ../../nbs/gears/03_rating.ipynb #71b374e7
+@dataclass(frozen=True)
+class PartMaterial:
+    """
+    One orderable material of a part, for the drawing and the parts list.
+
+    name      : str    Grade and material number, e.g. '42CrMo4 (1.7225)'
+    standard  : str    Standard the material is ordered to
+    condition : str    Delivery or heat-treatment condition
+    hardness  : str    Hardness checked on the finished part ('' if not specified)
+    density   : float  Density [kg/dm³] for the part mass
+    """
+    name: str
+    standard: str
+    condition: str
+    hardness: str = ""
+    density: float = 7.85
+
+    def text(self) -> str:
+        "Single-line drawing text: grade, standard, condition and hardness."
+        return ", ".join(s for s in (self.name, self.standard, self.condition, self.hardness) if s)
+
+    @classmethod
+    def from_gear(cls, m: GearMaterial) -> "PartMaterial":
+        return cls(m.name, m.standard or "", m.treatment, m.hardness, 7.85)
+
+
+PART_MATERIALS: dict[str, PartMaterial] = {
+    "100Cr6": PartMaterial("100Cr6 (1.3505)", "EN ISO 683-17", "hardened and tempered", "58–64 HRC", 7.81),
+    "42CrMo4_QT": PartMaterial("42CrMo4 (1.7225)", "EN ISO 683-2", "+QT", "28–34 HRC", 7.85),
+    "C45_N": PartMaterial("C45 (1.0503)", "EN ISO 683-1", "+N normalized", "≤ 220 HBW", 7.85),
+    "C75S_hardened": PartMaterial("C75S (1.1248) strip", "EN 10132-4", "hardened and tempered", "44–50 HRC", 7.85),
+    "EN_AW_6082_T6": PartMaterial("EN AW-6082 (AlSi1MgMn)", "EN 755-2", "T6", "≥ 90 HBW", 2.70),
+    "16MnCr5_case": PartMaterial("16MnCr5 (1.7131)", "EN ISO 683-3", "case hardened and tempered", "58–62 HRC", 7.85),
 }
 
 # %% ../../nbs/gears/03_rating.ipynb #15241715

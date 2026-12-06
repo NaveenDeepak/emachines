@@ -18,6 +18,9 @@ website:
           - gears/06_design.ipynb
           - gears/07_api.ipynb
           - gears/08_drawing.ipynb
+          - gears/09_release.ipynb
+          - gears/10_housing.ipynb
+          - gears/11_cad.ipynb
           - section: helical
             contents:
               - gears/helical/00_overview.ipynb
