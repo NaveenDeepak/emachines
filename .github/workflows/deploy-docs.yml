@@ -44,8 +44,8 @@ jobs:
       - name: Install nbdev and project
         run: |
           pip install --upgrade pip
-          pip install -e ".[dev]"
-          pip install "nbdev==3.3.2" "jupyterlab>=4.0.0"
+          pip install -e ".[dev,cad]"
+          pip install "nbdev==3.3.2" "execnb<0.4" "jupyterlab>=4.0.0"
 
       # The notebooks are stored without outputs. Run them here (outputs are not
       # committed) so the site shows the plots and tables made by code cells.

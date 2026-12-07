@@ -144,6 +144,16 @@ from emachines.gears.cad import (
     bought_parts,
     assembly,
     save_step,
+    SUB_ASSEMBLIES,
+    placed_parts,
+    sub_assembly,
+    cut_away,
+    render_solids,
+    render_parts,
+    render_sub_assemblies,
+    render_unit,
+    save_renders,
+    verification_checks,
 )
 
 __all__ = [
@@ -170,4 +180,6 @@ __all__ = [
     'BALL_BEARINGS', 'DIN471', 'DIN472', 'SHAFT_SEALS', 'ISO4762_LENGTHS', 'HousingDesign', 'design_housing', 'segments',
     'part_mass', 'assembly_parts',
     'CAD_PARTS', 'has_cadquery', 'planet_poses', 'part_solid', 'bought_parts', 'assembly', 'save_step',
+    'SUB_ASSEMBLIES', 'placed_parts', 'sub_assembly', 'cut_away', 'render_solids', 'render_parts', 'render_sub_assemblies',
+    'render_unit', 'save_renders', 'verification_checks',
 ]

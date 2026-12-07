@@ -111,10 +111,11 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
     # --- housing wall and cover screws -----------------------------------------------------
     screw = "M3" if ring_od < 80 else ("M4" if ring_od < 150 else "M5")
     d_th = float(screw[1:])
-    wall = max(req.housing_wall, d_th + 3.0)
-    D_h = ring_od + 2 * wall
     n_cs = 4 if ring_od < 60 else (6 if ring_od < 120 else 8)
-    pcd_c = ring_od + wall
+    pcd_c = round(ring_od + 2 * (1.1 + 0.4 * d_th), 1)             # tap drill 0.6 mm outside the seat and its lead-in
+    D_h = float(max(math.ceil(ring_od + 2 * max(req.housing_wall, d_th + 3.0)),
+                    math.ceil(pcd_c + round(1.8 * d_th + 1.0, 1) + 2.0)))   # 1 mm outside the cover counterbores
+    wall = (D_h - ring_od) / 2
     # --- output bearings ---------------------------------------------------------------------
     d_min = math.ceil(c.carrier["output_shaft_min_d"])
     F_r, F_a = req.output_radial_load, req.output_axial_load
