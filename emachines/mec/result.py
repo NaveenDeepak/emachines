@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 
@@ -14,94 +14,56 @@ __all__ = ['MECSolution']
 # %% ../../nbs/mec/04_results.ipynb #d2a5438e
 @dataclass
 class MECSolution:
-    """
-    Solution of a Magnetic Equivalent Circuit.
-
-    All branch quantities are stored in dictionaries keyed by branch number
-    (the integer assigned when the branch was added to the MEC).
-
-    Attributes
-    ----------
-    phi_mesh : dict[int, float]
-        Mesh flux variables Φₘ [Wb]. One entry per mesh branch.
-    phi_nodal : dict[int, float]
-        Nodal flux variables Φₙ [Wb]. One entry per nodal branch.
-    phi_branches : dict[int, float]
-        Net flux through every branch [Wb].
-    mmf_branches : dict[int, float]
-        MMF drop across every branch [A-turns].
-    flux_linkages : dict[Any, float]
-        Winding flux linkages [Wb-turns]. Keys are winding IDs registered
-        via :meth:`MEC.add_winding`. Empty if no windings were defined.
-    converged : bool
-        True if Newton-Raphson converged within the iteration limit.
-    n_iterations : int
-        Number of Newton-Raphson iterations performed.
-    residual : float
-        Final convergence residual ‖ΔΦ‖ (absolute, [Wb]).
-    field_energy : float
-        Stored magnetic field energy [J]
-        Wf = ½ Σ R_eff · Φ²  (sum over reluctance branches).
-    phi_base : float or None
-        Base flux used for per-unit scaling [Wb].
-    F_base : float or None
-        Base MMF used for per-unit scaling [A-turns].
-    """
-
-    phi_mesh:      Dict[int, float] = field(default_factory=dict)
-    phi_nodal:     Dict[int, float] = field(default_factory=dict)
-    phi_branches:  Dict[int, float] = field(default_factory=dict)
-    mmf_branches:  Dict[int, float] = field(default_factory=dict)
+    """Solution of a magnetic equivalent circuit. Element quantities are keyed by the element id
+    that ``add_flux_branch`` / ``add_permeance`` returned."""
+    phi_branches: Dict[int, float] = field(default_factory=dict)
+    mmf_branches: Dict[int, float] = field(default_factory=dict)
+    B_segments: Dict[int, np.ndarray] = field(default_factory=dict)
+    node_potentials: Dict[int, float] = field(default_factory=dict)
     flux_linkages: Dict[Any, float] = field(default_factory=dict)
-    converged:     bool  = False
-    n_iterations:  int   = 0
-    residual:      float = float("inf")
-    field_energy:  float = 0.0
-    phi_base:      Optional[float] = None
-    F_base:        Optional[float] = None
+    converged: bool = False
+    n_iterations: int = 0
+    residual: float = float("inf")
+    step: float = float("inf")
+    history: List[float] = field(default_factory=list)
+    field_energy: float = 0.0
+    coenergy: float = 0.0
+    phi_base: Optional[float] = None
+    F_base: Optional[float] = None
+    condition: Optional[float] = None
+    condition_unscaled: Optional[float] = None
+    x: Optional[np.ndarray] = None
 
 # %% ../../nbs/mec/04_results.ipynb #aa716465
 class MECSolution(MECSolution):  # Continue the class
 
-    def flux(self, branch: int) -> float:
-        """Return the net flux through *branch* [Wb]."""
-        return self.phi_branches.get(branch, 0.0)
+    def flux(self, eid: int) -> float:
+        "Flux through element ``eid`` in its from→to direction [Wb]."
+        if eid not in self.phi_branches:
+            raise KeyError(f"Unknown element {eid}.")
+        return self.phi_branches[eid]
 
-    def mmf(self, branch: int) -> float:
-        """Return the MMF drop across *branch* [A-turns]."""
-        return self.mmf_branches.get(branch, 0.0)
+    def mmf(self, eid: int) -> float:
+        "Magnetic potential difference u_from − u_to across element ``eid`` [A]."
+        if eid not in self.mmf_branches:
+            raise KeyError(f"Unknown element {eid}.")
+        return self.mmf_branches[eid]
 
-    def flux_linkage(self, winding_id: Any) -> float:
-        """
-        Return the flux linkage of *winding_id* [Wb-turns].
+    def B(self, eid: int) -> np.ndarray:
+        "Flux density in each segment of flux branch ``eid`` [T]."
+        if eid not in self.B_segments:
+            raise KeyError(f"Element {eid} is not a flux branch.")
+        return self.B_segments[eid]
 
-        The winding must have been registered with :meth:`MEC.add_winding`
-        before calling :meth:`MEC.solve`.
+    def potential(self, node: int) -> float:
+        "Magnetic scalar potential of ``node`` [A]; ground is 0."
+        return self.node_potentials[node]
 
-        Parameters
-        ----------
-        winding_id:
-            The identifier used when the winding was added.
-
-        Raises
-        ------
-        KeyError
-            If *winding_id* was not registered.
-        """
-        return self.flux_linkages[winding_id]
+    def flux_linkage(self, winding: Any) -> float:
+        "Flux linkage of a registered winding [Wb-turns]."
+        return self.flux_linkages[winding]
 
     def __repr__(self) -> str:
-        """Return string representation of solution."""
         status = "converged" if self.converged else "NOT converged"
-        scaling = (
-            f"pu(φ_base={self.phi_base:.3g})"
-            if self.phi_base is not None
-            else "heuristic-scaled"
-        )
-        return (
-            f"MECSolution({status}, "
-            f"iter={self.n_iterations}, "
-            f"residual={self.residual:.3e}, "
-            f"Wf={self.field_energy:.6g} J, "
-            f"{scaling})"
-        )
+        return (f"MECSolution({status}, iter={self.n_iterations}, residual={self.residual:.2e}, "
+                f"W={self.field_energy:.4g} J)")

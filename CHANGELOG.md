@@ -5,6 +5,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Changed (breaking)
+- `emachines.mec`: the MEC solver is rewritten on the scaled mesh/nodal formulation of Horvath, Pekarek &
+  Sudhoff (IEEE TEC 2018). Nonlinear iron is modelled by flux branches (`add_flux_branch` with `Segment`s,
+  KVL equations, flux unknowns); air gaps, leakage and magnets by linear permeances (`add_permeance`, KCL
+  equations, node-potential unknowns). Moving parts only change permeance values (`set_permeance`), so the
+  circuit is never rebuilt with rotor position; a permeance may be exactly zero. Per-unit scaling
+  (B_base, A_base, P_base) keeps the Jacobian condition number around 10¹–10³ instead of ~10¹⁶. Newton uses
+  the exact incremental reluctance, sparse solves, warm starts (`solve(x0=...)`) and winding currents
+  (`solve(currents=...)`). The previous `add_mesh_branch` / `add_reluctance_branch` / `add_nodal_branch`
+  API and `BranchType` are removed: its Jacobian was diagonal-only (wrong for coupled meshes) and nodal
+  branches were never solved.
+- `MECSolution` adds `B_segments`, `node_potentials`, `coenergy`, `step`, `history`, `condition`,
+  `condition_unscaled` and `x`; `flux`/`mmf`/`B` raise `KeyError` for unknown elements. `phi_mesh` and
+  `phi_nodal` are removed.
+### Fixed
+- `SplinePermeabilityModel` returned μ₀·H/B (about μ₀²/μ) instead of μ = B/H. It now interpolates H(B)
+  with a monotone PCHIP, extends above the data with slope μ₀ (full saturation) instead of a constant μ,
+  and exposes `H(B)` and an exact `energy_density(B)`.
+### Added
+- `PermeabilityModel.energy_density(B)` (∫H dB, numerical by default, exact for linear and spline models).
+
+### Added (gears)
 ### Added
 - `emachines.gears.helical` — single-stage external helical gear pair, from requirements to a
   manufacturing package (mm, N, MPa). `geometry`: `HelicalGear` (normal/transverse module and

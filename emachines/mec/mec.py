@@ -4,361 +4,367 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
-from enum import Enum, auto
+import warnings
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+import scipy.sparse as sp
+import scipy.sparse.linalg as spla
+
+from .result import MECSolution
 
 # %% auto #0
-__all__ = ['MU0', 'BranchType', 'MEC']
+__all__ = ['MU0', 'GROUND', 'Segment', 'MEC']
 
 # %% ../../nbs/mec/02_solver.ipynb #13bb80da
-class BranchType:
-    """Branch type identifiers for the MEC."""
-    MESH       = "mesh"
-    RELUCTANCE = "reluctance"
-    NODAL      = "nodal"
+MU0 = 4e-7 * math.pi
+GROUND = 0  # the reference node; its magnetic potential is 0
+
+@dataclass(frozen=True)
+class Segment:
+    """A piece of magnetic material in a flux branch: length ``l`` [m], cross-section ``area`` [m²],
+    and a permeability model with ``mu(B)`` and ``dmu_dB(B)`` (see `emachines.magnetics.permeability`)."""
+    length: float
+    area: float
+    model: Any
+
+    def __post_init__(self):
+        if self.length <= 0 or self.area <= 0:
+            raise ValueError(f"Segment length and area must be positive, got l={self.length}, A={self.area}")
+
+    def reluctance(self, B: float) -> float:
+        "Secant reluctance ℓ/(μ(B)·A) [A/Wb]."
+        return self.length / (self.model.mu(B) * self.area)
+
+    def incremental_reluctance(self, B: float) -> float:
+        "dF/dφ = R·(1 − (B/μ)·dμ/dB) [A/Wb]: the Jacobian entry of this segment."
+        mu = self.model.mu(B)
+        return self.length / (mu * self.area) * (1.0 - B * self.model.dmu_dB(B) / mu)
 
 # %% ../../nbs/mec/02_solver.ipynb #bfd9b4d3
 @dataclass
-class _Branch:
-    """Internal representation of a single MEC branch."""
-    branch_id:    int
-    btype:        str
-    mesh_id:      Optional[int] = None
-    mmf:          float = 0.0
-    length:       float = 0.0
-    area:         float = 0.0
-    model:        Optional[Any] = None
-    phi_source:   float = 0.0
-    meshes:       List[int] = field(default_factory=list)
-    orientations: List[int] = field(default_factory=list)
-    permeance:    Optional[float] = None
-    node_from:    Optional[int] = None
-    node_to:      Optional[int] = None
+class _FluxBranch:
+    eid: int
+    node_from: int
+    node_to: int
+    segments: Tuple[Segment, ...]
+    R_lin: float
+    mmf: float
+    name: Optional[str]
+    row: int = -1
 
 @dataclass
-class _Winding:
-    """Internal descriptor of a multi-turn winding."""
-    winding_id:   Any
-    branch_turns: Dict[int, float] = field(default_factory=dict)
+class _Permeance:
+    eid: int
+    node_from: int
+    node_to: int
+    P: float
+    mmf: float
+    name: Optional[str]
+
+# %% ../../nbs/mec/02_solver.ipynb #1072d0a4
+def _segment_energy(seg: Segment, B: float) -> Tuple[float, float]:
+    "Stored energy V·∫₀^B H dB and co-energy V·∫₀^H B dH of one segment [J]."
+    b = abs(B)
+    if b == 0.0:
+        return 0.0, 0.0
+    V = seg.length * seg.area
+    w = V * seg.model.energy_density(b)
+    return w, V * b * b / seg.model.mu(b) - w
 
 # %% ../../nbs/mec/02_solver.ipynb #c5d34ddf
-MU0 = 4e-7 * math.pi
-
 class MEC:
-    """
-    Magnetic Equivalent Circuit builder and Newton-Raphson solver.
+    """Magnetic equivalent circuit solved with the scaled mesh/nodal formulation
+    (Horvath, Pekarek & Sudhoff, IEEE TEC 2018).
+
+    * **Flux branches** (``add_flux_branch``) carry the nonlinear iron. Their flux is an unknown and
+      each gets a KVL equation, which keeps Newton-Raphson well behaved in saturation.
+    * **Permeances** (``add_permeance``) are linear elements between nodes: air gaps, leakage paths,
+      magnets. They enter KCL equations at the nodes, so a permeance can go to zero (a tooth moving
+      out of alignment) without changing the circuit topology.
+
+    Node ``0`` (``GROUND``) is the reference potential and always exists.
 
     Parameters
     ----------
-    phi_base : float, optional
-        Base flux [Wb] for per-unit scaling (Horvath 2018).
-        Typically ``B_base * A_base`` where ``B_base ≈ 1.6 T``.
-        If *None*, a heuristic scale is used instead.
-    F_base : float, optional
-        Base MMF [A-turns] for per-unit scaling.
-        Must be supplied together with *phi_base* or not at all.
-    rtol, atol : float
-        Newton-Raphson convergence tolerances on ‖ΔΦ‖:
-        ``‖ΔΦ‖ ≤ rtol·½‖Φₖ + Φₖ₋₁‖ + atol``
+    B_base : float
+        Base flux density for per-unit scaling [T], near the knee of the B-H curve (default 1.6 T).
+    A_base : float, optional
+        Base area [m²]. Default: the largest segment area in the circuit.
+    P_base : float, optional
+        Base permeance [Wb/A]. Default: the largest permeance in the circuit (in the paper this is
+        the largest air-gap permeance, μ₀·A_base/g).
+    tol : float
+        Convergence tolerance on the per-unit Newton step, ‖Δx̂‖∞.
     max_iter : int
-        Maximum Newton-Raphson iterations.
+        Maximum Newton iterations.
     """
 
-    def __init__(
-        self,
-        phi_base: Optional[float] = None,
-        F_base: Optional[float] = None,
-        rtol: float = 1e-3,
-        atol: float = 1e-6,
-        max_iter: int = 20,
-    ) -> None:
-        if (phi_base is None) != (F_base is None):
-            raise ValueError("phi_base and F_base must both be specified or both be None.")
+    def __init__(self, B_base: float = 1.6, A_base: Optional[float] = None, P_base: Optional[float] = None,
+                 tol: float = 1e-9, max_iter: int = 50) -> None:
+        if B_base <= 0:
+            raise ValueError("B_base must be positive.")
+        self.B_base, self.A_base, self.P_base = B_base, A_base, P_base
+        self.tol, self.max_iter = tol, max_iter
+        self._node_names: List[Optional[str]] = ["ground"]
+        self._flux: Dict[int, _FluxBranch] = {}
+        self._perm: Dict[int, _Permeance] = {}
+        self._windings: Dict[Any, Dict[int, float]] = {}
+        self._next_eid = 0
 
-        self.phi_base = phi_base
-        self.F_base = F_base
-        self.rtol = rtol
-        self.atol = atol
-        self.max_iter = max_iter
+    @property
+    def n_nodes(self) -> int:
+        "Number of nodes, ground included."
+        return len(self._node_names)
 
-        self._branches: Dict[int, _Branch] = {}
-        self._windings: Dict[Any, _Winding] = {}
-        self._next_branch_id = 0
-        self._mesh_count = 0
-        self._node_count = 0
+    def add_node(self, name: Optional[str] = None) -> int:
+        "Add a node and return its id."
+        self._node_names.append(name)
+        return len(self._node_names) - 1
 
-# %% ../../nbs/mec/02_solver.ipynb #1072d0a4
-class MEC(MEC):  # Continue the class
+    def _check_node(self, n: int) -> None:
+        if not (0 <= n < self.n_nodes):
+            raise ValueError(f"Unknown node {n}; add it with add_node() first.")
 
-    def add_mesh_branch(
-        self,
-        mmf: float = 0.0,
-    ) -> int:
-        """Add a mesh (loop current) branch.
+    def _new_eid(self) -> int:
+        eid = self._next_eid
+        self._next_eid += 1
+        return eid
+
+    def add_flux_branch(self, node_from: int, node_to: int, segments: Sequence[Segment] = (),
+                        R_lin: float = 0.0, mmf: float = 0.0, name: Optional[str] = None) -> int:
+        """Add a flux branch from ``node_from`` to ``node_to`` and return its element id.
+
+        The branch is a series chain of nonlinear ``segments``, an optional linear reluctance
+        ``R_lin`` [A/Wb] and an MMF source ``mmf`` [A] that drives flux from ``node_from`` to
+        ``node_to``. Its equation is ``Σ R_s(φ)·φ + R_lin·φ − (u_from − u_to) = mmf``.
+        A branch whose two ends are the same node is a closed loop (a pure mesh)."""
+        self._check_node(node_from); self._check_node(node_to)
+        if R_lin < 0:
+            raise ValueError("R_lin must be non-negative.")
+        eid = self._new_eid()
+        self._flux[eid] = _FluxBranch(eid, node_from, node_to, tuple(segments), float(R_lin), float(mmf), name)
+        return eid
+
+    def add_permeance(self, node_from: int, node_to: int, P: float, mmf: float = 0.0,
+                      name: Optional[str] = None) -> int:
+        """Add a linear permeance ``P`` [Wb/A] between two nodes and return its element id.
+
+        Flux from ``node_from`` to ``node_to`` is ``P·(u_from − u_to + mmf)``. ``P = 0`` is allowed:
+        it represents a path that is momentarily absent, such as two teeth out of alignment."""
+        self._check_node(node_from); self._check_node(node_to)
+        if node_from == node_to:
+            raise ValueError("A permeance must join two different nodes.")
+        if P < 0:
+            raise ValueError("Permeance must be non-negative.")
+        eid = self._new_eid()
+        self._perm[eid] = _Permeance(eid, node_from, node_to, float(P), float(mmf), name)
+        return eid
+
+    def set_permeance(self, eid: int, P: float) -> None:
+        "Change a permeance, for example the air-gap permeances at a new rotor position."
+        if eid not in self._perm:
+            raise KeyError(f"Element {eid} is not a permeance.")
+        if P < 0:
+            raise ValueError("Permeance must be non-negative.")
+        self._perm[eid].P = float(P)
+
+    def set_mmf(self, eid: int, mmf: float) -> None:
+        "Change the MMF source of a flux branch or a permeance."
+        el = self._flux.get(eid) or self._perm.get(eid)
+        if el is None:
+            raise KeyError(f"Unknown element {eid}.")
+        el.mmf = float(mmf)
+
+    def add_winding(self, name: Any, turns: Dict[int, float]) -> None:
+        """Register a winding: ``turns`` maps element id → signed turns linking that element.
+
+        Positive turns link the element's flux in its from→to direction. The winding's current,
+        given to ``solve(currents=...)``, adds ``N·i`` to each element's MMF, and its flux linkage
+        is ``λ = Σ N·φ``."""
+        for eid in turns:
+            if eid not in self._flux and eid not in self._perm:
+                raise KeyError(f"Winding {name!r}: unknown element {eid}.")
+        self._windings[name] = dict(turns)
+
+    def _bases(self, F_src: np.ndarray) -> Tuple[float, float]:
+        "Per-unit bases (φ_base, F_base) following Horvath et al. (2018), eqs. (19)–(23)."
+        areas = [s.area for b in self._flux.values() for s in b.segments]
+        perms = [p.P for p in self._perm.values() if p.P > 0]
+        A_base = self.A_base or (max(areas) if areas else None)
+        P_base = self.P_base or (max(perms) if perms else None)
+        if P_base is None:  # no permeances: use the stiffest linear reluctance at B = 0
+            R0 = [sum(s.reluctance(0.0) for s in b.segments) + b.R_lin for b in self._flux.values()]
+            R0 = [r for r in R0 if r > 0]
+            P_base = 1.0 / min(R0) if R0 else 1.0
+        if A_base is None:  # no iron: scale flux by the largest source
+            F_max = float(np.max(np.abs(F_src))) if F_src.size and np.any(F_src) else 1.0
+            phi_base = P_base * F_max
+        else:
+            phi_base = self.B_base * A_base
+        return phi_base, phi_base / P_base
+
+    def _structure(self):
+        "Constant (linear) part of the Jacobian, incidence used by KCL, and node checks."
+        flux = list(self._flux.values())
+        nf, nn = len(flux), self.n_nodes - 1
+        if nf + len(self._perm) == 0:
+            raise ValueError("The circuit is empty: add flux branches or permeances before solving.")
+        touched = np.zeros(self.n_nodes, bool)
+        rows, cols, vals = [], [], []
+        col = lambda n: nf + n - 1          # node n (≥1) → column index of u_n
+        for k, b in enumerate(flux):
+            b.row = k
+            touched[[b.node_from, b.node_to]] = True
+            if b.R_lin:
+                rows.append(k); cols.append(k); vals.append(b.R_lin)
+            if b.node_from == b.node_to:
+                continue
+            for n, s in ((b.node_from, 1.0), (b.node_to, -1.0)):
+                if n != GROUND:
+                    rows += [k, col(n)]; cols += [col(n), k]; vals += [-s, s]   # KVL −(u_a−u_b); KCL +φ leaving a
+        for p in self._perm.values():
+            touched[[p.node_from, p.node_to]] = True
+            for n, s in ((p.node_from, 1.0), (p.node_to, -1.0)):
+                if n == GROUND:
+                    continue
+                for m, t in ((p.node_from, 1.0), (p.node_to, -1.0)):
+                    if m != GROUND:
+                        rows.append(col(n)); cols.append(col(m)); vals.append(s * t * p.P)
+        loose = [n for n in range(1, self.n_nodes) if not touched[n]]
+        if loose:
+            raise ValueError(f"Nodes {loose} are not connected to any element.")
+        A = sp.csr_matrix((vals, (rows, cols)), shape=(nf + nn, nf + nn))
+        return flux, nf, nn, A, col
+
+    def _winding_mmf(self, currents) -> Dict[int, float]:
+        "MMF N·i that the winding currents add to each element."
+        extra: Dict[int, float] = {}
+        for name, i in (currents or {}).items():
+            if name not in self._windings:
+                raise KeyError(f"Unknown winding {name!r}.")
+            for eid, N in self._windings[name].items():
+                extra[eid] = extra.get(eid, 0.0) + N * i
+        return extra
+
+    def _sources(self, flux, nf, nn, col, currents) -> np.ndarray:
+        "Right-hand side: branch MMFs (KVL rows) and permeance MMFs moved to the KCL rows."
+        extra = self._winding_mmf(currents)
+        b = np.zeros(nf + nn)
+        for k, br in enumerate(flux):
+            b[k] = br.mmf + extra.get(br.eid, 0.0)
+        for p in self._perm.values():
+            F = p.mmf + extra.get(p.eid, 0.0)
+            if F:
+                if p.node_from != GROUND: b[col(p.node_from)] -= p.P * F
+                if p.node_to != GROUND: b[col(p.node_to)] += p.P * F
+        return b
+
+    def _nonlinear(self, flux, phi):
+        "Secant drop Σ R_s(φ)·φ and incremental reluctance Σ R_s(1 − B μ'/μ) of every flux branch."
+        drop = np.zeros(len(flux)); Rinc = np.zeros(len(flux))
+        for k, br in enumerate(flux):
+            for s in br.segments:
+                B = phi[k] / s.area
+                drop[k] += s.reluctance(B) * phi[k]
+                Rinc[k] += s.incremental_reluctance(B)
+        return drop, Rinc
+
+    def solve(self, currents: Optional[Dict[Any, float]] = None, x0: Optional[np.ndarray] = None,
+              track_condition: bool = False) -> "MECSolution":
+        """Solve the circuit with Newton-Raphson on the per-unit mesh/nodal system.
 
         Parameters
         ----------
-        mmf : float
-            Magnetomotive force source [A-turns].
-
-        Returns
-        -------
-        branch_id : int
-            Unique identifier for this branch.
+        currents : dict, optional
+            Winding currents [A] keyed by winding name.
+        x0 : array, optional
+            Starting point, usually ``previous_solution.x`` when sweeping rotor position or current.
+        track_condition : bool
+            Record the largest condition number of the scaled and unscaled Jacobians (dense, so slow;
+            meant for checking the scaling).
         """
-        bid = self._next_branch_id
-        self._branches[bid] = _Branch(
-            branch_id=bid,
-            btype=BranchType.MESH,
-            mesh_id=self._mesh_count,
-            mmf=mmf,
-        )
-        self._next_branch_id += 1
-        self._mesh_count += 1
-        return bid
+        flux, nf, nn, A, col = self._structure()
+        b = self._sources(flux, nf, nn, col, currents)
+        phi_base, F_base = self._bases(b)
+        Sx = np.r_[np.full(nf, phi_base), np.full(nn, F_base)]      # x = Sx·x̂
+        Sr = np.r_[np.full(nf, 1.0 / F_base), np.full(nn, 1.0 / phi_base)]  # ĝ = Sr·g
+        Dr, Dx = sp.diags(Sr), sp.diags(Sx)
+        Ahat = (Dr @ A @ Dx).tocsr()
+        bhat = Sr * b
 
-    def add_reluctance_branch(
-        self,
-        length: float,
-        area: float,
-        model: Any,
-        meshes: Sequence[int] = (),
-        orientations: Sequence[int] = (),
-        mmf: float = 0.0,
-        phi_source: float = 0.0,
-    ) -> int:
-        """Add a reluctance (nonlinear magnetic) branch.
+        xhat = np.zeros(nf + nn) if x0 is None else np.asarray(x0, float) / Sx
+        if xhat.shape != (nf + nn,):
+            raise ValueError(f"x0 has {xhat.size} entries, the circuit has {nf + nn} unknowns.")
 
-        Parameters
-        ----------
-        length : float
-            Core length [m].
-        area : float
-            Cross-sectional area [m²].
-        model : PermeabilityModel
-            Permeability model (must have mu() and dmu_dB() methods).
-        meshes : sequence of int
-            Mesh IDs that cross this branch (±1).
-        orientations : sequence of int
-            +1 or -1 for each mesh (orientation relative to branch flux).
-        mmf : float
-            Magnetomotive force source [A-turns].
-        phi_source : float
-            PM (Norton equivalent) flux source [Wb].
+        def residual(xh):
+            drop, Rinc = self._nonlinear(flux, xh[:nf] * phi_base)
+            g = Ahat @ xh - bhat
+            g[:nf] += drop / F_base
+            return g, Rinc
 
-        Returns
-        -------
-        branch_id : int
-        """
-        bid = self._next_branch_id
-        self._branches[bid] = _Branch(
-            branch_id=bid,
-            btype=BranchType.RELUCTANCE,
-            length=length,
-            area=area,
-            model=model,
-            mmf=mmf,
-            phi_source=phi_source,
-            meshes=list(meshes),
-            orientations=list(orientations),
-        )
-        self._next_branch_id += 1
-        return bid
-
-    def add_nodal_branch(
-        self,
-        permeance: float,
-        node_from: int,
-        node_to: int,
-        mmf: float = 0.0,
-    ) -> int:
-        """Add a nodal (linear permeance) branch.
-
-        Parameters
-        ----------
-        permeance : float
-            Fixed permeance P = A/μℓ [Wb/A-turns].
-        node_from : int
-            Starting magnetic node.
-        node_to : int
-            Ending magnetic node.
-        mmf : float
-            Magnetomotive force source.
-
-        Returns
-        -------
-        branch_id : int
-        """
-        bid = self._next_branch_id
-        self._branches[bid] = _Branch(
-            branch_id=bid,
-            btype=BranchType.NODAL,
-            node_from=node_from,
-            node_to=node_to,
-            permeance=permeance,
-            mmf=mmf,
-        )
-        self._node_count = max(self._node_count, node_from + 1, node_to + 1)
-        self._next_branch_id += 1
-        return bid
-
-# %% ../../nbs/mec/02_solver.ipynb #0c989484
-class MEC(MEC):  # Continue the class
-
-    def add_winding(
-        self,
-        winding_id: Any,
-        branch_turns: Dict[int, float],
-    ) -> None:
-        """Register a winding for flux linkage calculation.
-
-        Parameters
-        ----------
-        winding_id : Any
-            Unique identifier for this winding.
-        branch_turns : dict
-            Mapping {branch_id: signed_turn_count}.
-            Positive = aligned with branch flux direction.
-        """
-        self._windings[winding_id] = _Winding(
-            winding_id=winding_id,
-            branch_turns=dict(branch_turns),
-        )
-
-# %% ../../nbs/mec/02_solver.ipynb #90ac5784
-class MEC(MEC):  # Continue the class
-
-    def solve(self) -> Any:  # Returns MECSolution
-        """Solve the MEC using Newton-Raphson iteration.
-
-        Returns
-        -------
-        solution : MECSolution
-            Solution object with flux, MMF, field energy, and convergence info.
-        """
-        # Separate branches by type
-        mesh_b      = [b for b in self._branches.values() if b.btype == BranchType.MESH]
-        reluctance_b = [b for b in self._branches.values() if b.btype == BranchType.RELUCTANCE]
-
-        # State vector: one entry per mesh variable
-        n_mesh = len(mesh_b)
-        n_nodal = self._node_count
-        n_vars = n_mesh + n_nodal
-
-        # Map branch_id -> column index in Phi
-        mesh_idx = {b.branch_id: i for i, b in enumerate(mesh_b)}
-
-        Phi = np.zeros(n_vars)
-        converged = False
-        residual  = float('inf')
-        n_iter    = 0
-
-        for n_iter in range(self.max_iter):
-            J     = np.zeros((n_vars, n_vars))
-            F_vec = np.zeros(n_vars)
-            R_eff_map = {}
-            Fs_eff_map = {}
-
-            # Build one KVL equation per mesh
-            for i, mesh_branch in enumerate(mesh_b):
-                mmf_sum = mesh_branch.mmf  # source MMF for this loop
-
-                for r in reluctance_b:
-                    if mesh_branch.branch_id not in r.meshes:
-                        continue
-                    idx_in_r  = r.meshes.index(mesh_branch.branch_id)
-                    orientation = r.orientations[idx_in_r]
-
-                    phi_b = self._branch_flux(r, Phi, mesh_idx)
-                    B     = phi_b / r.area if r.area > 0 else 0.0
-                    assert r.model is not None  # reluctance branches always carry a model
-                    mu    = r.model.mu(B)
-                    dmu_dB = r.model.dmu_dB(B)
-
-                    R0    = r.length / (mu * r.area) if mu > 0 and r.area > 0 else float('inf')
-                    S0    = (dmu_dB * B / mu) if mu > 0 else 0.0
-                    R_eff = R0 * (1.0 - S0) if R0 < float('inf') else float('inf')
-                    Fs_eff = r.mmf - R0 * (S0 * phi_b - r.phi_source)
-
-                    R_eff_map[r.branch_id]  = R_eff
-                    Fs_eff_map[r.branch_id] = Fs_eff
-
-                    # KVL residual: f_i = MMF_source - (R_eff*phi - Fs_eff)
-                    mmf_sum -= R_eff * phi_b - Fs_eff
-
-                    # Jacobian: df_i / d(Phi_mesh_i)
-                    if R_eff < float('inf'):
-                        J[i, i] -= orientation * R_eff
-
-                F_vec[i] = mmf_sum
-
-            # Solve J * dPhi = F  (Newton step)
-            try:
-                dPhi = np.linalg.solve(J + np.eye(n_vars) * 1e-12, F_vec)
-            except np.linalg.LinAlgError:
-                dPhi = np.linalg.pinv(J) @ F_vec
-
-            Phi_old = Phi.copy()
-            Phi    -= dPhi
-
-            norm_Phi = 0.5 * (np.linalg.norm(Phi) + np.linalg.norm(Phi_old))
-            residual: float = float(np.linalg.norm(dPhi))
-            if residual <= self.rtol * norm_Phi + self.atol:
+        g, Rinc = residual(xhat)
+        history = [float(np.max(np.abs(g))) if g.size else 0.0]
+        cond_hat = cond_raw = 0.0
+        converged, n_iter, step = False, 0, float("inf")
+        for n_iter in range(1, self.max_iter + 1):
+            Jhat = Ahat + sp.diags(np.r_[Rinc * phi_base / F_base, np.zeros(nn)])
+            if track_condition:
+                Jd = Jhat.toarray()
+                cond_hat = max(cond_hat, float(np.linalg.cond(Jd)))
+                cond_raw = max(cond_raw, float(np.linalg.cond(Jd / Sr[:, None] / Sx[None, :])))
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", spla.MatrixRankWarning)
+                try:
+                    dx = -spla.spsolve(Jhat.tocsc(), g)
+                except (spla.MatrixRankWarning, RuntimeError) as e:
+                    raise ValueError("Singular MEC Jacobian: check for a node or loop with no path to "
+                                     "ground, or a loop of zero reluctance.") from e
+            dx = np.atleast_1d(dx)
+            # Backtracking keeps the step from overshooting deep in saturation; the paper's scaled
+            # system rarely needs it, but it costs one residual evaluation when it does not.
+            alpha, g_old = 1.0, history[-1]
+            while True:
+                g_new, Rinc_new = residual(xhat + alpha * dx)
+                if np.max(np.abs(g_new)) <= g_old or alpha < 1 / 64:
+                    break
+                alpha *= 0.5
+            xhat = xhat + alpha * dx
+            g, Rinc = g_new, Rinc_new
+            history.append(float(np.max(np.abs(g))))
+            step = float(np.max(np.abs(alpha * dx)))
+            if step < self.tol:
                 converged = True
                 break
+        return self._post(flux, nf, col, xhat * Sx, converged, n_iter, step, history, phi_base, F_base,
+                          (cond_hat, cond_raw) if track_condition else None, currents)
 
-        # ── Post-processing ──────────────────────────────────────────────────
-        phi_mesh     = {b.branch_id: Phi[mesh_idx[b.branch_id]] for b in mesh_b}
-        phi_branches = {}
-        mmf_branches = {}
-
-        for b in mesh_b:
-            phi_branches[b.branch_id] = phi_mesh[b.branch_id]
-            mmf_branches[b.branch_id] = b.mmf
-
-        for b in reluctance_b:
-            phi_b = self._branch_flux(b, Phi, mesh_idx)
-            phi_branches[b.branch_id] = phi_b
-            R_eff  = R_eff_map.get(b.branch_id, 0.0)
-            Fs_eff = Fs_eff_map.get(b.branch_id, b.mmf)
-            mmf_branches[b.branch_id] = R_eff * phi_b - Fs_eff
-
-        flux_linkages = {
-            wid: sum(N * phi_branches.get(bid, 0.0)
-                     for bid, N in w.branch_turns.items())
-            for wid, w in self._windings.items()
-        }
-
-        Wf = sum(
-            0.5 * R_eff_map.get(b.branch_id, 0.0) * phi_branches[b.branch_id] ** 2
-            for b in reluctance_b
-        )
-
-        try:
-            from .result import MECSolution         # generated module context
-        except ImportError:
-            from emachines.mec import MECSolution   # interactive notebook context
+    def _post(self, flux, nf, col, x, converged, n_iter, step, history, phi_base, F_base, cond, currents):
+        "Branch fluxes, MMF drops, flux densities, flux linkages and energies from the solution vector."
+        u = np.r_[0.0, x[nf:]]                         # node potentials, ground first
+        extra = self._winding_mmf(currents)
+        phi: Dict[int, float] = {}; drop: Dict[int, float] = {}; Bseg: Dict[int, np.ndarray] = {}
+        energy = coenergy = 0.0
+        for k, br in enumerate(flux):
+            f = float(x[k]); phi[br.eid] = f
+            drop[br.eid] = float(u[br.node_from] - u[br.node_to])
+            Bseg[br.eid] = np.array([f / s.area for s in br.segments])
+            for s in br.segments:
+                w, wc = _segment_energy(s, f / s.area)
+                energy += w; coenergy += wc
+            energy += 0.5 * br.R_lin * f * f; coenergy += 0.5 * br.R_lin * f * f
+        for p in self._perm.values():
+            du = float(u[p.node_from] - u[p.node_to])
+            f = p.P * (du + p.mmf + extra.get(p.eid, 0.0))
+            phi[p.eid] = f; drop[p.eid] = du
+            if p.P > 0:
+                energy += 0.5 * f * f / p.P; coenergy += 0.5 * f * f / p.P
+        lam = {name: float(sum(N * phi[e] for e, N in t.items())) for name, t in self._windings.items()}
         return MECSolution(
-            phi_mesh=phi_mesh,
-            phi_nodal={},
-            phi_branches=phi_branches,
-            mmf_branches=mmf_branches,
-            flux_linkages=flux_linkages,
-            converged=converged,
-            n_iterations=n_iter + 1,
-            residual=residual,
-            field_energy=Wf,
-            phi_base=self.phi_base,
-            F_base=self.F_base,
-        )
-
-    def _branch_flux(self, branch, Phi, mesh_idx) -> float:
-        """Return net flux through *branch* from current mesh variables."""
-        return sum(
-            o * Phi[mesh_idx[m]]
-            for m, o in zip(branch.meshes, branch.orientations)
-            if m in mesh_idx
-        )
+            phi_branches=phi, mmf_branches=drop, B_segments=Bseg,
+            node_potentials={n: float(u[n]) for n in range(self.n_nodes)},
+            flux_linkages=lam, converged=converged, n_iterations=n_iter, residual=history[-1],
+            step=step, history=history, field_energy=energy, coenergy=coenergy,
+            phi_base=phi_base, F_base=F_base,
+            condition=cond[0] if cond else None, condition_unscaled=cond[1] if cond else None, x=x)
