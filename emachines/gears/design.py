@@ -12,17 +12,21 @@ import numpy as np
 
 from .involute import GearGeometry, standard_modules
 from .layout import PlanetarySet, tooth_count_candidates, module_limits
-from .rating import MATERIALS, GearMaterial, RatingInputs, PlanetaryRating, rate_planetary
+from .rating import MATERIALS, PART_MATERIALS, PartMaterial, GearMaterial, RatingInputs, PlanetaryRating, rate_planetary
 from .components import (ComponentInputs, PlanetaryComponents, ParallelKey, rim_thicknesses,
                                         size_components, _hub_depth, BOLTS_88)
 from .manufacturing import (backlash_allowances, gear_data_sheet, gear_outline, write_dxf,
                                            iso286_limits, fmt_fit, it_grade, DataRow)
 
 # %% auto #0
-__all__ = ['PlanetaryRequirements', 'PlanetaryDesign', 'evaluate', 'design_planetary', 'layout_svg', 'component_rows',
-           'data_sheets', 'parts_list', 'report_markdown', 'write_package']
+__all__ = ['DEFAULT_PART_MATERIALS', 'PlanetaryRequirements', 'PlanetaryDesign', 'evaluate', 'design_planetary', 'layout_svg',
+           'component_rows', 'data_sheets', 'parts_list', 'report_markdown', 'write_package']
 
 # %% ../../nbs/gears/06_design.ipynb #bd50a0f3
+DEFAULT_PART_MATERIALS = {"pin": "100Cr6", "carrier": "42CrMo4_QT", "output_shaft": "42CrMo4_QT",
+                          "thrust_washer": "C75S_hardened", "housing": "C45_N", "cover": "EN_AW_6082_T6"}
+
+
 @dataclass(frozen=True)
 class PlanetaryRequirements:
     """
@@ -47,6 +51,10 @@ class PlanetaryRequirements:
     housing_wall                    : housing wall outside the ring (0: ring is the outer wall)
     series_ii                       : also allow ISO 54 series II modules
     zs_range                        : sun tooth counts to search
+    part_materials                  : {'pin'|'carrier'|'thrust_washer'|'housing'|'cover'|'output_shaft':
+                                      key of gears.rating.PART_MATERIALS}: one material per part
+    output                          : carrier output interface, 'flange' (bolted face with pilot) or 'shaft' (keyed)
+    output_radial_load, output_axial_load : external loads on the output [N] for the output bearings
     """
     ratio: float
     torque_out: float
@@ -73,6 +81,10 @@ class PlanetaryRequirements:
     housing_wall: float = 0.0
     series_ii: bool = True
     zs_range: tuple[int, int] = (12, 40)
+    part_materials: dict = field(default_factory=lambda: dict(DEFAULT_PART_MATERIALS))
+    output: str = "flange"
+    output_radial_load: float = 0.0
+    output_axial_load: float = 0.0
 
     def rating_inputs(self) -> RatingInputs:
         return RatingInputs(torque_out=self.torque_out, n_in=self.n_in, life_h=self.life_h, K_A=self.K_A,
@@ -86,6 +98,15 @@ class PlanetaryRequirements:
 
     def material_set(self) -> dict[str, GearMaterial]:
         return {k: MATERIALS[v] for k, v in self.materials.items()}
+
+    def part_material(self, part: str) -> PartMaterial:
+        "The one material of a part: a gear ('sun', 'planet', 'ring') or a key of `part_materials`."
+        if part in self.materials:
+            return PartMaterial.from_gear(MATERIALS[self.materials[part]])
+        key = {**DEFAULT_PART_MATERIALS, **self.part_materials}.get(part)
+        if key is None:
+            raise KeyError(f"no material for part {part!r}")
+        return PART_MATERIALS[key]
 
 # %% ../../nbs/gears/06_design.ipynb #087d80c7
 @dataclass
@@ -342,31 +363,31 @@ def data_sheets(d: PlanetaryDesign) -> dict[str, list[DataRow]]:
 def parts_list(d: PlanetaryDesign) -> list[tuple[int, str, int, str, str]]:
     "(item, part, qty, description, material/standard)."
     g, c = d.gears, d.components
-    mats = d.req.material_set()
+    mt = lambda part: d.req.part_material(part).text()
     N = g.n_planets
     sun_desc = (f"z {g.sun.z}, m {g.sun.m:g}, b {g.sun.b:g}, cut on the input shaft (shaft Ø{d.req.shaft_d:g} beside it)"
                 if c.sun_hub["joint"] == "integral" else
                 f"z {g.sun.z}, m {g.sun.m:g}, b {g.sun.b:g}, bore Ø{d.req.shaft_d:g} {c.sun_hub['bore_fit']}")
-    items = [("Sun gear" if c.sun_hub["joint"] != "integral" else "Sun pinion shaft", 1, sun_desc, mats["sun"].name + ", " + mats["sun"].treatment),
-             ("Planet gear", N, f"z {g.planet.z}, m {g.planet.m:g}, b {g.planet.b:g}, bore Ø{c.bearing['Ew']:g} G6", mats["planet"].name + ", " + mats["planet"].treatment),
-             ("Ring gear", 1, f"z {g.ring.z}, m {g.ring.m:g}, b {g.ring.b:g}, OD Ø{c.ring_mount['ring_od']:g}", mats["ring"].name + ", " + mats["ring"].treatment),
+    items = [("Sun gear" if c.sun_hub["joint"] != "integral" else "Sun pinion shaft", 1, sun_desc, mt("sun")),
+             ("Planet gear", N, f"z {g.planet.z}, m {g.planet.m:g}, b {g.planet.b:g}, bore Ø{c.bearing['Ew']:g} G6", mt("planet")),
+             ("Ring gear", 1, f"z {g.ring.z}, m {g.ring.m:g}, b {g.ring.b:g}, OD Ø{c.ring_mount['ring_od']:g}", mt("ring")),
              ("Planet bearing", N, c.bearing["type"], f"C_req {c.bearing['C_req'] / 1000:.2f} kN"),
-             ("Planet pin", N, f"Ø{c.pin['d']:g} j5 × {c.pin['length']:g}", c.pin["material"]),
-             ("Thrust washer", 2 * N, c.axial["thrust_washers"], ""),
+             ("Planet pin", N, f"Ø{c.pin['d']:g} j5 × {c.pin['length']:g}", mt("pin")),
+             ("Thrust washer", 2 * N, c.axial["thrust_washers"].split(", ")[1], mt("thrust_washer")),
              ]
     if "post_width" in c.carrier:
-        items += [("Carrier, output plate with posts", 1, f"Ø{c.carrier['plate_d']:g} × {c.carrier['plate_t']:g} + {N} posts", c.carrier["material"]),
-                  ("Carrier, free plate", 1, f"Ø{c.carrier['plate_d']:g} × {c.carrier['plate_t']:g}, screwed and doweled to the posts", c.carrier["material"])]
+        items += [("Carrier, output plate with posts", 1, f"Ø{c.carrier['plate_d']:g} × {c.carrier['plate_t']:g} + {N} posts", mt("carrier")),
+                  ("Carrier, free plate", 1, f"Ø{c.carrier['plate_d']:g} × {c.carrier['plate_t']:g}, screwed and doweled to the posts", mt("carrier"))]
     else:
-        items += [("Carrier plate (output)", 1, f"Ø{c.carrier['plate_d']:g} × {c.carrier['plate_t']:g}, {N} pins pressed in", c.carrier["material"]),
-                  ("Retaining ring for pin", N, f"DIN 471 for Ø{c.pin['d']:g} shaft", "spring steel")]
+        items += [("Carrier plate (output)", 1, f"Ø{c.carrier['plate_d']:g} × {c.carrier['plate_t']:g}, {N} pins pressed in", mt("carrier")),
+                  ("Retaining ring for pin", N, f"DIN 471 for Ø{c.pin['d']:g} shaft", "C75S (1.1248), DIN 471, spring hardened, phosphated")]
     if c.sun_hub["joint"] == "key":
         items.append(("Parallel key", 1, c.sun_hub["key"], "C45+C, DIN 6885-1"))
     if c.ring_mount["bolts"]:
-        items.append(("Ring clamping bolt", c.ring_mount["bolts"], f"{d.components.ring_mount['method'].split(' through')[0].split('× ')[1]} socket head, ISO 4762", "8.8"))
-        items.append(("Dowel pin", 2, "ISO 8734, locate ring", "hardened"))
+        items.append(("Ring clamping bolt", c.ring_mount["bolts"], f"{d.components.ring_mount['method'].split(' through')[0].split('× ')[1]} socket head, ISO 4762", "property class 8.8, zinc flake coated"))
+        items.append(("Dowel pin", 2, "ISO 8734, locate ring", "ISO 8734 type A, 1.3505 hardened"))
     else:
-        items.append(("Dowel pin", 2, "ISO 8734, secure pressed ring against turning", "hardened"))
+        items.append(("Dowel pin", 2, "ISO 8734, secure pressed ring against turning", "ISO 8734 type A, 1.3505 hardened"))
     return [(i + 1, *row) for i, row in enumerate(items)]
 
 

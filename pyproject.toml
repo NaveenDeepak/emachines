@@ -37,7 +37,13 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "nbdev==3.3.2",
+    "execnb<0.4",
     "jupyter",
+    "ezdxf>=1.1",
+]
+cad = [
+    "ezdxf>=1.1",
+    "cadquery>=2.4",
 ]
 docs = [
     "nbdev==3.3.2",

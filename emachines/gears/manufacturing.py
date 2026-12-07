@@ -223,7 +223,7 @@ def gear_data_sheet(g: GearGeometry, mate: GearGeometry, a_w: float, allowance: 
         DataRow("Total profile tolerance", "F_αT", f"{tol['F_alphaT']:g} µm"),
         DataRow("Profile slope tolerance", "f_HαT", f"±{tol['f_HalphaT']:g} µm"),
         DataRow("Total helix tolerance", "F_βT", f"{tol['F_betaT']:g} µm"),
-        DataRow("Helix slope tolerance", "f_HβT", f"±{tol['f_HbetaT']:g} µm (crown 3–5 µm recommended on planets)" if g.name == "planet" else f"±{tol['f_HbetaT']:g} µm"),
+        DataRow("Helix slope tolerance", "f_HβT", f"±{tol['f_HbetaT']:g} µm"),
         DataRow("Radial runout tolerance", "F_rT", f"{tol['F_rT']:g} µm"),
         DataRow("Mating gear", "", f"{mate.name}, z = {mate.z}{n_mate_label}"),
         DataRow("Centre distance", "a_w", f"{a_w:.4f} mm ±{it_grade(a_w, 7) / 2 * 1000:.0f} µm"),

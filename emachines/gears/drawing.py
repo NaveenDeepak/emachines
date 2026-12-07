@@ -3,6 +3,7 @@
 # %% ../../nbs/gears/08_drawing.ipynb #0e9019ef
 from __future__ import annotations
 
+import csv
 import math
 import os
 import textwrap
@@ -11,14 +12,20 @@ from typing import Any, Sequence
 import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.patches import Polygon, Rectangle, Circle
+from matplotlib.lines import Line2D
+from matplotlib.text import Annotation
 from matplotlib.backends.backend_pdf import PdfPages
 
 from .involute import GearGeometry
 from .manufacturing import iso286_limits, iso1328_tolerances, gear_outline, it_grade
 from .design import PlanetaryDesign, data_sheets, parts_list
+from .release import (DrawingInfo, SHEET_ORDER, flank_modifications, planet_phasing,
+                                     inspection_notes)
+from .housing import HousingDesign, design_housing, segments, part_mass, assembly_parts
 
 # %% auto #0
-__all__ = ['DRAWINGS', 'gear_drawing', 'pin_drawing', 'carrier_drawing', 'assembly_drawing', 'part_drawing', 'save_drawings']
+__all__ = ['DRAWINGS', 'gear_drawing', 'pin_drawing', 'carrier_drawing', 'assembly_drawing', 'housing_drawing', 'cover_drawing',
+           'part_drawing', 'fai_list', 'write_fai', 'sheet_to_dxf', 'save_drawings']
 
 # %% ../../nbs/gears/08_drawing.ipynb #cd9bf2a4
 _SCALES = (10.0, 5.0, 2.0, 1.0, 0.5, 0.2)
@@ -44,19 +51,27 @@ def _lim(dn: float, fit: str) -> str:
     return f"Ø{dn:g} {fit} ({f(up)}/{f(lo)})"
 
 
-_GDT = ("position", "perpendicularity", "cylindricity", "runout")
+_GDT = ("position", "perpendicularity", "cylindricity", "runout", "flatness", "parallelism", "coaxiality",
+        "total_runout", "circularity")
 
 
 class _Sheet:
     "A3 landscape drawing sheet in millimetres on a matplotlib figure."
 
-    def __init__(self):
+    def __init__(self, info: DrawingInfo | None = None):
+        self.info = info or DrawingInfo()
+        self.table_bot = 62.0 + 3.6 * (len(self.info.revisions) + 1) + 2.0   # top of the revision table + gap
         self.fig = Figure(figsize=(420 / 25.4, 297 / 25.4))
         ax = self.fig.add_axes((0, 0, 1, 1))
         ax.set_xlim(0, 420); ax.set_ylim(0, 297); ax.set_aspect("equal"); ax.axis("off")
         self.ax = ax
         ax.add_patch(Rectangle((0, 0), 420, 297, fc="white", ec="none"))
         ax.add_patch(Rectangle((20, 10), 390, 277, fill=False, lw=0.7, ec="k"))
+        self.chars: list[tuple[str, str]] = []          # (characteristic, method) for the FAI list
+
+    def char(self, text: str, method: str = ""):
+        "Record a toleranced characteristic for the first-article inspection list."
+        self.chars.append((text, method))
 
     def line(self, P, lw=_INK, ls="-", color="k"):
         P = np.asarray(P, float)
@@ -101,9 +116,12 @@ class _Sheet:
             ang -= 180
         self.text(m[0] - math.sin(math.radians(ang)) * 0.8, m[1] + math.cos(math.radians(ang)) * 0.8, text,
                   size=size, ha="center", va="bottom", rot=ang)
+        self.char(text)
 
-    def leader(self, p, q, text, size=2.2, ha="left"):
-        "Leader from the feature point p to the text at q, with a short horizontal shoulder."
+    def leader(self, p, q, text, size=2.2, ha="left", char: bool = False):
+        "Leader from the feature point p to the text at q, with a short horizontal shoulder; `char` records it for the FAI."
+        if char:
+            self.char(text)
         sgn = 1 if ha == "left" else -1
         self.ax.annotate("", xy=p, xytext=q, arrowprops=dict(arrowstyle="-|>", lw=_THIN, color="k",
                                                              mutation_scale=3.5, shrinkA=0, shrinkB=0))
@@ -113,6 +131,7 @@ class _Sheet:
     def frame(self, x, y, cells, size=2.5):
         "Feature control frame (ISO 1101): cell strings left to right, lower-left corner at (x, y)."
         h = size * 1.8
+        self.char(" | ".join(c.replace("_", " ") for c in cells))
         for c in cells:
             sym = c in _GDT
             w = h if sym else max(h, 0.62 * size * len(c) + 2)
@@ -137,6 +156,21 @@ class _Sheet:
         elif kind == "runout":
             self.ax.annotate("", xy=(cx + 0.8 * r, cy + 0.8 * r), xytext=(cx - 0.8 * r, cy - 0.8 * r),
                              arrowprops=dict(arrowstyle="-|>", lw=_THIN, color="k", mutation_scale=4, shrinkA=0, shrinkB=0))
+        elif kind == "total_runout":
+            for dx in (-0.45, 0.45):
+                self.ax.annotate("", xy=(cx + dx * r + 0.5 * r, cy + 0.8 * r), xytext=(cx + dx * r - 0.5 * r, cy - 0.5 * r),
+                                 arrowprops=dict(arrowstyle="-|>", lw=_THIN, color="k", mutation_scale=3.5, shrinkA=0, shrinkB=0))
+            self.line([[cx - r, cy - 0.5 * r], [cx + 0.6 * r, cy - 0.5 * r]], lw=_THIN)
+        elif kind == "flatness":
+            self.line([[cx - r, cy - 0.5 * r], [cx + 0.5 * r, cy - 0.5 * r], [cx + r, cy + 0.5 * r],
+                       [cx - 0.5 * r, cy + 0.5 * r], [cx - r, cy - 0.5 * r]], lw=_THIN)
+        elif kind == "parallelism":
+            for dx in (-0.35, 0.35):
+                self.line([[cx + dx * r - 0.4 * r, cy - r], [cx + dx * r + 0.4 * r, cy + r]], lw=_THIN)
+        elif kind == "coaxiality":
+            self.circle((cx, cy), r * 0.85, lw=_THIN); self.circle((cx, cy), r * 0.45, lw=_THIN)
+        elif kind == "circularity":
+            self.circle((cx, cy), r * 0.8, lw=_THIN)
 
     def datum(self, p, label, direction=(0, -1), length=8.0):
         "Datum feature symbol: a filled triangle on the feature at p and the boxed letter at the end of a leader."
@@ -148,6 +182,28 @@ class _Sheet:
         c = q + u * 2.5
         self.ax.add_patch(Rectangle((c[0] - 2.5, c[1] - 2.5), 5, 5, fill=False, lw=_THIN, ec="k"))
         self.text(c[0], c[1], label, size=2.5, ha="center", va="center")
+
+    def surface(self, q, text, size=2.0):
+        """
+        Surface texture symbol (ISO 21920-1 / ISO 1302, material removal required) with its tip at q pointing down,
+        and the requirement (e.g. 'Ra 0.8') above its long leg.
+        """
+        q = np.asarray(q, float)
+        h = 3.0
+        a = math.radians(60)
+        p_l = q + [-h / math.tan(a) * 1.0, h]                     # short leg
+        p_r = q + [2 * h / math.tan(a), 2 * h]                    # long leg
+        self.line([p_l, q, p_r], lw=_THIN)
+        self.line([p_l, [q[0] + h / math.tan(a), q[1] + h]], lw=_THIN)
+        self.line([p_r, [p_r[0] + max(2.0, 0.6 * size * len(text) + 1), p_r[1]]], lw=_THIN)
+        self.text(p_r[0] + 0.5, p_r[1] - 0.4, text, size=size, va="top")
+        self.char(f"surface texture {text}", "stylus instrument, ISO 21920-3")
+
+    def surf(self, p, q, text, size=2.0):
+        "Surface texture symbol at q with a leader to the surface point p (arrow on the surface)."
+        self.ax.annotate("", xy=p, xytext=q, arrowprops=dict(arrowstyle="-|>", lw=_THIN, color="k",
+                                                             mutation_scale=3.5, shrinkA=0, shrinkB=0))
+        self.surface(q, text, size)
 
     def hatch(self, P, pattern="////"):
         self.ax.add_patch(Polygon(np.asarray(P, float), closed=True, fill=False, hatch=pattern, lw=0, ec="#444"))
@@ -167,8 +223,10 @@ _NOTE_ITEMS = ("Material", "Heat treatment", "Hardness", "Hardening depth", "Fla
 
 
 def _table(sh: _Sheet, title: str, rows: Sequence[Sequence[Any]], widths: tuple[float, ...], wraps: tuple[int, ...],
-           x0=285.0, x1=410.0, y_top=287.0, y_bot=60.0, header: Sequence[str] | None = None, max_lh: float = 4.2):
+           x0=285.0, x1=410.0, y_top=287.0, y_bot: float | None = None, header: Sequence[str] | None = None, max_lh: float = 4.2):
     "A ruled table in the field x0..x1 × y_bot..y_top; each row is a tuple of cells; long cells are wrapped."
+    if y_bot is None:
+        y_bot = sh.table_bot
     wrapped = []
     for r in ([header] if header else []) + list(rows):
         cells = [textwrap.wrap(str(c), w) or [""] for c, w in zip(r, wraps)]
@@ -199,51 +257,122 @@ def _table(sh: _Sheet, title: str, rows: Sequence[Sequence[Any]], widths: tuple[
         sh.line([[xc, y_first], [xc, y]], lw=_THIN * 0.6)
 
 
-def _gear_table(sh: _Sheet, rows, face: str | None = None):
+def _gear_table(sh: _Sheet, rows, face: str | None = None, extra: Sequence[tuple[str, str, str]] = ()):
     rows = [(r.item, r.symbol, face if (face and r.item == "Face width") else r.value)
-            for r in rows if r.item not in _NOTE_ITEMS]
+            for r in rows if r.item not in _NOTE_ITEMS] + list(extra)
     _table(sh, "GEAR DATA (ISO 1340 / DIN 3966-1)", rows, (54.0, 21.0, 50.0), (30, 13, 34))
 
 
-def _notes(sh: _Sheet, lines: list[str], y_top: float = 51.0):
+_NOTES_TOP = 64.0                 # notes field: 22..236 × 10..64, two columns
+_VIEWS_BOT = 68.0                 # lowest y of the views
+
+
+def _notes(sh: _Sheet, lines: list[str], info: DrawingInfo | None = None, y_top: float = _NOTES_TOP):
+    "Numbered notes in two columns, shrunk to fit; the last note gives the general tolerances, surfaces and edges."
+    info = info or DrawingInfo()
+    lines = lines + [f"General tolerances {info.general_tolerances}; surfaces not marked {info.surface_default} "
+                     f"(ISO 21920-1, symbol at right); edges {info.edges}; dimensions in mm."]
     sh.text(22, y_top, "NOTES", size=2.6, weight="bold")
-    y = y_top - 4
-    for i, ln in enumerate(lines + ["General tolerances ISO 2768-mK; remove burrs; dimensions in mm."]):
-        for j, part in enumerate(textwrap.wrap(f"{i + 1}. {ln}", 135)):
-            sh.text(22 + (3 if j else 0), y, part, size=2.05)
-            y -= 3.1
+    sh.surface((60, y_top - 1.5), f"{info.surface_default} (✓)")
+    sh.chars.pop()                                  # the general symbol is not a separate characteristic
+    col_w, y0, y1 = 104.0, y_top - 4.0, 11.0
+    for size in (2.0, 1.9, 1.8, 1.7, 1.6, 1.5, 1.4, 1.3):
+        lh = size * 1.45
+        wrap = int(col_w / (0.57 * size))
+        blocks = [textwrap.wrap(f"{i + 1}. {ln}", wrap, subsequent_indent="   ") for i, ln in enumerate(lines)]
+        per_col = int((y0 - y1) / lh) + 1
+        cols, cur, n = [], [], 0
+        for b in blocks:
+            if n + len(b) > per_col and cur:
+                cols.append(cur); cur, n = [], 0
+            cur.append(b); n += len(b)
+        cols.append(cur)
+        if len(cols) <= 2:
+            break
+    for ci, col in enumerate(cols[:2]):
+        y = y0
+        for b in col:
+            for part in b:
+                sh.text(22 + ci * (col_w + 6), y, part, size=size)
+                y -= lh
 
 
-def _gear_notes(rows) -> list[str]:
+def _gear_notes(rows, mat_text: str) -> list[str]:
     by = {r.item: r.value for r in rows}
-    return [f"Material: {by.get('Material', '')}",
-            f"Heat treatment: {by.get('Heat treatment', '')}; {by.get('Hardness', '')}",
-            f"Hardening depth: {by.get('Hardening depth', '')}",
+    return [f"Material: {mat_text}",
+            f"Heat treatment: {by.get('Heat treatment', '')}; {by.get('Hardness', '')}; {by.get('Hardening depth', '')}",
             f"Flanks: {by.get('Flank roughness', '')}; root: {by.get('Root roughness', '')}",
-            f"Edges: {by.get('Tip edge', '')}",
+            f"Tip edges: {by.get('Tip edge', '')}; bore and face edges 0.2 × 45° unless shown",
             f"Route: {by.get('Process route', '')}"]
 
 
-def _title(sh: _Sheet, part: str, d: PlanetaryDesign, scale: float, sheet_no: str = ""):
-    x0, y0, x1, y1 = 240.0, 10.0, 410.0, 55.0
+def _title(sh: _Sheet, part: str, d: PlanetaryDesign, scale: float, info: DrawingInfo | None = None,
+           sheet: str = "", material: str = "", mass: float | None = None):
+    "ISO 7200 title block with the revision table above it."
+    info = info or DrawingInfo()
+    x0, y0, x1, y1 = 240.0, 10.0, 410.0, 62.0
     sh.ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, lw=_INK, ec="k"))
-    for y in (22.0, 32.0, 44.0):
+    for y in (18.0, 26.0, 34.0, 42.0, 54.0):
         sh.line([[x0, y], [x1, y]], lw=_THIN)
-    sh.line([[330, y0], [330, 32]], lw=_THIN); sh.line([[370, y0], [370, 22]], lw=_THIN)
+    lab = lambda x, y, s: sh.text(x + 1, y - 2.0, s, size=1.6)
+    # row 54–62: owner and project
+    sh.line([[325, 54], [325, 62]], lw=_THIN)
+    lab(x0, 62, "Owner"); sh.text(x0 + 2, 55.5, info.company or "—", size=3.0, weight="bold")
+    lab(325, 62, "Project"); sh.text(327, 55.5, info.project, size=2.4)
+    # row 42–54: title and drawing number
+    sh.line([[330, 42], [330, 54]], lw=_THIN)
+    lab(x0, 54, "Title"); sh.text(x0 + 2, 45.0, part.upper(), size=min(4.2, 86 / (0.68 * max(len(part), 1))), weight="bold")
+    lab(330, 54, "Drawing no."); sh.text(332, 45.0, info.part_number(sheet) if sheet else "—", size=4.0, weight="bold")
+    # row 34–42: material and mass
+    sh.line([[370, 34], [370, 42]], lw=_THIN)
+    lab(x0, 42, "Material")
+    for j, ln in enumerate(textwrap.wrap(material or "see parts list", 118)[:2]):
+        sh.text(x0 + 2, 38.0 - 2.4 * j, ln, size=1.75)
+    lab(370, 42, "Mass")
+    sh.text(372, 35.5, f"{mass:.3f} kg" if mass is not None else "—", size=2.6)
+    # row 26–34: drawn, checked, approved, revision
+    for xa, (who, (nm, dt)) in zip((x0, 283.0, 326.0), (("Drawn", info.drawn), ("Checked", info.checked), ("Approved", info.approved))):
+        sh.line([[xa, 26], [xa, 34]], lw=_THIN)
+        lab(xa, 34, who)
+        sh.text(xa + 2, 27.4, f"{nm or '—'}  {dt}", size=1.9)
+    sh.line([[369, 26], [369, 34]], lw=_THIN)
+    lab(369, 34, "Revision"); sh.text(389, 27.2, info.revision, size=3.6, ha="center", weight="bold")
+    # row 18–26: design line and status
     g = d.gears
-    sh.text(x0 + 2, 48, part.upper(), size=4.5, weight="bold")
-    if sheet_no:
-        sh.text(x1 - 2, 48, sheet_no, size=2.6, ha="right")
-    sh.text(x0 + 2, 36, f"Planetary stage i = {g.ratio:.4g}: {g.sun.z}/{g.planet.z}/{g.ring.z} ×{g.n_planets}, "
-                        f"m {g.sun.m:g}, b {g.sun.b:g}, a_w {g.a_w:.4f}", size=2.6)
-    sh.text(x0 + 2, 25, "Designed with emachines.gears (ISO 6336 / ISO 1328-1 / ISO 21771)", size=2.2)
-    sh.text(x0 + 2, 14, "Drawing no. / revision: to be assigned", size=2.2)
-    sh.text(332, 14, f"Scale {_scale_text(scale)}", size=2.6)
-    sh.text(372, 14, "A3   mm", size=2.6)
-    sh.text(332, 25, "ISO 128  first angle", size=2.2)
-    cxs, cys = 400.0, 26.5                                       # first-angle projection symbol
-    sh.circle((cxs - 5, cys), 2.2, lw=_THIN); sh.circle((cxs - 5, cys), 1.0, lw=_THIN)
-    sh.line([[cxs, cys - 1.2], [cxs + 6, cys - 2.2], [cxs + 6, cys + 2.2], [cxs, cys + 1.2], [cxs, cys - 1.2]], lw=_THIN)
+    sh.line([[345, 18], [345, 26]], lw=_THIN)
+    sh.text(x0 + 2, 23.0, f"Planetary stage i = {g.ratio:.4g}: {g.sun.z}/{g.planet.z}/{g.ring.z} ×{g.n_planets}, "
+                          f"m {g.sun.m:g}, b {g.sun.b:g}, a_w {g.a_w:.4f}", size=1.9)
+    sh.text(x0 + 2, 19.6, "Designed with emachines.gears (ISO 6336 / ISO 1328-1 / ISO 21771)", size=1.6)
+    lab(345, 26, "Status"); sh.text(347, 19.8, info.status, size=1.9, weight="bold")
+    # row 10–18: scale, size, projection, sheet, date of issue
+    for xa in (270.0, 288.0, 330.0, 360.0):
+        sh.line([[xa, 10], [xa, 18]], lw=_THIN)
+    lab(x0, 18, "Scale"); sh.text(x0 + 2, 11.5, _scale_text(scale), size=2.6)
+    lab(270, 18, "Size"); sh.text(272, 11.5, "A3", size=2.6)
+    lab(288, 18, "Projection"); sh.text(290, 11.5, "ISO 128-30 E", size=1.8)
+    cxs, cys = 320.0, 13.5                                       # first-angle projection symbol (method E)
+    sh.circle((cxs - 4, cys), 1.8, lw=_THIN); sh.circle((cxs - 4, cys), 0.8, lw=_THIN)
+    sh.line([[cxs, cys - 1.0], [cxs + 5, cys - 1.8], [cxs + 5, cys + 1.8], [cxs, cys + 1.0], [cxs, cys - 1.0]], lw=_THIN)
+    lab(330, 18, "Sheet"); sh.text(332, 11.5, info.sheet_of(sheet) if sheet else "1 / 1", size=2.6)
+    lab(360, 18, "Date of issue"); sh.text(362, 11.5, info.issue_date or "—", size=2.4)
+    # revision table above the title block
+    revs = list(info.revisions)
+    yb = y1
+    rh = 3.6
+    top = yb + rh * (len(revs) + 1)
+    sh.ax.add_patch(Rectangle((x0, yb), x1 - x0, top - yb, fill=False, lw=_INK, ec="k"))
+    cols = (x0, 252.0, 274.0, 380.0)
+    for xa in cols[1:]:
+        sh.line([[xa, yb], [xa, top]], lw=_THIN)
+    y = top - rh
+    sh.line([[x0, y], [x1, y]], lw=_THIN)
+    for xa, hd in zip(cols, ("Rev", "Date", "Description", "By")):
+        sh.text(xa + 1, y + 1.0, hd, size=1.8, weight="bold")
+    for r in reversed(revs):
+        y -= rh
+        sh.line([[x0, y], [x1, y]], lw=_THIN * 0.6)
+        for xa, v in zip(cols, (r.rev, r.date, r.description, r.by)):
+            sh.text(xa + 1, y + 1.0, textwrap.shorten(str(v), 60), size=1.8)
 
 # %% ../../nbs/gears/08_drawing.ipynb #ab899dc8
 _GEARS = ("sun", "planet", "ring")
@@ -310,23 +439,49 @@ def _front_view(sh: _Sheet, d: PlanetaryDesign, key: str, cx: float, cy: float, 
                 sh.line([[cx - kb, cy + yb], [cx - kb, cy + rb + t2], [cx + kb, cy + rb + t2], [cx + kb, cy + yb]])
                 sh.dim([cx - kb, cy + rb + t2], [cx + kb, cy + rb + t2], f"{hub['key_b']:g} P9", (0, 6))
                 sh.text(cx + kb + 2, cy + rb + t2 - 1, f"{hub['shaft_d'] + hub['t2']:.1f} +0.1", size=2.0)
+    if key == "planet":                                     # phasing mark on the output-side face
+        rm = (g.df / 2 - 0.6 * g.m) * s
+        pm = (cx, cy + min(rm, g.df / 2 * s - 1.5))
+        sh.circle(pm, 1.0, lw=_THIN)
+        sh.leader((pm[0] + 0.7, pm[1] - 0.7), (cx + R * 0.55, cy + R + 2), "phasing mark 'O' and set no., see notes")
     sh.text(cx, cy - R - 6, "Front view", size=3.0, ha="center")
     return R
 
 
-def _gear_section(sh: _Sheet, d: PlanetaryDesign, key: str, cx: float, cy: float, s: float):
+def _frames(sh: _Sheet, x: float, y: float, items: Sequence[tuple[list[str], str]], dy: float = 6.0) -> float:
+    "Feature control frames stacked downward from y, each with its label to the right; returns the lowest y used."
+    for cells, label in items:
+        sh.frame(x, y, cells)
+        w = sum(4.5 if c in _GDT else max(4.5, 0.62 * 2.5 * len(c) + 2) for c in cells)
+        sh.text(x + w + 1.5, y + 2.2, label, size=1.9, va="center")
+        y -= dy
+    return y
+
+
+def _hardness_mark(sh: _Sheet, p, q):
+    "Hardness test location 'H' (circled) with a leader to the surface point p."
+    sh.line([p, q], lw=_THIN)
+    sh.circle(q, 1.8, lw=_THIN, fc="white")
+    sh.text(q[0], q[1], "H", size=2.0, ha="center", va="center")
+
+
+def _gear_section(sh: _Sheet, d: PlanetaryDesign, key: str, cx: float, cy: float, s: float,
+                  info: DrawingInfo | None = None):
     "Axial section A–A of a bored sun, a planet or the ring, axis horizontal, centred at (cx, cy)."
+    info = info or DrawingInfo()
     g: GearGeometry = getattr(d.gears, key)
     ra, rf, rr = g.da / 2 * s, g.df / 2 * s, g.d / 2 * s
     b = g.b * s
     x0, x1 = cx - b / 2, cx + b / 2
     ch = max(0.12 * g.m, 0.05) * s                          # tip chamfer
     tol = iso1328_tolerances(g, _grade(d, key))
+    t_par = max(round(0.5 * tol["F_betaT"] / 1000, 3), 0.005)
     if key == "ring":
         Ro = d.components.ring_mount["ring_od"] / 2 * s
+        cl = 0.5 * s                                         # lead-in chamfer 0.5 × 15° on the outside diameter
         for sg in (1, -1):
-            sh.line(np.array([[x0, ra + ch], [x0 + ch, ra], [x1 - ch, ra], [x1, ra + ch], [x1, Ro], [x0, Ro],
-                              [x0, ra + ch]]) * [1, sg] + [0, cy])
+            sh.line(np.array([[x0, ra + ch], [x0 + ch, ra], [x1 - ch, ra], [x1, ra + ch], [x1, Ro], [x0 + cl / math.tan(math.radians(15)), Ro],
+                              [x0, Ro - cl], [x0, ra + ch]]) * [1, sg] + [0, cy])
             sh.line(np.array([[x0, rf], [x1, rf]]) * [1, sg] + [0, cy])
             sh.hatch(np.array([[x0, rf], [x1, rf], [x1, Ro], [x0, Ro]]) * [1, sg] + [0, cy])
             sh.chain(np.array([[x0 - 2, rr], [x1 + 2, rr]]) * [1, sg] + [0, cy])
@@ -337,12 +492,19 @@ def _gear_section(sh: _Sheet, d: PlanetaryDesign, key: str, cx: float, cy: float
         sh.dim([x0, cy - ra], [x0, cy + ra], f"Ø{g.da:.3f} H11 (+{up:.3f}/0)", (-12, 0))
         sh.dim([x0, cy + Ro], [x1, cy + Ro], f"{g.b:g} ±0.1", (0, 8))
         sh.datum([x1 + 14, cy - Ro - 3], "A", (0, -1), 6)
-        sh.frame(x0 - 6, cy - Ro - 28, ["runout", f"{max(0.3 * tol['F_pT'] / 1000, 0.005):.3f}", "A"])
-        sh.text(x0 - 6, cy - Ro - 31, "tip circle", size=2.0)
-        sh.frame(x0 - 6, cy + Ro + 16, ["runout", "0.010", "A"])
-        sh.text(x0 - 6, cy + Ro + 14, "faces", size=2.0)
-        sh.text(cx, cy - Ro - 38, f"Section A–A  {_scale_text(s)}", size=3.0, ha="center")
-        return cy - Ro - 40
+        sh.datum([x1, cy - (rf + Ro) / 2], "B", (1, 0), 5)
+        sh.leader([x0 + 0.2, cy + Ro - cl * 0.5], [x0 - 14, cy + Ro + 6], "0.5 × 15° lead-in", ha="right", char=True)
+        sh.surf([x0 + b * 0.5, cy + Ro], [x0 + b * 0.3 - 4, cy + Ro + 14], "Ra 0.8")
+        sh.surf([x1, cy + (rf + Ro) / 2], [x1 + 3, cy + Ro + 18], "Ra 1.6")
+        cyl = max(round(it_grade(2 * Ro / s, 5) / 2, 3), 0.003)
+        y = _frames(sh, x0 - 6, cy - Ro - 22, [
+            (["runout", f"{max(0.3 * tol['F_pT'] / 1000, 0.005):.3f}", "A"], "tip circle"),
+            (["runout", "0.010", "A"], "faces"),
+            (["cylindricity", f"{cyl:.3f}"], "outside diameter (press fit)"),
+            (["flatness", "0.005"], "face B"),
+            (["parallelism", f"{t_par:.3f}", "B"], "opposite face")])
+        sh.text(cx, y - 2, f"Section A–A  {_scale_text(s)}", size=3.0, ha="center")
+        return y - 4
     bore = _bore(d, key)
     rb = (bore[0] / 2 if bore else 0) * s
     hub = d.components.sun_hub
@@ -360,22 +522,30 @@ def _gear_section(sh: _Sheet, d: PlanetaryDesign, key: str, cx: float, cy: float
     if bore and bore[1] != "spline":
         sh.dim([x0, cy - rb], [x0, cy + rb], _lim(bore[0], bore[1]), (-14, 0))
     elif bore:
-        sh.leader([x0, cy + rb], [x0 - 22, cy + rb + 10], hub["spline"], ha="right")
+        sh.leader([x0, cy + rb], [x0 - 22, cy + rb + 10], hub["spline"], ha="right", char=True)
     w_txt = f"{g.b:g} −0.05/−0.10" if key == "planet" else f"{g.b:g} ±0.1"
     sh.dim([x0, cy + ra], [x1, cy + ra], w_txt, (0, 8))
     if bore:
         sh.datum([x0 - 14, cy - rb - 3], "A", (0, -1), 6)
+    sh.datum([x1, cy - (max(rb, 0) + rf) / 2], "B", (1, 0), 5)
+    sh.leader([x1 - ch / 2, cy + ra - ch / 2], [x1 + 6, cy + ra + 4], f"{ch / s:.2f} × 45°", char=True)
+    if bore:
+        sh.surf([x0 + b * 0.5, cy + rb], [x0 - 30, cy + rb + (rf - rb) * 0.5 + 8], "Ra 0.2" if key == "planet" else "Ra 0.8")
+    sh.surf([x1, cy + (rb + rf) / 2], [x1 + 4, cy + ra + 2], "Ra 0.8")
+    if d.req.material_set()[key].kind != "through":
+        _hardness_mark(sh, [x0, cy - (rb + rf) / 2], [x0 - 5, cy - (rb + rf) / 2 - 4])
     t_r = max(0.3 * tol["F_pT"] / 1000, 0.005)
     t_ax = 0.010 if key == "planet" else max(0.2 * (0.8 * g.df / g.b) * tol["F_betaT"] / 1000, 0.005)
-    sh.frame(x0 - 6, cy - ra - 28, ["runout", f"{t_ax:.3f}", "A"])
-    sh.text(x0 - 6, cy - ra - 31, "faces", size=2.0)
     sh.frame(x1 + 2, cy + ra + 16, ["runout", f"{t_r:.3f}", "A"])
     sh.text(x1 + 2, cy + ra + 14, "tip circle", size=2.0)
-    if key == "planet":
-        sh.text(x0 - 6, cy - ra - 36, f"Bore: bearing outer raceway, 58–64 HRC, Ra ≤ 0.2 µm, cylindricity 0.003", size=2.0)
-    y_t = cy - ra - 42 if key == "planet" else cy - ra - 38
-    sh.text(cx, y_t, "Section A–A", size=3.0, ha="center")
-    return y_t - 2
+    items = [(["runout", f"{t_ax:.3f}", "A"], "faces"), (["flatness", "0.005"], "face B"),
+             (["parallelism", f"{min(t_par, 0.008):.3f}", "B"], "opposite face")]
+    if bore and bore[1] != "spline":
+        items.append((["cylindricity", "0.003" if key == "planet" else f"{max(round(it_grade(bore[0], 5) / 2, 3), 0.002):.3f}"],
+                      "bore" + (" (needle raceway, 58–64 HRC)" if key == "planet" else "")))
+    y = _frames(sh, x0 - 6, cy - ra - 22, items)
+    sh.text(cx, y - 2, "Section A–A", size=3.0, ha="center")
+    return y - 4
 
 
 def _shaft_view(sh: _Sheet, d: PlanetaryDesign, cx: float, cy: float, s: float) -> float:
@@ -401,18 +571,25 @@ def _shaft_view(sh: _Sheet, d: PlanetaryDesign, cx: float, cy: float, s: float) 
         sh.line([[X(xt0), cy + sg * rf], [X(xt1), cy + sg * rf]], lw=_THIN, ls="--")
         sh.chain([[X(xt0) - 2, cy + sg * rr], [X(xt1) + 2, cy + sg * rr]])
     sh.chain([[X(xs0) - 5, cy], [X(xt1) + 5, cy]])
-    sh.dim([X(xs0), cy - rj], [X(xt0), cy - rj], _lim(dj, "h6"), (0, -(ra - rj) - 10))
+    sh.dim([X(xs0), cy - rj], [X(xt0), cy - rj], _lim(dj, "k5") + " bearing and seal seat", (0, -(ra - rj) - 10))
     sh.dim([X(xt0), cy + ra], [X(xt1), cy + ra], f"{b:g} ±0.1", (0, 8))
     sh.dim([X(xs0), cy + ra], [X(xt1), cy + ra], f"{stub + b:g}  (input end to suit the motor)", (0, 18))
     up, lo = iso286_limits(g.da, "h11")
     sh.dim([X(xt1), cy - ra], [X(xt1), cy + ra], f"Ø{g.da:.3f} h11 (0/{lo:+.3f})", (14, 0))
     sh.datum([X((xs0 + xt0) / 2), cy - rj - (ra - rj) - 10], "A", (0, -1), 5)
+    sh.datum([X(xt1), cy - rf * 0.5], "B", (1, 0), 5)
     tol = iso1328_tolerances(g, d.req.grade)
     sh.frame(X(xt0) - 2, cy + ra + 24, ["runout", f"{max(0.3 * tol['F_pT'] / 1000, 0.005):.3f}", "A"])
     sh.text(X(xt0) - 2, cy + ra + 22, "tip circle", size=2.0)
-    sh.text(X(xs0) - 2, cy + rj + 2, "0.3×45°", size=2.0, ha="right")
-    sh.text((X(xs0) + X(xt1)) / 2, cy - ra - 30, "Side view", size=3.0, ha="center")
-    return cy - ra - 32
+    sh.leader([X(xs0) + cj / 2, cy + rj - cj / 2], [X(xs0) - 6, cy + rj + 5], "0.3 × 45°", ha="right", char=True)
+    sh.leader([X(xt1) - ch * s / 2, cy + ra - ch * s / 2], [X(xt1) + 22, cy + ra + 6], f"{ch:.2f} × 45°", char=True)
+    sh.surf([X((xs0 + xt0) / 2), cy + rj], [X(xs0) + 2, cy + ra + 2], "Ra 0.4")
+    _hardness_mark(sh, [X(xt1), cy - rf * 0.6], [X(xt1) + 5, cy - rf * 0.6 - 5])
+    y = _frames(sh, X(xs0), cy - ra - (ra - rj) - 26, [
+        (["cylindricity", f"{max(round(it_grade(dj, 5) / 2, 3), 0.002):.3f}"], "journal (bearing seat, seal counterface)"),
+        (["runout", f"{max(0.2 * (0.8 * g.df / g.b) * tol['F_betaT'] / 1000, 0.005):.3f}", "A"], "face B")])
+    sh.text((X(xs0) + X(xt1)) / 2, y - 2, "Side view", size=3.0, ha="center")
+    return y - 4
 
 # %% ../../nbs/gears/08_drawing.ipynb #93930e05
 def _tooth_window(g: GearGeometry, P: np.ndarray, n_pitch: float = 1.6) -> tuple[np.ndarray, float]:
@@ -521,26 +698,61 @@ def _tooth_detail(sh: _Sheet, d: PlanetaryDesign, key: str, x0: float, y0: float
     sh.text(zc[0] + rz * 0.8, zc[1] + rz * 0.8, "Z", size=3.0)
 
 
-def gear_drawing(d: PlanetaryDesign, part: str = "planet") -> Figure:
+def _kchart(sh: _Sheet, mod, x0: float, y0: float, w: float, h: float):
+    "K-charts of the profile and helix modifications in the field (x0, y0, w, h): design line and tolerance band."
+    sh.text(x0, y0 + h - 3, f"K-charts ({mod.gear}): design modification and tolerance band", size=2.2, weight="bold")
+    cw, chh = (w - 8) / 2, h - 16
+    charts = [("Profile", *mod.profile_chart(), mod.F_alpha / 2, "d_Nf", "d_a", f"d_Ca {mod.d_Ca:.3f}" if mod.C_a else ""),
+              ("Helix", *mod.helix_chart(), mod.F_beta / 2, "−b/2", "+b/2", "")]
+    for k, (name, xs, ys, band, l0, l1, mark) in enumerate(charts):
+        bx, by = x0 + k * (cw + 8), y0 + 8
+        lo_v = min(float(ys.min()) - band, -band) - 1
+        hi_v = band + 1
+        X = lambda v: bx + (v - xs[0]) / (xs[-1] - xs[0]) * cw
+        Y = lambda v: by + (v - lo_v) / (hi_v - lo_v) * chh
+        sh.ax.add_patch(Rectangle((bx, by), cw, chh, fill=False, lw=_THIN, ec="k"))
+        sh.ax.fill_between(X(xs), Y(ys - band), Y(ys + band), color="#cfd8e3", lw=0)
+        sh.line(np.c_[X(xs), Y(ys + band)], lw=_THIN, ls=(0, (4, 2)))
+        sh.line(np.c_[X(xs), Y(ys - band)], lw=_THIN, ls=(0, (4, 2)))
+        sh.line(np.c_[X(xs), Y(ys)], lw=_INK)
+        sh.line([[bx, Y(0)], [bx + cw, Y(0)]], lw=_THIN * 0.6, ls=":")
+        sh.text(bx + cw / 2, by + chh + 1, name, size=2.0, ha="center")
+        sh.text(bx, by - 3, l0, size=1.7); sh.text(bx + cw, by - 3, l1, size=1.7, ha="right")
+        sh.text(bx - 1, Y(0), "0", size=1.7, ha="right", va="center")
+        if float(ys.min()) < -0.5:
+            sh.text(bx - 1, Y(float(ys.min())), f"{float(ys.min()):.0f} µm", size=1.6, ha="right", va="center")
+        if mark:
+            xm = X(mod.d_Ca)
+            sh.line([[xm, by], [xm, by + chh]], lw=_THIN * 0.6, ls=":")
+            sh.text(xm - 0.8, by + chh - 2.5, mark, size=1.6, ha="right")
+        sh.char(f"{name} K-chart: design line, band ±{band:g} µm", "gear measuring machine, VDI/VDE 2607")
+
+
+def gear_drawing(d: PlanetaryDesign, part: str = "planet", info: DrawingInfo | None = None,
+                 h: HousingDesign | None = None) -> Figure:
     "A3 part drawing of the 'sun', a 'planet' or the 'ring' of a planetary design; returns the figure."
     if part not in _GEARS:
         raise ValueError("part must be 'sun', 'planet' or 'ring'")
+    info = info or DrawingInfo()
+    h = h or design_housing(d)
     g: GearGeometry = getattr(d.gears, part)
-    sh = _Sheet()
+    mod = flank_modifications(d)[part]
+    sh = _Sheet(info)
     integral = part == "sun" and d.components.sun_hub["joint"] == "integral"
+    vb = _VIEWS_BOT
     if part == "ring":
         Ro = d.components.ring_mount["ring_od"] / 2
-        s = _scale_for(2 * Ro + 8, 2 * Ro + 8, 120, 100)
+        s = _scale_for(2 * Ro + 8, 2 * Ro + 8, 120, 95)
         cy = 287 - 12 - (Ro + 4) * s
         fx = 30 + (Ro + 4) * s
         _front_view(sh, d, part, fx, cy, s)
-        s2 = _scale_for(g.b + 60, 2 * Ro + 10, 150, 175)
-        _gear_section(sh, d, part, 228, 287 - 25 - Ro * s2, s2)
-        _tooth_detail(sh, d, part, 22, 57, 175, cy - (Ro + 4) * s - 12 - 57, (fx, cy, s))
+        s2 = _scale_for(g.b + 60, 2 * Ro + 10, 150, 150)
+        _gear_section(sh, d, part, 228, 287 - 28 - Ro * s2, s2, info)
+        _tooth_detail(sh, d, part, 22, vb, 175, cy - (Ro + 4) * s - 12 - vb, (fx, cy, s))
         title = "Ring gear"
     else:
         R = g.da / 2
-        s = _scale_for(2 * R + 8, 2 * R + 8, 110, 90)
+        s = _scale_for(2 * R + 8, 2 * R + 8, 100, 85)
         cy = 287 - 30 - (R + 4) * s
         fx = 30 + (R + 4) * s + 4
         _front_view(sh, d, part, fx, cy, s)
@@ -549,27 +761,46 @@ def gear_drawing(d: PlanetaryDesign, part: str = "planet") -> Figure:
             y_low = _shaft_view(sh, d, fx + (R + 4) * s + 40 + (stub + g.b / 2) * s, cy, s)
             title = "Sun pinion shaft"
         else:
-            y_low = _gear_section(sh, d, part, fx + (R + 4) * s + 55 + g.b / 2 * s, cy, s)
+            y_low = _gear_section(sh, d, part, fx + (R + 4) * s + 55 + g.b / 2 * s, cy, s, info)
             title = {"sun": "Sun gear", "planet": "Planet gear"}[part]
         top = min(cy - (R + 4) * s - 10, y_low) - 3
-        _tooth_detail(sh, d, part, 22, 57, 255, top - 57, (fx, cy, s))
+        _tooth_detail(sh, d, part, 22, vb, 165, top - vb, (fx, cy, s))
+        _kchart(sh, mod, 192, vb + 2, 90, min(top - vb - 4, 60))
     rows = data_sheets(d)[part]
-    _gear_table(sh, rows, f"{g.b:g} mm −0.05/−0.10" if part == "planet" else None)
+    _gear_table(sh, rows, f"{g.b:g} mm −0.05/−0.10" if part == "planet" else None, mod.rows())
+    for r in rows:
+        if r.item not in _NOTE_ITEMS and r.symbol and ("µm" in r.value or "/" in r.value):
+            sh.char(f"{r.item} {r.symbol}: {r.value}", "gear measuring machine" if "µm" in r.value else "span or ball measurement")
+    for item, sym, val in mod.rows()[:2]:
+        if val != "none":
+            sh.char(f"{item} {sym}: {val}", "gear measuring machine, K-chart")
+    mat = d.req.part_material(part)
     extra = []
     if part == "planet":
-        extra.append(f"Quantity {d.gears.n_planets} per stage, from one batch; the bore {d.components.bearing['bore_fit']} "
-                     f"is the outer raceway of a {d.components.bearing['type'].split(' (')[0]}.")
+        ph = planet_phasing(d)
+        extra += [f"Quantity {d.gears.n_planets} per stage; the bore {d.components.bearing['bore_fit']} is the outer raceway "
+                  f"of a {d.components.bearing['type'].split(' (')[0]}.",
+                  f"Phasing: {ph['mark']}; {ph['assembly_rule']}.", f"Matched set: {ph['matched_set']}."]
     if part == "ring":
         rm = d.components.ring_mount
-        extra.append(f"Fixing: {rm['method']}. Rim under the teeth {rm['ring_rim']:.2f} mm: "
-                     "measure the dimension between balls after pressing in.")
+        fit = "h7" if rm["bolts"] else "s6"
+        hu, hl = iso286_limits(rm["ring_od"], "H7")
+        su, sl = iso286_limits(rm["ring_od"], fit)
+        extra.append(f"Fit in the housing ({info.part_number('housing')}): ring Ø{rm['ring_od']:g} {fit} in bore H7, "
+                     + (f"interference {(sl - hu) * 1000:.0f}–{(su - hl) * 1000:.0f} µm; " if not rm["bolts"] else "")
+                     + h.ring_fixing["method"] + ". Measure the dimension between balls after fitting.")
     if part == "sun":
         hub = d.components.sun_hub
         txt = hub.get("note") or hub.get("assembly") or hub.get("adhesive_note") or ""
         if txt:
             extra.append(txt[0].upper() + txt[1:] + ".")
-    _notes(sh, _gear_notes(rows) + extra)
-    _title(sh, title, d, s)
+        if integral and h.in_bearing:
+            extra.append(f"Journal Ø{hub['journal_d']:g} k5 carries the input bearing {h.in_bearing['designation']} and the "
+                         f"input seal: counterface {h.seals['output']['counterface']}.")
+    notes = _gear_notes(rows, mat.text()) + extra + inspection_notes(d, part)
+    _notes(sh, notes, info)
+    _title(sh, title, d, s, info, part, mat.name + ", " + mat.standard, part_mass(d, h, part))
+    setattr(sh.fig, "fai", sh.chars)
     return sh.fig
 
 # %% ../../nbs/gears/08_drawing.ipynb #7612c323
@@ -594,13 +825,15 @@ def _stack(d: PlanetaryDesign) -> dict[str, Any]:
             "stack": c.axial["stack"]}
 
 
-def pin_drawing(d: PlanetaryDesign) -> Figure:
+def pin_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: HousingDesign | None = None) -> Figure:
     "A3 part drawing of the planet pin: side view with the raceway, the plate seat and the retaining ring groove."
     c = d.components
     D, L = c.pin["d"], c.pin["length"]
     single = d.req.carrier == "single"
     st = _stack(d)
-    sh = _Sheet()
+    info = info or DrawingInfo()
+    h = h or design_housing(d)
+    sh = _Sheet(info)
     s = _scale_for(L, D, 110, 100)
     cx, cy = 60.0, 200.0
     X = lambda x: cx + x * s                                    # x = 0 at the plate-side end
@@ -643,6 +876,12 @@ def pin_drawing(d: PlanetaryDesign) -> Figure:
     sh.datum([X(L) + 20, cy - r - 1], "A", (0, -1), 5)
     sh.frame(X(0), cy + r + 12, ["cylindricity", "0.003"])
     sh.text(X(0), cy + r + 10, "raceway, cylindricity", size=2.0)
+    sh.frame(X(0), cy + r + 20, ["circularity", "0.002"])
+    sh.text(X(0), cy + r + 18, "raceway, roundness", size=2.0)
+    sh.frame(X(L) + 4, cy + r + 24, ["perpendicularity", "0.010", "A"])
+    sh.text(X(L) + 4, cy + r + 22, "end faces", size=2.0)
+    sh.surf([X(L * 0.55), cy + r], [X(L * 0.45), cy + r + 26], "Ra 0.2")
+    _hardness_mark(sh, [X(L), cy + r * 0.4], [X(L) + 7, cy + r * 0.4 + 5])
     sh.text(X(L / 2), y_dim - 10, "Side view", size=3.0, ha="center")
     # end view
     ex = X(L) + 70
@@ -650,17 +889,20 @@ def pin_drawing(d: PlanetaryDesign) -> Figure:
     sh.text(ex, cy - r - 12, "End view", size=3.0, ha="center")
     rows = [("Diameter", _lim(D, c.pin["raceway_fit"])), ("Length", f"{L:g} mm"),
             ("Raceway", c.pin.get("surface", "") + f"; inner raceway of {c.bearing['type'].split(' (')[0]}"),
-            ("Material", c.pin["material"]), ("Fit in carrier", c.pin["fit_in_plates"]),
+            ("Material", d.req.part_material("pin").text()), ("Fit in carrier", c.pin["fit_in_plates"]),
             ("Quantity", f"{d.gears.n_planets} per stage")]
     if single:
         rows += [("Cantilever load", f"F = {c.bearing['F_pin']:.0f} N per pin at lever {c.pin['lever']:g} mm"),
                  ("Bending stress", f"{c.pin['sigma_b']:.0f} MPa"),
                  ("Slope at the planet", f"{c.pin['slope_per_10mm'] * 1000:.2f} µm per 10 mm (K_Hβ {c.pin['K_Hbeta_from_slope']:.2f})")]
     _table(sh, "PIN DATA", rows, (35.0, 90.0), (20, 55))
-    _notes(sh, [f"Material: {c.pin['material']}.",
-                "Grind the raceway after hardening; Ra ≤ 0.2 µm; no grinding burn (nital etch check).",
-                "Press-in end: lead-in chamfer, press with a guided ram; check squareness to the plate after pressing."])
-    _title(sh, "Planet pin", d, s)
+    mat = d.req.part_material("pin")
+    _notes(sh, [f"Material: {mat.text()}.",
+                "Grind the raceway after hardening; Ra ≤ 0.2 µm; no grinding burn.",
+                "Press-in end: lead-in chamfer, press with a guided ram; check squareness to the plate after pressing.",
+                f"Quantity {d.gears.n_planets} per stage, from one heat-treatment batch."] + inspection_notes(d, "pin"), info)
+    _title(sh, "Planet pin", d, s, info, "pin", mat.name + ", " + mat.standard, part_mass(d, h, "pin"))
+    setattr(sh.fig, "fai", sh.chars)
     return sh.fig
 
 
@@ -695,15 +937,18 @@ def _carrier_front(sh: _Sheet, d: PlanetaryDesign, cx: float, cy: float, s: floa
     pos = it_grade(g.a_w, 7)
     sh.leader((p_top[0] - rh * 0.7, p_top[1] + rh * 0.7), (cx - Rp - 2, cy + Rp + 4),
               f"{N}× {_lim(c.pin['d'], 'N7')}", ha="right")
-    sh.frame(cx - Rp - 48, cy + Rp - 6, ["position", f"Ø{max(pos, 0.01):.3f}", "A", "B"])
+    sh.frame(cx - Rp - 48, cy + Rp - 6, ["position", f"Ø{max(pos, 0.01):.3f}", "B", "A"])
     sh.text(cx - Rp - 48, cy + Rp - 9, f"pin holes on Ø{2 * g.a_w:.3f} (= 2 a_w) at {360 / N:g}°", size=2.0)
     sh.leader((cx + rb * 0.7, cy - rb * 0.7), (cx + Rp * 0.55, cy - Rp - 6), f"Ø{math.ceil(c.carrier['sun_clearance_bore']):g} (sun clearance)")
-    sh.text(cx, cy - Rp - 16, "Front view (output side)" + ("; posts dashed" if "post_width" in c.carrier else ""),
+    sh.text(cx, cy - Rp - 16, "Front view (input side)" + ("; posts dashed" if "post_width" in c.carrier else ""),
             size=3.0, ha="center")
 
 
-def _carrier_section(sh: _Sheet, d: PlanetaryDesign, cx: float, cy: float, s: float):
-    "Section A–A on the vertical centre line, axis horizontal: plate(s), pin hole at the top, posts where cut."
+def _carrier_section(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, cx: float, cy: float, s: float) -> float:
+    """
+    Section A–A on the vertical centre line, axis horizontal: plate(s), pin hole at the top, posts where cut, and the
+    output hub with its bearing seats, retaining ring groove, seal counterface and flange (or shaft). Returns the lowest y.
+    """
     c, g = d.components, d.gears
     N = g.n_planets
     st = _stack(d)
@@ -711,6 +956,7 @@ def _carrier_section(sh: _Sheet, d: PlanetaryDesign, cx: float, cy: float, s: fl
     rh = c.pin["d"] / 2
     x_lo = st["plates"][0][0]
     X = lambda x: cx + (x - x_lo) * s
+    Y = lambda r, sg=1: cy + sg * r * s
     ang_hole = [(90 + 360 * k / N) % 360 for k in range(N)]
     ang_post = [(a + 180 / N) % 360 for a in ang_hole] if "post_width" in c.carrier else []
     for sg, ang in ((1, 90.0), (-1, 270.0)):
@@ -729,51 +975,130 @@ def _carrier_section(sh: _Sheet, d: PlanetaryDesign, cx: float, cy: float, s: fl
             P = np.array([[X(st["plates"][0][1]), cy + sg * r0 * s], [X(st["plates"][1][0]), cy + sg * r0 * s],
                           [X(st["plates"][1][0]), cy + sg * r1 * s], [X(st["plates"][0][1]), cy + sg * r1 * s]])
             sh.poly(P); sh.hatch(P)
-    sh.chain([[X(x_lo) - 6, cy], [X(st["plates"][-1][1]) + 6, cy]])
+    # output hub: outline (a solid of revolution, not hatched), groove, flange features
+    hub = segments(d, h, "hub")
+    ob, o, so = h.out_bearing, h.output, h.seals["output"]
+    for sg in (1, -1):
+        prof = [[X(hub[0][0]), cy]]
+        for x0, x1, _, ro in hub:
+            prof += [[X(x0), Y(ro, sg)], [X(x1), Y(ro, sg)]]
+        prof += [[X(hub[-1][1]), cy]]
+        sh.line(prof)
+        sh.line([[X(hub[0][0]), Y(rb, sg)], [X(hub[0][0]), Y(hub[0][3], sg)]], lw=_INK)
+        gx0, gx1 = ob["groove_x"]
+        sh.ax.add_patch(Rectangle((X(gx0), Y(ob["groove"][0] / 2, sg) if sg > 0 else Y(ob["d"] / 2, -1)),
+                                  (gx1 - gx0) * s, (ob["d"] - ob["groove"][0]) / 2 * s, fc="white", ec="k", lw=_INK))
+    x_out = o["x1"]
+    if o["type"] == "flange":
+        rp, dp = o["pilot_d"] / 2, o["pilot_depth"]
+        for sg in (1, -1):
+            sh.line([[X(x_out), Y(rp, sg)], [X(x_out - dp), Y(rp, sg)], [X(x_out - dp), cy]])
+        rbc = o["bolt_circle"] / 2
+        dt = float(o["thread"][1:])
+        for sg in (1,):
+            for r_ in (rbc - dt / 2, rbc + dt / 2):
+                sh.line([[X(x_out), Y(r_, sg)], [X(x_out - o["thread_depth"]), Y(r_, sg)]], lw=_INK)
+            for r_ in (rbc - 0.42 * dt, rbc + 0.42 * dt):
+                sh.line([[X(x_out), Y(r_, sg)], [X(x_out - o["drill_depth"]), Y(r_, sg)]], lw=_THIN)
+            sh.chain([[X(x_out - o["drill_depth"]) - 2, Y(rbc, sg)], [X(x_out) + 2, Y(rbc, sg)]])
+        sh.leader([X(x_out), Y(rbc + dt / 2, 1)], [X(x_out) + 10, Y(o["D_f"] / 2, 1) + 10],
+                  f"{o['bolts']} × {o['thread']}-6H ↧{o['thread_depth']:g} EQS on Ø{o['bolt_circle']:g}", char=True)
+        sh.dim([X(x_out), Y(rp, -1)], [X(x_out), Y(rp, 1)], _lim(o["pilot_d"], "H7"), (8, 0))
+        sh.dim([X(o["x0"]), Y(o["D_f"] / 2, -1)], [X(o["x0"]), Y(o["D_f"] / 2, 1)], f"Ø{o['D_f']:g}", (-4, 0))
+        sh.dim([X(x_out - dp), Y(rp * 0.4, -1)], [X(x_out), Y(rp * 0.4, -1)], f"{dp:g} +0.1/0", (0, -(rp * 0.6) * s - 4))
+    else:
+        sh.dim([X(x_out), Y(o["d"] / 2, -1)], [X(x_out), Y(o["d"] / 2, 1)], _lim(o["d"], o["fit"]), (8, 0))
+        if "key_b" in o:
+            kx0, kx1 = o["x0"] + 1.0, o["x1"] - 1.0
+            sh.line([[X(kx0), Y(o["d"] / 2 - o["key_t1"])], [X(kx1), Y(o["d"] / 2 - o["key_t1"])]], lw=_INK)
+            sh.leader([X((kx0 + kx1) / 2), Y(o["d"] / 2 - o["key_t1"] / 2)], [X(x_out) + 8, Y(o["d"] / 2) + 10],
+                      f"key seat {o['key_b']:g} P9, t1 {o['key_t1']:g} +0.1", char=True)
+    sh.chain([[X(x_lo) - 6, cy], [X(x_out) + 6, cy]])
     p0, p1 = st["plates"][-1]
-    sh.dim([X(p1), cy - Rp * s], [X(p1), cy + Rp * s], _lim(2 * Rp, "h7"), (12, 0))
+    sh.dim([X(p1), cy - Rp * s], [X(p1), cy + Rp * s], _lim(2 * Rp, "h7"), (-(p1 - x_lo) * s - 10, 0))
     sh.dim([X(p0), cy + Rp * s], [X(p1), cy + Rp * s], f"{st['t']:g} ±0.05", (0, 7))
     if len(st["plates"]) == 2:
         sh.dim([X(st["plates"][0][0]), cy + Rp * s], [X(p1), cy + Rp * s], f"{p1 - st['plates'][0][0]:g} ±0.05", (0, 15))
-    sh.datum([X(p1), cy - Rp * s * 0.6], "A", (1, 0), 8)
-    sh.datum([X(p1) + 12, cy - Rp * s - 3], "B", (0, -1), 5)
-    yf = min(cy + Rp * s + (24 if len(st["plates"]) == 2 else 16), 279.0)
-    sh.frame(X(x_lo) - 2, yf, ["perpendicularity", "Ø0.010", "A"])
-    sh.text(X(x_lo) - 2, yf - 2, "pin holes", size=2.0)
-    sh.text((X(x_lo) + X(p1)) / 2, cy - Rp * s - 18, "Section A–A", size=3.0, ha="center")
+    # hub dimensions: diameters below the axis, lengths from face B
+    bx = (ob["x1"][0] + ob["x2"][1]) / 2
+    sh.dim([X(bx), Y(ob["d"] / 2, -1)], [X(bx), Y(ob["d"] / 2, 1)], _lim(ob["d"], ob["hub_fit"]), (0, 0))
+    sx_ = (ob["groove_x"][1] + 0.5 + o["x0"]) / 2
+    if so["size"][0] < ob["d"] - 1e-9:
+        sh.dim([X(sx_), Y(so["size"][0] / 2, -1)], [X(sx_), Y(so["size"][0] / 2, 1)], _lim(so["size"][0], "h11"), (0, 0))
+    sh.dim([X(p1), Y(ob["hub_shoulder_d"] / 2, -1)], [X(p1), Y(ob["hub_shoulder_d"] / 2, 1)],
+           f"Ø{ob['hub_shoulder_d']:g}", (2.5, 0))
+    yl = Y(Rp, -1) - 8
+    sh.dim([X(p1), Y(0)], [X(ob["x1"][0]), Y(0)], f"{ob['x1'][0] - p1:g} +0.05/0", (0, yl - cy))
+    sh.dim([X(p1), Y(0)], [X(ob["groove_x"][0]), Y(0)], f"{ob['groove_x'][0] - p1:.2f} +0.05/0", (0, yl - cy - 7))
+    sh.dim([X(p1), Y(0)], [X(x_out), Y(0)], f"{x_out - p1:g} ±0.05", (0, yl - cy - 14))
+    sh.leader([X(ob["groove_x"][0] + 0.3), Y(ob["groove"][0] / 2, 1)], [X(ob["groove_x"][1]) + 6, Y(ob["d"] / 2, 1) + 14],
+              f"groove Ø{ob['groove'][0]:g} h11 × {ob['groove'][1]:g} H13 ({ob['retaining_ring'].split(' ×')[0]})", char=True)
+    sh.surf([X(bx), Y(ob["d"] / 2, 1)], [X(bx) - 4, Y(ob["d"] / 2, 1) + 22], "Ra 0.4")
+    sh.surf([X(sx_), Y(so["size"][0] / 2, 1)], [X(sx_) + 1, Y(ob["d"] / 2, 1) + 30], "Ra 0.4 plunge ground")
+    if o["type"] == "flange":
+        sh.surf([X(x_out), Y((rp + rbc) / 2, -1) - 0.0], [X(x_out) + 4, Y(o["D_f"] / 2, -1) - 6], "Ra 1.6")
+    # datums and frames
+    sh.datum([X(bx), Y(ob["d"] / 2, -1)], "A", (0, -1), 7)
+    sh.datum([X(p1), Y((Rp + ob["hub_shoulder_d"] / 2) / 2, 1)], "B", (1, 0), 5)
+    cyl = max(round(it_grade(ob["d"], 5) / 2, 3), 0.002)
+    items = [(["cylindricity", f"{cyl:.3f}"], "bearing seats (common zone)"),
+             (["runout", "0.010", "A"], "seal counterface"),
+             (["perpendicularity", "0.010", "A"], "face B"),
+             (["perpendicularity", "Ø0.010", "B"], "pin holes")]
+    if o["type"] == "flange":
+        items += [(["total_runout", "0.010", "A"], "flange face"), (["coaxiality", "Ø0.010", "A"], "pilot"),
+                  (["position", "Ø0.10", "A", "B"], "tapped holes")]
+    else:
+        items += [(["runout", "0.008", "A"], "output shaft")]
+    y = _frames(sh, X(x_lo) - 2, yl - 26, items)
+    sh.text((X(x_lo) + X(x_out)) / 2, y - 2, "Section A–A", size=3.0, ha="center")
+    return y - 4
 
 
-def carrier_drawing(d: PlanetaryDesign) -> Figure:
-    "A3 part drawing of the carrier: front view with the pin holes and a section through a pin hole."
+def carrier_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: HousingDesign | None = None) -> Figure:
+    "A3 part drawing of the carrier with its output hub: front view with the pin holes and a section through a pin hole."
     c, g = d.components, d.gears
-    sh = _Sheet()
+    info = info or DrawingInfo()
+    h = h or design_housing(d)
+    sh = _Sheet(info)
     Rp = c.carrier["plate_d"] / 2
     st = _stack(d)
-    s = _scale_for(2 * Rp + 10, 2 * Rp + 10, 150, 175)
+    L = h.output["x1"] - st["plates"][0][0]
+    s = _scale_for(2 * Rp + 10 + L, 2 * Rp + 40, 240, 150)
     cy = 287 - 15 - (Rp + 9) * s
-    fx = 75 + Rp * s
+    fx = 30 + 48 + Rp * s
     _carrier_front(sh, d, fx, cy, s)
-    _carrier_section(sh, d, fx + Rp * s + 22, cy, s)
+    _carrier_section(sh, d, h, fx + Rp * s + 30 + (st["plates"][-1][1] - st["plates"][0][0]) * s, cy, s)
     single = d.req.carrier == "single"
-    rows = [("Type", c.carrier["type"]), ("Outside diameter", _lim(c.carrier["plate_d"], "h7") + "; datum B, pilot of the output"),
+    ob, o = h.out_bearing, h.output
+    rows = [("Type", c.carrier["type"]), ("Outside diameter", _lim(c.carrier["plate_d"], "h7")),
             ("Plate thickness", f"{st['t']:g} mm" + ("" if single else " (two plates)")),
             ("Pin holes", f"{g.n_planets}× {_lim(c.pin['d'], 'N7')} at {360 / g.n_planets:g}°"),
             ("Pin circle", f"Ø{2 * g.a_w:.4f} mm = 2 a_w"),
-            ("Hole position", f"Ø{it_grade(g.a_w, 7):.3f} to A, B: keeps the centre distance within ±f_a = ±{d.allowances['f_a'] * 1000:.0f} µm"),
-            ("Sun clearance bore", f"Ø{math.ceil(c.carrier['sun_clearance_bore']):g} mm min"),
+            ("Hole position", f"Ø{it_grade(g.a_w, 7):.3f} to B, A: keeps the centre distance within ±f_a = ±{d.allowances['f_a'] * 1000:.0f} µm"),
+            ("Sun clearance", f"Ø{math.ceil(c.carrier['sun_clearance_bore']):g} mm min, through the plate"),
             ("Pin retention", c.pin["fit_in_plates"]),
-            ("Output", f"output shaft or flange Ø{math.ceil(c.carrier['output_shaft_min_d']):g} mm min (torsion); "
-                       "bearing seats and fixing holes per the actuator housing"),
-            ("Output torque", f"{d.rating.T_carrier:.1f} N·m rated")]
+            ("Output bearings", f"2 × {ob['designation']} on Ø{ob['d']:g} k5 (datum A), spacing {ob['spacing']:g} mm; "
+                                f"{ob['spacer']}; {ob['retaining_ring']}"),
+            ("Seal counterface", f"Ø{h.seals['output']['size'][0]:g} h11: {h.seals['output']['counterface']}"),
+            ("Output", o["text"] + "; " + o["finish"]),
+            ("Output torque", f"{d.rating.T_carrier:.1f} N·m rated, K_A {d.req.K_A:g}"),
+            ("Material", d.req.part_material("carrier").text())]
     if not single:
         rows.append(("Posts", f"{g.n_planets} × {c.carrier['post_width']:.1f} wide × {c.carrier['post_height']:.1f} radial, "
                               f"between the planets; screw and dowel the free plate"))
     _table(sh, "CARRIER DATA", rows, (35.0, 90.0), (20, 55))
-    _notes(sh, [f"Material: {c.carrier['material']}.",
-                "Machine the outside diameter, the faces and the pin holes in one set-up" +
+    mat = d.req.part_material("carrier")
+    _notes(sh, [f"Material: {mat.text()}.",
+                "Turn the hub, the bearing seats, face B and the outside diameter in one clamping; grind the bearing seats and "
+                "plunge-grind the seal counterface after the pin holes are bored" +
                 ("; line-bore the holes of both plates together after joining." if not single else "."),
-                "Pins pressed in from the output side; support the plate on the face A while pressing."])
-    _title(sh, "Planet carrier", d, s)
+                "Pins pressed in from the input side; support the plate on face B while pressing.",
+                f"Output bearings: inner rings k5 on the hub, pressed against the shoulder; fit the spacer and the "
+                f"{ob['retaining_ring']}; axial play of the pair 0.02–0.10 mm."] + inspection_notes(d, "carrier"), info)
+    _title(sh, "Planet carrier with output " + o["type"], d, s, info, "carrier", mat.name + ", " + mat.standard,
+           part_mass(d, h, "carrier"))
+    setattr(sh.fig, "fai", sh.chars)
     return sh.fig
 
 # %% ../../nbs/gears/08_drawing.ipynb #f3885bbd
@@ -803,8 +1128,11 @@ def _asm_front(sh: _Sheet, d: PlanetaryDesign, cx: float, cy: float, s: float):
         sh.ax.annotate("", xy=(cx + 6, y - sg * 2), xytext=(cx, y - sg * 2),
                        arrowprops=dict(arrowstyle="-|>", lw=_THIN, color="k", mutation_scale=5))
         sh.text(cx + 8, y - sg * 2, "A", size=3.0, va="center")
-    sh.text(cx, cy - Ro * s - 18, f"View from the input side  {_scale_text(s)}", size=3.0, ha="center")
-    sh.text(cx, cy - Ro * s - 23, "housing not shown; carrier plate hidden", size=2.2, ha="center")
+    pm = (cx, cy + (g.a_w + g.planet.df / 2 - 0.6 * g.planet.m) * s)
+    sh.circle(pm, 0.6, lw=_THIN)
+    sh.text(pm[0] + 1.5, pm[1] + 1.5, "O", size=1.8)
+    sh.text(cx, cy - Ro * s - 12, f"View from the input side  {_scale_text(s)}", size=2.6, ha="center")
+    sh.text(cx, cy - Ro * s - 16, "housing and cover removed; carrier plate hidden", size=1.9, ha="center")
 
 
 def _asm_section(sh: _Sheet, d: PlanetaryDesign, x_in: float, cy: float, s: float) -> dict[str, tuple[float, float]]:
@@ -893,89 +1221,493 @@ def _asm_section(sh: _Sheet, d: PlanetaryDesign, x_in: float, cy: float, s: floa
         pts.setdefault(name, (X(xg0 - stub * 0.6), Y(sd * 0.5, 1)))
     sh.chain([[X(st["x_g0"] - max(3.0 * c.sun_hub.get("journal_d", c.sun_hub["shaft_d"]), 15.0)) - 4, cy],
               [X(st["stack"]) + 6, cy]])
-    sh.dim([X(0), Y(Ro, 1)], [X(st["stack"]), Y(Ro, 1)], f"{st['stack']:.1f} (axial stack)", (0, 8))
-    sh.dim([X(st["stack"]), Y(Ro, -1)], [X(st["stack"]), Y(Ro, 1)], f"Ø{2 * Ro:g}", (10, 0))
-    sh.text(X(st["stack"] / 2) - 5, Y(Ro, -1) - 18, f"Section A–A  {_scale_text(s)}", size=3.0, ha="center")
     return pts
 
 
-def assembly_drawing(d: PlanetaryDesign) -> Figure:
-    "A3 assembly drawing: front view and section A–A with item balloons, the parts list and the main data."
+def _asm_housing(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, x_in: float, cy: float, s: float,
+                 pts: dict[str, tuple[float, float]]) -> None:
+    "Housing, cover, carrier hub, output and input bearings, seals, retaining rings and a cover screw in section A–A."
+    X = lambda x: x_in + x * s
+    Y = lambda r, sg: cy + sg * r * s
+    rect = lambda x0, x1, r0, r1, sg: np.array([[X(x0), Y(r0, sg)], [X(x1), Y(r0, sg)], [X(x1), Y(r1, sg)], [X(x0), Y(r1, sg)]])
+    ob, so, si, C = h.out_bearing, h.seals["output"], h.seals["input"], h.cover
+    hub = segments(d, h, "hub")
+    for sg in (1, -1):
+        for x0, x1, ri, ro in segments(d, h, "housing"):
+            P = rect(x0, x1, ri, ro, sg); sh.poly(P, lw=_THIN); sh.hatch(P, "//")
+        for x0, x1, ri, ro in segments(d, h, "cover"):
+            P = rect(x0, x1, ri, ro, sg); sh.poly(P, lw=_THIN); sh.hatch(P, "\\\\")
+        prof = []
+        for x0, x1, _, ro in hub:
+            prof += [[X(x0), Y(ro, sg)], [X(x1), Y(ro, sg)]]
+        sh.line([[X(hub[0][0]), cy]] + prof + [[X(hub[-1][1]), cy]])
+        for xb in (ob["x1"], ob["x2"]):                           # output bearings (ISO 8826-1 simplified)
+            P = rect(xb[0], xb[1], ob["d"] / 2, ob["D"] / 2, sg)
+            sh.poly(P, lw=_THIN, fc="white"); sh.line([P[0], P[2]], lw=_THIN); sh.line([P[1], P[3]], lw=_THIN)
+        P = rect(ob["shoulder"][0], ob["shoulder"][1], ob["d"] / 2, ob["hub_shoulder_d"] / 2, sg)
+        sh.ax.add_patch(Polygon(P, closed=True, fc="#bbb", ec="k", lw=_THIN))
+        gx = ob["groove_x"]
+        sh.ax.add_patch(Polygon(rect(gx[0], gx[1], ob["groove"][0] / 2, ob["d"] / 2 + 1.0, sg), closed=True, fc="k", ec="k", lw=0))
+        for sd, xs in ((so["size"], so["x"]), (si["size"], si["x"])):          # seals: rectangle with a diagonal
+            P = rect(xs[0], xs[1], sd[0] / 2, sd[1] / 2, sg)
+            sh.poly(P, lw=_THIN, fc="white"); sh.line([P[0], P[2]], lw=_THIN)
+        if h.in_bearing:
+            ib = h.in_bearing
+            P = rect(ib["x"][0], ib["x"][1], ib["d"] / 2, ib["D"] / 2, sg)
+            sh.poly(P, lw=_THIN, fc="white"); sh.line([P[0], P[2]], lw=_THIN); sh.line([P[1], P[3]], lw=_THIN)
+            g2 = ib["groove_x"]
+            sh.ax.add_patch(Polygon(rect(g2[0], g2[1], ib["D"] / 2 - 1.0, ib["groove"][0] / 2, sg), closed=True, fc="k", ec="k", lw=0))
+    # one cover screw on the top
+    r_s, dt = C["screw_pcd"] / 2, float(C["screw"][1:])
+    x_h = C["x0"]
+    sh.ax.add_patch(Polygon(rect(x_h - 0.9 * dt, x_h, r_s - 0.8 * dt, r_s + 0.8 * dt, 1), closed=True, fc="white", ec="k", lw=_INK))
+    sh.poly(rect(x_h, x_h + C["screw_len"], r_s - dt / 2, r_s + dt / 2, 1), lw=_INK, fc="white")
+    sh.chain([[X(x_h - dt) - 1, Y(r_s, 1)], [X(x_h + C["screw_len"]) + 1, Y(r_s, 1)]])
+    H = h.housing
+    pts.setdefault("Housing", (X((H["ring_seat"][1] + h.x["S"]) / 2), Y((H["clear_d"] / 2 + H["D"] / 2) / 2, -1)))
+    pts.setdefault("Input cover", (X(C["x0"] + 1.5), Y((C["D"] / 2 + si["size"][1] / 2) / 2, -1)))
+    pts.setdefault("Output bearing", (X(sum(ob["x2"]) / 2), Y((ob["d"] + ob["D"]) / 4, 1)))
+    pts.setdefault("Bearing spacer", (X(sum(ob["shoulder"]) / 2), Y((ob["d"] / 2 + ob["hub_shoulder_d"] / 2) / 2, -1)))
+    pts.setdefault("Retaining ring, hub", (X(sum(ob["groove_x"]) / 2), Y(ob["d"] / 2 + 0.5, 1)))
+    pts.setdefault("Output seal", (X(sum(so["x"]) / 2), Y((so["size"][0] + so["size"][1]) / 4, -1)))
+    pts.setdefault("Input seal", (X(sum(si["x"]) / 2), Y((si["size"][0] + si["size"][1]) / 4, 1)))
+    if h.in_bearing:
+        pts.setdefault("Input bearing", (X(sum(h.in_bearing["x"]) / 2), Y((h.in_bearing["d"] + h.in_bearing["D"]) / 4, -1)))
+        pts.setdefault("Retaining ring, cover", (X(sum(h.in_bearing["groove_x"]) / 2), Y(h.in_bearing["D"] / 2, 1)))
+    pts.setdefault("Cover screw", (X(x_h - 0.45 * dt), Y(r_s, 1)))
+    pts["Carrier"] = pts.get("Carrier", (X(hub[1][0] + 2), Y(hub[1][3] * 0.5, 1)))
+
+
+def assembly_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: HousingDesign | None = None) -> Figure:
+    "A3 assembly drawing: section A–A of the unit with item balloons, a small front view, the parts list and the main data."
     g, c = d.gears, d.components
-    sh = _Sheet()
+    info = info or DrawingInfo()
+    h = h or design_housing(d)
+    sh = _Sheet(info)
     Ro = c.ring_mount["ring_od"] / 2
+    Dh = h.housing["D"]
     st = _stack(d)
     stub = max(3.0 * c.sun_hub.get("journal_d", c.sun_hub["shaft_d"]), 15.0)
-    s2 = _scale_for(st["stack"] + stub + 25, 2 * Ro + 20, 125, 200)          # section
-    s = _scale_for(2 * Ro + 10, 2 * Ro + 10, 245 - (st["stack"] + stub + 25) * s2, 200)   # front view
-    cy = 287 - 30 - (Ro + 5) * s2
-    fx = 30 + (Ro + 5) * s
-    _asm_front(sh, d, fx, cy, s)
-    x_in = 262 - (st["stack"] + 12) * s2
+    x_left = min(h.cover["x0"], st["x_g0"] - stub) - 2
+    x_right = h.output["x1"] + 2
+    L_tot = x_right - x_left
+    s2 = _scale_for(L_tot + 10, Dh + 10, 205, 192)                    # section
+    s = _scale_for(Dh + 10, Dh + 10, max(40.0, 250 - (L_tot + 10) * s2 - 40), 90)   # front view
+    cy = 287 - 22 - (Dh / 2 + 5) * s2
+    fx = 22 + (Ro + 5) * s
+    _asm_front(sh, d, fx, 287 - 14 - (Ro + 9) * s, s)
+    x_in = 258 - (x_right - 0) * s2
     pts = _asm_section(sh, d, x_in, cy, s2)
-    items = parts_list(d)
+    _asm_housing(sh, d, h, x_in, cy, s2, pts)
+    items = assembly_parts(d, h)
+    X = lambda x: x_in + x * s2
     # balloons in a column on each side of the section, in the order of the part heights
-    x_mid = x_in + st["x_g0"] * s2
+    x_mid = X((h.x["x_g0"] + h.x["x_g1"]) / 2)
     drawn = []
     for i, part, *_ in items:
-        key = next((k for k in pts if part.startswith(k) or k.startswith(part)), None)
+        key = next((k for k in pts if part == k), None) or next((k for k in pts if part.startswith(k) or k.startswith(part)), None)
         if key:
             drawn.append((pts[key][1], i, pts[key]))
-    y_top, y_bot = cy + Ro * s2, cy - Ro * s2
-    for side, xb in ((1, x_in + st["stack"] * s2 + 21), (-1, x_in - (stub + 6) * s2)):
+    y_top, y_bot = cy + Dh / 2 * s2 + 4, cy - Dh / 2 * s2 - 4
+    for side, xb in ((1, X(x_right) + 12), (-1, X(x_left) - 10)):
         grp = sorted([t for t in drawn if (t[2][0] >= x_mid) == (side > 0)], key=lambda t: -t[0])
         for j, (_, i, p) in enumerate(grp):
-            yb = y_top - j * (y_top - y_bot) / max(len(grp) - 1, 1) if side > 0 else cy - (12 + 10 * j)
+            yb = y_top - j * (y_top - y_bot) / max(len(grp) - 1, 1)
             sh.balloon(p, (xb, yb), i)
-    sh.ax.annotate("", xy=(x_in - stub * s2 + 1, cy + 6), xytext=(x_in - stub * s2 - 14, cy + 6),
+    sh.ax.annotate("", xy=(X(x_left) + 1, cy + 4), xytext=(X(x_left) - 12, cy + 4),
                    arrowprops=dict(arrowstyle="-|>", lw=_INK, color="k", mutation_scale=6))
-    sh.text(x_in - stub * s2 - 14, cy + 8, "input", size=2.5)
-    sh.text(x_in + st["stack"] * s2 + 2, cy - 4, "output", size=2.5)
+    sh.text(X(x_left) - 12, cy + 6, "input", size=2.5)
+    sh.text(X(x_right) - 2, cy - 4, "output", size=2.5, ha="right")
+    # main dimensions of the unit
+    sh.dim([X(h.cover["x0"]), cy - Dh / 2 * s2], [X(h.output["x1"]), cy - Dh / 2 * s2],
+           f"{h.output['x1'] - h.cover['x0']:.1f}", (0, -8))
+    sh.dim([X(h.cover["x0"]), cy - Dh / 2 * s2], [X(h.housing["x_end"]), cy - Dh / 2 * s2],
+           f"{h.housing['x_end'] - h.cover['x0']:.1f}", (0, -15))
+    sh.dim([X(0), cy + Dh / 2 * s2], [X(h.x["S"]), cy + Dh / 2 * s2], f"{h.x['S']:.1f} (stack)", (0, 6))
+    xw = h.x["S"] + h.housing["end_wall"] / 2
+    sh.dim([X(xw), cy - Dh / 2 * s2], [X(xw), cy + Dh / 2 * s2], f"Ø{Dh:g}", (0, 0))
+    sh.text((X(x_left) + X(x_right)) / 2, cy - Dh / 2 * s2 - 22, f"Section A–A  {_scale_text(s2)}", size=3.0, ha="center")
     rows = [(i, part, q, desc, mat) for i, part, q, desc, mat in items]
-    _table(sh, "PARTS LIST", rows, (6.0, 28.0, 8.0, 46.0, 37.0), (3, 18, 4, 30, 24),
+    _table(sh, "PARTS LIST", rows, (6.0, 25.0, 7.0, 49.0, 38.0), (3, 16, 3, 33, 25),
            header=("#", "Part", "Qty", "Description", "Material / standard"), max_lh=3.6)
     sp = g.speeds(d.req.n_in)
     shown = {i for _, i, _ in drawn}
+    ph = planet_phasing(d)
     lines = [f"Ratio i = {g.ratio:.4f} ({g.sun.z}/{g.planet.z}/{g.ring.z}, {g.n_planets} planets), ring fixed, sun input, carrier output.",
              f"Rated output {d.req.torque_out:g} N·m at {sp['carrier']:.0f} rpm (input {d.req.n_in:g} rpm); "
-             f"S_H {d.rating.S_H:.2f}, S_F {d.rating.S_F:.2f}; planet bearing L10h ≈ {c.bearing['L10h_est']:.3g} h.",
+             f"S_H {d.rating.S_H:.2f}, S_F {d.rating.S_F:.2f}; planet bearing L10h ≈ {c.bearing['L10h_est']:.3g} h; "
+             f"output bearings L10h ≈ {min(h.out_bearing['L10h'], 1e9):.3g} h at F_r {d.req.output_radial_load:g} N.",
              f"Normal backlash: " + "; ".join(f"{k} {a:.3f}–{b_:.3f} mm" for k, (a, b_) in d.allowances["backlash_n"].items())
              + f"; centre distance ±{d.allowances['f_a'] * 1000:.0f} µm.",
-             "Assemble the planets with their marked teeth to the ring phasing; check that every planet turns freely by hand.",
-             f"Lubrication: {c.lubrication}",
-             "Housing, motor, output bearings and seals are not shown"
-             + ("; items " + ", ".join(str(i) for i, *_ in items if i not in shown) + " not drawn." if len(shown) < len(items) else ".")]
-    _notes(sh, lines)
-    _title(sh, "Planetary stage assembly", d, s2)
+             f"Planets: {ph['assembly_rule']}; one matched set (see the planet sheet); mesh {ph['mesh_phasing']}.",
+             f"Ring: {h.ring_fixing['method']}.",
+             f"Fits: ring/housing {'H7/h7' if c.ring_mount['bolts'] else 'H7/s6'}; output bearings k5 (hub) / H7 (housing); "
+             f"seals H8 bore, h11 counterface; cover spigot H7/g6.",
+             f"Fasteners: {h.fasteners['cover_screws']}" + (f"; {h.fasteners['flange_bolts']}." if h.fasteners["flange_bolts"] else "."),
+             f"Lubrication: {h.lubricant['text']}.",
+             f"Output: {h.output['text']}."]
+    if h.cover["motor"]:
+        lines.append(f"Input: {h.cover['motor']}.")
+    if h.housing["envelope_note"]:
+        lines.append(h.housing["envelope_note"][0].upper() + h.housing["envelope_note"][1:] + ".")
+    not_drawn = [str(i) for i, *_ in items if i not in shown]
+    if not_drawn:
+        lines.append("Items " + ", ".join(not_drawn) + " are not drawn in the section.")
+    _notes(sh, lines + inspection_notes(d, "assembly"), info)
+    m_tot = sum(part_mass(d, h, p) * q for p, q in (("sun", 1), ("planet", g.n_planets), ("ring", 1), ("pin", g.n_planets),
+                                                     ("carrier", 1), ("housing", 1), ("cover", 1)))
+    _title(sh, "Planetary gear unit", d, s2, info, "assembly", "see parts list", m_tot)
+    setattr(sh.fig, "fai", sh.chars)
+    return sh.fig
+
+# %% ../../nbs/gears/08_drawing.ipynb #52a6dd92
+def _revolved(sh: _Sheet, segs, X, Y, pattern: str = "////") -> None:
+    "Section of a body of revolution given as annular segments: one hatched polygon above and one below the axis."
+    for sg in (1, -1):
+        P = []
+        for x0, x1, ri, ro in segs:
+            P += [[X(x0), Y(ro, sg)], [X(x1), Y(ro, sg)]]
+        for x0, x1, ri, ro in reversed(segs):
+            P += [[X(x1), Y(ri, sg)], [X(x0), Y(ri, sg)]]
+        sh.poly(P); sh.hatch(P, pattern)
+
+
+def _diam(sh: _Sheet, x: float, r: float, cy: float, text: str):
+    "Diameter dimension across the axis at sheet x."
+    sh.dim([x, cy - r], [x, cy + r], text, (0, 0))
+
+
+def _axial(sh: _Sheet, x_ref: float, xs: Sequence[tuple[float, str]], y: float, step: float = 7.0):
+    "Axial dimensions from the reference x_ref (datum face) to each x, stacked downward from y."
+    for k, (x, t) in enumerate(sorted(xs, key=lambda v: abs(v[0] - x_ref))):
+        sh.dim([x_ref, y], [x, y], t, (0, -k * step))
+
+
+def housing_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: HousingDesign | None = None) -> Figure:
+    "A3 part drawing of the housing: section A–A with the ring seat, the bearing seats and the seal bore; end view."
+    c = d.components
+    info = info or DrawingInfo()
+    h = h or design_housing(d)
+    H, ob, so = h.housing, h.out_bearing, h.seals["output"]
+    sh = _Sheet(info)
+    segs = segments(d, h, "housing")
+    L = H["x_end"] - H["x0"]
+    s = _scale_for(L + 30, H["D"] + 10, 170, 190)
+    cy = 287 - 26 - H["D"] / 2 * s
+    x_b = 112.0                                                # sheet x of face B (open end, x = H["x0"])
+    X = lambda x: x_b + (x - H["x0"]) * s
+    Y = lambda r, sg=1: cy + sg * r * s
+    _revolved(sh, segs, X, Y, "//")
+    sh.chain([[X(H["x0"]) - 6, cy], [X(H["x_end"]) + 6, cy]])
+    ring_od = c.ring_mount["ring_od"]
+    sh.leader([X(H["x0"]) + 0.3, Y(ring_od / 2 + 0.3)], [X(H["x0"]) - 18, Y(H["D"] / 2) + 8], "1 × 15° lead-in (press fit)",
+              ha="right", char=True)
+    xr = (H["x0"] + H["ring_seat"][1]) / 2
+    _diam(sh, X(xr), ring_od / 2, cy, _lim(ring_od, "H7"))
+    _diam(sh, X((H["ring_seat"][1] + h.x["S"]) / 2), H["clear_d"] / 2, cy, f"Ø{H['clear_d']:g}")
+    _diam(sh, X(sum(ob["x1"]) / 2), ob["D"] / 2, cy, _lim(ob["D"], ob["housing_fit"]))
+    _diam(sh, X(sum(ob["shoulder"]) / 2), ob["housing_shoulder_d"] / 2, cy, f"Ø{ob['housing_shoulder_d']:g}")
+    _diam(sh, X(sum(ob["x2"]) / 2), ob["D"] / 2, cy, _lim(ob["D"], ob["housing_fit"]))
+    D_sb = max(so["size"][1], ob["D"])
+    _diam(sh, X((ob["x2"][1] + H["x_end"]) / 2), D_sb / 2, cy, _lim(D_sb, "H8"))
+    sh.dim([X(H["x_end"]), Y(H["D"] / 2, -1)], [X(H["x_end"]), Y(H["D"] / 2)], f"Ø{H['D']:g}", (14, 0))
+    sh.dim([X(H["x_end"]), Y(H["neck_d"] / 2, -1)], [X(H["x_end"]), Y(H["neck_d"] / 2)], f"Ø{H['neck_d']:g}", (6, 0))
+    yb = Y(H["D"] / 2, -1) - 6
+    _axial(sh, X(H["x0"]), [(X(H["ring_seat"][1]), f"{H['ring_seat'][1] - H['x0']:g} +0.05/0"),
+                            (X(h.x["S"]), f"{h.x['S'] - H['x0']:g} ±0.1"),
+                            (X(ob["shoulder"][0]), f"{ob['shoulder'][0] - H['x0']:g} ±0.02"),
+                            (X(ob["shoulder"][1]), f"{ob['shoulder'][1] - H['x0']:g} ±0.02"),
+                            (X(H["x_end"]), f"{H['x_end'] - H['x0']:g} ±0.1")], yb, 5.5)
+    rp, dt = h.cover["screw_pcd"] / 2, float(h.cover["screw"][1:])
+    for r_ in (rp - dt / 2, rp + dt / 2):
+        sh.line([[X(H["x0"]), Y(r_)], [X(H["x0"] + 1.5 * dt), Y(r_)]], lw=_INK)
+    for r_ in (rp - 0.42 * dt, rp + 0.42 * dt):
+        sh.line([[X(H["x0"]), Y(r_)], [X(H["x0"] + 1.5 * dt + 1), Y(r_)]], lw=_THIN)
+    sh.chain([[X(H["x0"]) - 2, Y(rp)], [X(H["x0"] + 2 * dt) + 2, Y(rp)]])
+    sh.leader([X(H["x0"]), Y(rp + dt / 2)], [X(H["x0"]) - 14, Y(H["D"] / 2) + 16], H["tapped"] + " EQS", ha="right", char=True)
+    sh.datum([X(xr), Y(ring_od / 2, -1)], "A", (0, 1), 4)
+    sh.datum([X(H["x0"]), Y((ring_od / 2 + H["D"] / 2) / 2, -1)], "B", (-1, 0), 6)
+    cyl = max(round(it_grade(ring_od, 6) / 2, 3), 0.005)
+    ev = _scale_for(H["D"] + 10, H["D"] + 10, 60, 60)
+    ex, ey = 250.0, cy + 20
+    _frames(sh, 222.0, ey - H["D"] / 2 * ev - 18, [
+        (["cylindricity", f"{cyl:.3f}"], "ring seat"),
+        (["perpendicularity", "0.010", "A"], "face B"),
+        (["coaxiality", "Ø0.010", "A"], "bearing seats (common axis)"),
+        (["coaxiality", "Ø0.020", "A"], "seal bore"),
+        (["perpendicularity", "0.010", "A"], "bearing shoulder faces"),
+        (["position", "Ø0.20", "A", "B"], "tapped holes")])
+    sh.surf([X(xr), Y(ring_od / 2)], [X(xr) + 6, Y(ring_od / 2) + 12], "Ra 0.8")
+    sh.surf([X(sum(ob["x1"]) / 2), Y(ob["D"] / 2)], [X(sum(ob["x1"]) / 2) + 4, Y(H["D"] / 2) + 6], "Ra 0.8")
+    sh.surf([X((ob["x2"][1] + H["x_end"]) / 2), Y(D_sb / 2)], [X(H["x_end"]) + 2, Y(H["D"] / 2) + 10], "Ra 1.6")
+    sh.surf([X(H["x0"]), Y((ring_od + H["D"]) / 4, -1)], [X(H["x0"]) - 20, Y(H["D"] / 2, -1) + 4], "Ra 1.6")
+    sh.text(X(H["x_end"]) + 30, Y(H["D"] / 2) - 4, f"Section A–A  {_scale_text(s)}", size=3.0)
+    sh.circle((ex, ey), H["D"] / 2 * ev); sh.circle((ex, ey), ring_od / 2 * ev); sh.cross((ex, ey), H["D"] / 2 * ev + 4)
+    sh.chain_circle((ex, ey), rp * ev)
+    n = h.cover["screws"]
+    for k in range(n):
+        th = np.pi / 2 + 2 * np.pi * k / n
+        p = (ex + rp * ev * math.cos(th), ey + rp * ev * math.sin(th))
+        sh.circle(p, dt / 2 * 0.85 * ev, lw=_INK); sh.circle(p, dt / 2 * ev, lw=_THIN)
+    sh.text(ex, ey - H["D"] / 2 * ev - 8, f"View B  {_scale_text(ev)}", size=3.0, ha="center")
+    mat = d.req.part_material("housing")
+    rows = [("Ring seat", _lim(ring_od, "H7") + f" for the ring {'s6' if not c.ring_mount['bolts'] else 'h7'} ({info.part_number('ring')})"),
+            ("Bearing seats", f"2 × {_lim(ob['D'], ob['housing_fit'])} for {ob['designation']} (point load on the outer ring)"),
+            ("Bearing shoulder", f"Ø{ob['housing_shoulder_d']:g} × {ob['spacer_len']:g} between the outer rings"),
+            ("Seal bore", f"{_lim(D_sb, 'H8')} for {so['size'][0]:g} × {so['size'][1]:g} × {so['size'][2]:g} ISO 6194-1, Ra 1.6, 15° × 1 lead-in"),
+            ("Cover seat", f"face B, {H['tapped']}; cover spigot g6 in the ring seat bore"),
+            ("Ring fixing", h.ring_fixing["method"]),
+            ("Material", mat.text())]
+    if H["envelope_note"]:
+        rows.append(("Envelope", H["envelope_note"]))
+    _table(sh, "HOUSING DATA", rows, (35.0, 90.0), (20, 55))
+    _notes(sh, [f"Material: {mat.text()}.",
+                "Turn the ring seat, the bearing seats, the seal bore and face B in one clamping; the bearing seats and the "
+                "ring seat on a common axis A.",
+                "Break the lead-in of the ring seat 1 × 15° and polish; press the ring in with a guided ram against the "
+                "shoulder at the ring's output face.",
+                "Corrosion protection: black oxide (DIN 50938) after machining; mask the bearing and ring seats."]
+           + inspection_notes(d, "housing"), info)
+    _title(sh, "Housing", d, s, info, "housing", mat.name + ", " + mat.standard, part_mass(d, h, "housing"))
+    setattr(sh.fig, "fai", sh.chars)
+    return sh.fig
+
+
+def cover_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: HousingDesign | None = None) -> Figure:
+    "A3 part drawing of the input cover: section with the spigot, the input bearing seat and the seal bore; outside view."
+    info = info or DrawingInfo()
+    h = h or design_housing(d)
+    C, si = h.cover, h.seals["input"]
+    sh = _Sheet(info)
+    segs = segments(d, h, "cover")
+    s = _scale_for(C["t"] + 30, C["D"] + 10, 120, 190)
+    cy = 287 - 26 - C["D"] / 2 * s
+    x_o = 115.0                                                 # sheet x of the outer face (x = C["x0"])
+    X = lambda x: x_o + (x - C["x0"]) * s
+    Y = lambda r, sg=1: cy + sg * r * s
+    _revolved(sh, segs, X, Y, "\\\\\\\\")
+    sh.chain([[X(C["x0"]) - 6, cy], [X(0) + 6, cy]])
+    x_B = -C["spigot_len"]
+    rp, dt = C["screw_pcd"] / 2, float(C["screw"][1:])
+    dh = C["clearance_hole"]
+    cb_d, cb_t = round(1.8 * dt + 1.0, 1), round(1.1 * dt, 1)
+    sh.ax.add_patch(Rectangle((X(C["x0"]), Y(rp - cb_d / 2)), cb_t * s, cb_d * s, fc="white", ec="k", lw=_INK))
+    sh.ax.add_patch(Rectangle((X(C["x0"] + cb_t), Y(rp - dh / 2)), (x_B - C["x0"] - cb_t) * s, dh * s, fc="white", ec="k", lw=_INK))
+    sh.chain([[X(C["x0"]) - 2, Y(rp)], [X(x_B) + 2, Y(rp)]])
+    sh.leader([X(C["x0"]), Y(rp + cb_d / 2)], [X(C["x0"]) - 4, Y(C["D"] / 2) + 14],
+              f"{C['screws']} × Ø{dh:g}, ⌴ Ø{cb_d:g} ↧{cb_t:g} EQS on Ø{C['screw_pcd']:g}",
+              ha="right", char=True)
+    sh.dim([X(0), Y(C["spigot_d"] / 2, -1)], [X(0), Y(C["spigot_d"] / 2)], _lim(C["spigot_d"], C["spigot_fit"]), (10, 0))
+    sh.dim([X(C["x0"]), Y(C["D"] / 2, -1)], [X(C["x0"]), Y(C["D"] / 2)], f"Ø{C['D']:g}", (-12, 0))
+    _diam(sh, X(sum(si["x"]) / 2), si["size"][1] / 2, cy, _lim(si["size"][1], "H8"))
+    if h.in_bearing:
+        ib = h.in_bearing
+        _diam(sh, X(sum(ib["x"]) / 2), ib["D"] / 2, cy, _lim(ib["D"], ib["housing_fit"]))
+        gx0, gx1 = ib["groove_x"]
+        for sg in (1, -1):
+            y0 = Y(ib["D"] / 2) if sg > 0 else Y(ib["groove"][0] / 2, -1)
+            sh.ax.add_patch(Rectangle((X(gx0), y0), (gx1 - gx0) * s, (ib["groove"][0] - ib["D"]) / 2 * s, fc="white", ec="k", lw=_INK))
+        sh.leader([X(gx0 + 0.3), Y(ib["groove"][0] / 2)], [X(0) + 12, Y(C["spigot_d"] / 2) + 10],
+                  f"groove Ø{ib['groove'][0]:g} H11 × {ib['groove'][1]:g} H13 ({ib['retaining_ring'].split(' ×')[0]})", char=True)
+        if C["shoulder"]:
+            dsh = ib["D"] - 0.3 * (ib["D"] - ib["d"])
+            _diam(sh, X(sum(C["shoulder"]) / 2), dsh / 2, cy, f"Ø{dsh:g}")
+    else:
+        _diam(sh, X(x_B / 2), d.req.shaft_d / 2 + 1.0, cy, f"Ø{d.req.shaft_d + 2:g}")
+    yb = Y(C["D"] / 2, -1) - 6
+    xs = [(X(x_B), f"{x_B - C['x0']:g} ±0.05"), (X(0), f"{-C['x0']:g} ±0.1"), (X(si["x"][1]), f"{si['x'][1] - C['x0']:g} +0.2/0")]
+    if h.in_bearing:
+        xs.append((X(h.in_bearing["groove_x"][0]), f"{h.in_bearing['groove_x'][0] - C['x0']:.2f} +0.05/0"))
+    _axial(sh, X(C["x0"]), xs, yb, 5.5)
+    sh.datum([X(x_B / 2), Y(C["spigot_d"] / 2, -1)], "A", (0, -1), 4)
+    sh.datum([X(x_B), Y((C["spigot_d"] / 2 + C["D"] / 2) / 2)], "B", (1, 0), 6)
+    items = [(["perpendicularity", "0.010", "A"], "face B"), (["coaxiality", "Ø0.020", "A"], "seal bore")]
+    if h.in_bearing:
+        items.insert(1, (["coaxiality", "Ø0.010", "A"], "bearing seat"))
+    items.append((["position", "Ø0.20", "A", "B"], "screw holes"))
+    ev = _scale_for(C["D"] + 10, C["D"] + 10, 60, 60)
+    ex, ey = 250.0, cy + 20
+    _frames(sh, 222.0, ey - C["D"] / 2 * ev - 18, items)
+    sh.surf([X(x_B / 2), Y(C["spigot_d"] / 2)], [X(0) + 4, Y(C["spigot_d"] / 2) + 2], "Ra 0.8")
+    sh.surf([X(x_B), Y((C["spigot_d"] + C["D"]) / 4, -1)], [X(x_B) + 8, Y(C["D"] / 2, -1) + 2], "Ra 1.6")
+    if h.in_bearing:
+        sh.surf([X(sum(h.in_bearing["x"]) / 2), Y(h.in_bearing["D"] / 2, -1)], [X(0) + 6, Y(h.in_bearing["D"] / 2, -1) - 8], "Ra 0.8")
+    sh.text(X(0) + 30, cy + 3, f"Section A–A  {_scale_text(s)}", size=3.0)
+    sh.circle((ex, ey), C["D"] / 2 * ev); sh.circle((ex, ey), si["size"][1] / 2 * ev); sh.cross((ex, ey), C["D"] / 2 * ev + 4)
+    sh.chain_circle((ex, ey), rp * ev)
+    for k in range(C["screws"]):
+        th = np.pi / 2 + 2 * np.pi * k / C["screws"]
+        p = (ex + rp * ev * math.cos(th), ey + rp * ev * math.sin(th))
+        sh.circle(p, dh / 2 * ev); sh.circle(p, cb_d / 2 * ev, lw=_THIN)
+    sh.text(ex, ey - C["D"] / 2 * ev - 8, f"Outside view  {_scale_text(ev)}", size=3.0, ha="center")
+    mat = d.req.part_material("cover")
+    rows = [("Spigot", _lim(C["spigot_d"], C["spigot_fit"]) + f" in the housing bore H7 ({info.part_number('housing')}), datum A"),
+            ("Screws", h.fasteners["cover_screws"]),
+            ("Input seal", f"{si['size'][0]:g} × {si['size'][1]:g} × {si['size'][2]:g} ISO 6194-1 in {_lim(si['size'][1], 'H8')}, on the {si['shaft']}")]
+    if h.in_bearing:
+        ib = h.in_bearing
+        rows += [("Input bearing", f"{ib['type']} in {_lim(ib['D'], ib['housing_fit'])}; {ib['role']}"),
+                 ("Retaining ring", ib["retaining_ring"])]
+    if C["motor"]:
+        rows.append(("Motor", C["motor"]))
+    rows.append(("Material", mat.text()))
+    _table(sh, "COVER DATA", rows, (35.0, 90.0), (20, 55))
+    _notes(sh, [f"Material: {mat.text()}.",
+                "Turn the spigot, face B, the bearing seat and the seal bore in one clamping.",
+                "Anodize to ISO 7599, AA10, after machining; mask the spigot and the bores."] + inspection_notes(d, "cover"), info)
+    _title(sh, "Input cover", d, s, info, "cover", mat.name + ", " + mat.standard, part_mass(d, h, "cover"))
+    setattr(sh.fig, "fai", sh.chars)
     return sh.fig
 
 # %% ../../nbs/gears/08_drawing.ipynb #c052b4c7
-DRAWINGS = ("assembly", "sun", "planet", "ring", "pin", "carrier")
+DRAWINGS = SHEET_ORDER
 
 
-def part_drawing(d: PlanetaryDesign, part: str) -> Figure:
-    "The A3 drawing of one part of `DRAWINGS`: 'assembly', 'sun', 'planet', 'ring', 'pin' or 'carrier'."
+def part_drawing(d: PlanetaryDesign, part: str, info: DrawingInfo | None = None, h: HousingDesign | None = None) -> Figure:
+    "The A3 drawing of one sheet of `DRAWINGS`: 'assembly', 'sun', 'planet', 'ring', 'pin', 'carrier', 'housing' or 'cover'."
     if part in _GEARS:
-        return gear_drawing(d, part)
-    makers = {"assembly": assembly_drawing, "pin": pin_drawing, "carrier": carrier_drawing}
+        return gear_drawing(d, part, info, h)
+    makers = {"assembly": assembly_drawing, "pin": pin_drawing, "carrier": carrier_drawing,
+              "housing": housing_drawing, "cover": cover_drawing}
     if part not in makers:
         raise ValueError(f"part must be one of {DRAWINGS}")
-    return makers[part](d)
+    return makers[part](d, info, h)
 
 
-def save_drawings(d: PlanetaryDesign, folder: str, formats: tuple[str, ...] = ("pdf",),
-                  combined: bool = True) -> list[str]:
+def fai_list(fig: Figure) -> list[tuple[str, str]]:
+    "The toleranced characteristics recorded while a sheet was drawn: (characteristic, method)."
+    return list(getattr(fig, "fai", []))
+
+
+def _method(text: str, method: str) -> str:
+    if method:
+        return method
+    if any(k in text for k in ("cylindricity", "circularity", "flatness")):
+        return "form tester"
+    if any(k in text for k in ("position", "coaxiality", "perpendicularity", "parallelism", "runout")):
+        return "CMM"
+    if "Ø" in text and ("(" in text or "H7" in text or "k5" in text):
+        return "air gauge or bore/snap gauge"
+    if "×" in text and "°" in text:
+        return "optical comparator or chamfer gauge"
+    return "calliper or height gauge"
+
+
+def write_fai(fig: Figure, path: str, sheet: str, info: DrawingInfo | None = None) -> str:
+    "Write the first-article inspection template of a sheet (one row per characteristic) as CSV; returns the path."
+    info = info or DrawingInfo()
+    with open(path, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["drawing", "revision", "char_no", "characteristic", "method", "measured", "result", "inspector", "date"])
+        for k, (t, m) in enumerate(fai_list(fig)):
+            w.writerow([info.part_number(sheet), info.revision, k + 1, t, _method(t, m), "", "", "", ""])
+    return path
+
+
+def sheet_to_dxf(fig: Figure, path: str) -> str:
     """
-    Write every drawing of `DRAWINGS` into `folder` as `<part>_drawing.<fmt>` for each format, and, if `combined`,
-    all sheets in one multi-page `planetary_drawings.pdf`; returns the file paths.
+    Write a drawing sheet as a DXF (R2010, mm, true size) with layers by line type: lines, circles, filled areas,
+    hatches (ANSI31), arrows and texts. Needs `ezdxf` (`pip install emachines[cad]`). Returns the path.
+    """
+    import ezdxf
+    from matplotlib.colors import to_rgba
+    from ezdxf.enums import TextEntityAlignment as TA
+    doc = ezdxf.new("R2010", setup=True, units=4)
+    doc.styles.add("DRAW", font="DejaVuSans.ttf")
+    for name, col, lt, lw in (("VISIBLE", 7, "CONTINUOUS", 50), ("THIN", 7, "CONTINUOUS", 25), ("CENTER", 1, "CENTER", 25),
+                              ("HIDDEN", 3, "DASHED", 25), ("HATCH", 8, "CONTINUOUS", 18), ("TEXT", 7, "CONTINUOUS", 25),
+                              ("DIM", 7, "CONTINUOUS", 18)):
+        doc.layers.add(name, color=col, linetype=lt, lineweight=lw)
+    msp = doc.modelspace()
+    ax = fig.axes[0]
+
+    def layer(ls_pattern, lw):
+        seq = ls_pattern[1] if ls_pattern and ls_pattern[1] else None
+        if seq and len(seq) >= 4:
+            return "CENTER"
+        if seq:
+            return "HIDDEN"
+        return "VISIBLE" if lw >= 0.45 else "THIN"
+
+    for ln in ax.lines:
+        P = np.asarray(ln.get_xydata(), float)
+        if len(P) >= 2:
+            msp.add_lwpolyline([tuple(p) for p in P], dxfattribs={"layer": layer(getattr(ln, "_unscaled_dash_pattern", None), ln.get_linewidth())})
+    ha_map = {("left", "baseline"): TA.LEFT, ("center", "baseline"): TA.CENTER, ("right", "baseline"): TA.RIGHT,
+              ("left", "bottom"): TA.BOTTOM_LEFT, ("center", "bottom"): TA.BOTTOM_CENTER, ("right", "bottom"): TA.BOTTOM_RIGHT,
+              ("left", "center"): TA.MIDDLE_LEFT, ("center", "center"): TA.MIDDLE_CENTER, ("right", "center"): TA.MIDDLE_RIGHT,
+              ("left", "top"): TA.TOP_LEFT, ("center", "top"): TA.TOP_CENTER, ("right", "top"): TA.TOP_RIGHT}
+    for k, p in enumerate(ax.patches):
+        if k == 0:
+            continue                                         # sheet background
+        V = p.get_patch_transform().transform(p.get_path().vertices)
+        ec, fc = to_rgba(p.get_edgecolor()), to_rgba(p.get_facecolor())
+        filled = p.get_fill() and fc[3] > 0 and fc[0] < 0.9
+        hatch = p.get_hatch()
+        plw = float(p.get_linewidth())
+        if isinstance(p, Circle):
+            if ec[3] > 0 and plw > 0:
+                msp.add_circle(tuple(p.center), p.radius, dxfattribs={"layer": "VISIBLE" if plw >= 0.45 else "THIN"})
+            continue
+        pts = [tuple(v) for v in V]
+        if filled:
+            hh = msp.add_hatch(color=8 if fc[0] > 0.3 else 7, dxfattribs={"layer": "HATCH"})
+            hh.paths.add_polyline_path(pts, is_closed=True)
+        if hatch:
+            hh = msp.add_hatch(dxfattribs={"layer": "HATCH"})
+            hh.set_pattern_fill("ANSI31", scale=0.5 if hatch.count("/") + hatch.count("\\") > 2 else 1.0,
+                                angle=90.0 if "\\" in hatch else 0.0)
+            hh.paths.add_polyline_path(pts, is_closed=True)
+        if ec[3] > 0 and plw > 0:
+            msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": "VISIBLE" if plw >= 0.45 else "THIN"})
+    for t in ax.texts:
+        if isinstance(t, Annotation):
+            if t.arrow_patch is None:
+                continue
+            a, b = np.asarray(t.xy, float), np.asarray(t.xyann, float)   # head at a, tail at b
+            msp.add_line(tuple(b), tuple(a), dxfattribs={"layer": "DIM"})
+            style = str((t.arrowprops or {}).get("arrowstyle", "-|>"))
+            ends = [(a, b)] + ([(b, a)] if style.startswith("<|") else [])
+            for tip, tail in ends:
+                u = (tip - tail) / (np.linalg.norm(tip - tail) or 1)
+                n = np.array([-u[1], u[0]])
+                L, w = 1.8, 0.3
+                tri = [tuple(tip), tuple(tip - u * L + n * w), tuple(tip - u * L - n * w)]
+                hh = msp.add_hatch(color=7, dxfattribs={"layer": "DIM"})
+                hh.paths.add_polyline_path(tri, is_closed=True)
+            continue
+        s = t.get_text()
+        if not s:
+            continue
+        x, y = t.get_position()
+        size = float(t.get_fontsize()) * 0.3528
+        e = msp.add_text(s, height=size, rotation=t.get_rotation(), dxfattribs={"layer": "TEXT", "style": "DRAW"})
+        e.set_placement((x, y), align=ha_map.get((t.get_horizontalalignment(), t.get_verticalalignment()), TA.LEFT))
+    doc.saveas(path)
+    return path
+
+
+def save_drawings(d: PlanetaryDesign, folder: str, formats: tuple[str, ...] = ("pdf",), combined: bool = True,
+                  info: DrawingInfo | None = None, fai: bool = True) -> list[str]:
+    """
+    Write every drawing of `DRAWINGS` into `folder` as `<part>_drawing.<fmt>` for each format ('pdf', 'svg', 'png',
+    'dxf'), if `combined` all sheets in one multi-page `planetary_drawings.pdf`, and if `fai` the first-article
+    inspection templates `fai_<part>.csv`; returns the file paths.
     """
     os.makedirs(folder, exist_ok=True)
+    info = info or DrawingInfo()
+    h = design_housing(d)
     out = []
-    figs = [(p, part_drawing(d, p)) for p in DRAWINGS]
+    figs = [(p, part_drawing(d, p, info, h)) for p in DRAWINGS]
     for p, fig in figs:
         for fmt in formats:
             out.append(os.path.join(folder, f"{p}_drawing.{fmt}"))
-            fig.savefig(out[-1])
+            if fmt == "dxf":
+                sheet_to_dxf(fig, out[-1])
+            else:
+                fig.savefig(out[-1], dpi=200 if fmt == "png" else None)
+        if fai:
+            out.append(write_fai(fig, os.path.join(folder, f"fai_{p}.csv"), p, info))
     if combined:
         out.append(os.path.join(folder, "planetary_drawings.pdf"))
         with PdfPages(out[-1]) as pdf:

@@ -45,6 +45,8 @@ from emachines.gears.rating import (
     GearRating,
     PlanetaryRating,
     rate_planetary,
+    PartMaterial,
+    PART_MATERIALS,
 )
 from emachines.gears.components import (
     DIN6885_KEYS,
@@ -86,6 +88,7 @@ from emachines.gears.manufacturing import (
     write_dxf,
 )
 from emachines.gears.design import (
+    DEFAULT_PART_MATERIALS,
     PlanetaryRequirements,
     PlanetaryDesign,
     evaluate,
@@ -103,8 +106,54 @@ from emachines.gears.drawing import (
     pin_drawing,
     carrier_drawing,
     assembly_drawing,
+    housing_drawing,
+    cover_drawing,
     part_drawing,
+    fai_list,
+    write_fai,
+    sheet_to_dxf,
     save_drawings,
+)
+from emachines.gears.release import (
+    SHEET_ORDER,
+    C_GAMMA,
+    Revision,
+    DrawingInfo,
+    FlankModification,
+    flank_modifications,
+    planet_phasing,
+    inspection_notes,
+)
+from emachines.gears.housing import (
+    BALL_BEARINGS,
+    DIN471,
+    DIN472,
+    SHAFT_SEALS,
+    ISO4762_LENGTHS,
+    HousingDesign,
+    design_housing,
+    segments,
+    part_mass,
+    assembly_parts,
+)
+from emachines.gears.cad import (
+    CAD_PARTS,
+    has_cadquery,
+    planet_poses,
+    part_solid,
+    bought_parts,
+    assembly,
+    save_step,
+    SUB_ASSEMBLIES,
+    placed_parts,
+    sub_assembly,
+    cut_away,
+    render_solids,
+    render_parts,
+    render_sub_assemblies,
+    render_unit,
+    save_renders,
+    verification_checks,
 )
 
 __all__ = [
@@ -114,7 +163,7 @@ __all__ = [
     'ToothCounts', 'tooth_count_candidates', 'undercut_shift', 'default_shifts', 'PlanetarySet', 'module_limits',
     'GearMaterial', 'MATERIALS', 'form_factors', 'rim_factor', 'K_GAMMA', 'load_sharing_factor',
     'dynamic_factor', 'transverse_factor', 'life_factor_contact', 'life_factor_bending', 'RatingInputs',
-    'GearRating', 'PlanetaryRating', 'rate_planetary',
+    'GearRating', 'PlanetaryRating', 'rate_planetary', 'PartMaterial', 'PART_MATERIALS',
     'DIN6885_KEYS', 'ParallelKey', 'E_STEEL', 'NU_STEEL', 'ALPHA_STEEL', 'spline_geometry', 'spline_pressure',
     'SPLINE_FITS', 'PRESS_FITS', 'PressFit', 'press_fit', 'select_press_fit', 'adhesive_torque', 'hob_runout',
     'needle_roller_diameter', 'needle_cage_rating', 'BOLTS_88',
@@ -122,7 +171,15 @@ __all__ = [
     'lubrication_advice', 'size_components',
     'it_grade', 'iso286_limits', 'fmt_fit', 'iso1328_tolerances', 'ThicknessAllowance', 'backlash_allowances',
     'case_depth', 'DataRow', 'gear_data_sheet', 'gear_outline', 'write_dxf',
-    'PlanetaryRequirements', 'PlanetaryDesign', 'evaluate', 'design_planetary', 'layout_svg',
+    'DEFAULT_PART_MATERIALS', 'PlanetaryRequirements', 'PlanetaryDesign', 'evaluate', 'design_planetary', 'layout_svg',
     'component_rows', 'data_sheets', 'parts_list', 'report_markdown', 'write_package',
-    'DRAWINGS', 'gear_drawing', 'pin_drawing', 'carrier_drawing', 'assembly_drawing', 'part_drawing', 'save_drawings',
+    'DRAWINGS', 'gear_drawing', 'pin_drawing', 'carrier_drawing', 'assembly_drawing', 'housing_drawing', 'cover_drawing',
+    'part_drawing', 'fai_list', 'write_fai', 'sheet_to_dxf', 'save_drawings',
+    'SHEET_ORDER', 'C_GAMMA', 'Revision', 'DrawingInfo', 'FlankModification', 'flank_modifications', 'planet_phasing',
+    'inspection_notes',
+    'BALL_BEARINGS', 'DIN471', 'DIN472', 'SHAFT_SEALS', 'ISO4762_LENGTHS', 'HousingDesign', 'design_housing', 'segments',
+    'part_mass', 'assembly_parts',
+    'CAD_PARTS', 'has_cadquery', 'planet_poses', 'part_solid', 'bought_parts', 'assembly', 'save_step',
+    'SUB_ASSEMBLIES', 'placed_parts', 'sub_assembly', 'cut_away', 'render_solids', 'render_parts', 'render_sub_assemblies',
+    'render_unit', 'save_renders', 'verification_checks',
 ]

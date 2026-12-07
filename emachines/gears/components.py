@@ -482,8 +482,8 @@ def size_components(ps: PlanetarySet, rating: PlanetaryRating, ci: ComponentInpu
         pin_len = t_c + pl.b + 2 * ci.washer_t + 1.5                        # + retaining ring groove at the free end
         pin = {"d": Fw, "length": pin_len, "lever": L, "M_max": M, "sigma_b": sig_pin, "deflection": delta,
                "slope_per_10mm": tilt, "K_Hbeta_from_slope": K_Hb, "plate_pressure": p_plate,
-               "material": "100Cr6 (1.3505) through hardened 58–64 HRC, or 16MnCr5 case hardened",
-               "fit_in_plates": f"pressed into the plate over {t_c:g} mm: hole N7 (or P6) on the j5 pin; retaining ring at the free end",
+               "material": "100Cr6 (1.3505), EN ISO 683-17, through hardened and tempered 58–64 HRC",
+               "fit_in_plates": f"pressed into the plate over {t_c:g} mm: hole N7 on the j5 pin; retaining ring at the free end",
                "raceway_fit": "j5", "surface": "Ra ≤ 0.2 µm on raceway"}
         checks += [Check("pin bending stress (cantilever)", sig_pin, ci.sigma_pin_allow, "MPa"),
                    Check("pin edge pressure in plate bore", p_plate, ci.p_plate_allow, "MPa"),
@@ -492,7 +492,7 @@ def size_components(ps: PlanetarySet, rating: PlanetaryRating, ci: ComponentInpu
     else:
         pin_len = pl.b + 2 * ci.washer_t + 2 * t_c
         pin = {"d": Fw, "length": pin_len, "span": L, "M_max": M, "sigma_b": sig_pin, "deflection": delta,
-               "plate_pressure": p_plate, "material": "100Cr6 (1.3505) through hardened 58–64 HRC, or 16MnCr5 case hardened",
+               "plate_pressure": p_plate, "material": "100Cr6 (1.3505), EN ISO 683-17, through hardened and tempered 58–64 HRC",
                "fit_in_plates": "plate holes N7 on the j5 pin (light press), pin secured against rotation", "raceway_fit": "j5", "surface": "Ra ≤ 0.2 µm on raceway"}
         checks += [Check("pin bending stress", sig_pin, ci.sigma_pin_allow, "MPa"),
                    Check("pin pressure on plate bore", p_plate, ci.p_plate_allow, "MPa"),
@@ -519,7 +519,7 @@ def size_components(ps: PlanetarySet, rating: PlanetaryRating, ci: ComponentInpu
                "plate_d": Dc, "plate_t": t_c, "pin_circle_d": 2 * ps.a_w, "pin_holes": f"{N} × Ø{Fw:g} N7 at {360 / N:g}°",
                "post_width": w_post, "post_height": h_post, "post_length": L_post, "post_stress": sig_post,
                "sun_clearance_bore": 2 * r_in, "output_shaft_min_d": d_out,
-               "material": "42CrMo4 Q&T (1.7225) or C45 normalized, or sintered steel for series",
+               "material": "42CrMo4 (1.7225), EN ISO 683-2, +QT",
                "pin_hole_position": "pin circle radius ±(f_a) and angular position, see manufacturing data"}
     checks.append(Check("carrier plate inside ring tip circle", Dc_min, Dc_max, "mm"))
     if single:
@@ -556,7 +556,7 @@ def size_components(ps: PlanetarySet, rating: PlanetaryRating, ci: ComponentInpu
     stack = n_pl * t_c + pl.b + 2 * ci.washer_t + 2 * ci.axial_clearance
     axial = {"plates": n_pl * t_c, "face_width": pl.b, "washers": 2 * ci.washer_t,
              "clearances": 2 * ci.axial_clearance, "stack": stack,
-             "thrust_washers": f"2 per planet, Ø{Fw + 0.5:.1f}/Ø{min(pl.df - 1, Ew + 6):.1f} × {ci.washer_t:g}, hardened steel or PEEK"}
+             "thrust_washers": f"2 per planet, Ø{Fw + 0.5:.1f}/Ø{min(pl.df - 1, Ew + 6):.1f} × {ci.washer_t:g}, C75S (1.1248) strip EN 10132-4, hardened 44–50 HRC"}
     if ci.envelope_length is not None:
         checks.append(Check("axial stack within envelope length", stack, ci.envelope_length, "mm"))
 
