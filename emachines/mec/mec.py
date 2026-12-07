@@ -235,6 +235,22 @@ class MEC:
         loose = [n for n in range(1, self.n_nodes) if not touched[n]]
         if loose:
             raise ValueError(f"Nodes {loose} are not connected to any element.")
+        # every part of the circuit needs a path to GROUND, or its potentials are undetermined
+        adj: Dict[int, List[int]] = {n: [] for n in range(self.n_nodes)}
+        for b in flux:
+            adj[b.node_from].append(b.node_to); adj[b.node_to].append(b.node_from)
+        for p in self._perm.values():
+            if p.P > 0:
+                adj[p.node_from].append(p.node_to); adj[p.node_to].append(p.node_from)
+        seen, stack = {GROUND}, [GROUND]
+        while stack:
+            for m in adj[stack.pop()]:
+                if m not in seen:
+                    seen.add(m); stack.append(m)
+        floating = [n for n in range(1, self.n_nodes) if n not in seen]
+        if floating:
+            raise ValueError(f"Nodes {floating[:10]}{'...' if len(floating) > 10 else ''} have no path to GROUND "
+                             "(permeances of 0 do not count): connect one node of each separate part to GROUND.")
         A = sp.csr_matrix((vals, (rows, cols)), shape=(nf + nn, nf + nn))
         return flux, nf, nn, A, col
 
