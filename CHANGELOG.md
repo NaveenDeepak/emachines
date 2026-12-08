@@ -13,8 +13,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   Coils that span several teeth (distributed windings) link each enclosed tooth. `sweep()` returns a
   `MotorSweep` with flux linkage, back-EMF, harmonics, co-energy and tooth flux density; `plot_cross_section()`
   draws either topology. Re-exported from `emachines.mec`.
+- `SPMMotorMEC.inductance_matrix`, `dq_inductances`, `d_axis_angle`, `abc_currents`: incremental phase and
+  d/q inductances at any rotor angle, open circuit by default (magnets in place), checked against the
+  inductance module and against λ = ∂W'/∂i.
 
 ### Fixed
+- `SPMMotorMEC` default fringing reach is 2·g/r_g (was one magnetic gap, as in the tutorial), with 20 pieces
+  per magnet. The long reach let magnet pieces under a slot opening bridge neighbouring tooth tips, which
+  about doubled the phase inductance; back-EMF changes by about 3 %.
 - MEC tutorial: the tooth-coil sign now follows the right-hand rule (out side clockwise → flux toward the
   centre). The earlier sign negated every phase flux linkage; magnitudes and all conclusions are unchanged.
 

@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Dict, Optional, Union
+from typing import Callable, Dict, Optional, Tuple, Union
 
 import numpy as np
 
@@ -227,10 +227,11 @@ class SPMMotorMEC:
     * stator yoke: flux branches ``Y[i] -> Y[i+1]``; ``Y[0]`` is GROUND;
     * leakage: tip-to-tip across each slot opening, magnet-to-magnet between poles.
 
-    Each magnet is cut into `n_piece` pieces; this sets the angular resolution of the motion."""
+    Each magnet is cut into `n_piece` pieces; this sets the angular resolution of the motion.
+    `fringe` is the reach of the air-gap fringing beyond each tooth-tip edge [rad], default 2·g/r_g."""
 
     def __init__(self, geom: SPMGeometry, steel: PermeabilityModel, winding, Br: float,
-                 mu_rec: float = 1.05, n_piece: int = 10, fringe: Optional[float] = None,
+                 mu_rec: float = 1.05, n_piece: int = 20, fringe: Optional[float] = None,
                  rotor_steel: Optional[PermeabilityModel] = None):
         if winding.Q != geom.Q:
             raise ValueError(f"winding has Q = {winding.Q} slots but the geometry has Q = {geom.Q}")
@@ -246,7 +247,7 @@ class SPMMotorMEC:
         G, M = geom, MEC()
         Q, nP = G.Q, G.P * n_piece
         self.piece_angle = G.alpha_m * G.pole_pitch / n_piece
-        self.fringe = (G.g + G.t_m / mu_rec) / G.r_g if fringe is None else fringe
+        self.fringe = 2 * G.g / G.r_g if fringe is None else fringe      # see "Air-gap overlap"
 
         self.tooth_centre = (np.arange(Q) + 0.5) * G.slot_pitch        # tooth i lies between slots i and i+1
         idx = np.arange(n_piece)
@@ -345,6 +346,72 @@ class SPMMotorMEC:
             W[n], its[n] = s.coenergy, s.n_iterations
             Bt[n] = [s.B_segments[t][0] for t in self.teeth]
         return MotorSweep(thetas, lam, W, Bt, its, self.geom.P // 2)
+
+    # ------------------------------------------------------------ inductance
+    def inductance_matrix(self, theta: float, currents: Optional[Dict[str, float]] = None,
+                          di: float = 0.1) -> np.ndarray:
+        """Incremental phase inductance matrix ``L[x, y] = ∂λ_x/∂i_y`` [H] at rotor angle `theta`.
+
+        Central differences of ±`di` amperes around the operating point `currents` (default: open
+        circuit, magnets only). The magnets stay in the circuit, so the iron is at the saturation
+        level they set; this is the inductance a small current sees at that operating point."""
+        if not di > 0:
+            raise ValueError(f"di must be positive, got {di}")
+        base = {k: 0.0 for k in self.phases}
+        base.update(currents or {})
+        x_keep = self._x
+        L = np.zeros((len(self.phases), len(self.phases)))
+        for y, ky in enumerate(self.phases):
+            lam = []
+            for sign in (1.0, -1.0):
+                cur = dict(base); cur[ky] += sign * di
+                s = self.solve(theta, cur)
+                lam.append(np.array([s.flux_linkages[k] for k in self.phases]))
+            L[:, y] = (lam[0] - lam[1]) / (2 * di)
+        self._x = x_keep
+        return L
+
+    def d_axis_angle(self, n: int = 72) -> float:
+        """Rotor angle [rad, mechanical] at which the magnets' flux linkage with the first phase
+        peaks: the d axis, from the fundamental of a no-load sweep over one electrical cycle.
+        Also records the phase sequence, used by the dq transform."""
+        p = self.geom.P // 2
+        th = np.arange(n) * 2 * np.pi / (p * n)
+        sw = self.sweep(th)
+        ph = {k: np.sum(v * np.exp(-1j * p * th)) for k, v in sw.flux_linkage.items()}
+        self._theta_d = float((-np.angle(ph[self.phases[0]]) / p) % (2 * np.pi / p))
+        if len(self.phases) == 3:
+            lag = np.angle(ph[self.phases[1]] / ph[self.phases[0]])       # -120° for A, B, C order
+            self._sequence = 1 if lag < 0 else -1
+        return self._theta_d
+
+    def _park(self, theta: float, theta_d: Optional[float]):
+        "Amplitude-invariant Park transform T (2 × 3) and its inverse (3 × 2) at rotor angle `theta`."
+        if len(self.phases) != 3:
+            raise ValueError("dq quantities are only defined here for three-phase windings")
+        if theta_d is None:
+            theta_d = getattr(self, "_theta_d", None)
+            if theta_d is None:
+                theta_d = self.d_axis_angle()
+        seq = getattr(self, "_sequence", 1)
+        a = self.geom.P // 2 * (theta - theta_d) - seq * np.array([0.0, 2 * np.pi / 3, -2 * np.pi / 3])
+        T = 2 / 3 * np.array([np.cos(a), -np.sin(a)])
+        return T, np.c_[np.cos(a), -np.sin(a)]
+
+    def abc_currents(self, theta: float, i_d: float, i_q: float, theta_d: Optional[float] = None) -> Dict[str, float]:
+        "Phase currents [A] for d- and q-axis currents (amplitude-invariant) at rotor angle `theta`."
+        _, Tinv = self._park(theta, theta_d)
+        return {k: float(v) for k, v in zip(self.phases, Tinv @ np.array([i_d, i_q]))}
+
+    def dq_inductances(self, theta: float, i_d: float = 0.0, i_q: float = 0.0, di: float = 0.1,
+                       theta_d: Optional[float] = None) -> Tuple[float, float, float]:
+        """Incremental ``(L_d, L_q, L_dq)`` [H] at rotor angle `theta` and current (`i_d`, `i_q`):
+        the phase inductance matrix transformed with the amplitude-invariant Park transform. The
+        default is open circuit. `theta_d` is the d-axis angle (default: ``d_axis_angle()``)."""
+        T, Tinv = self._park(theta, theta_d)
+        L = self.inductance_matrix(theta, self.abc_currents(theta, i_d, i_q, theta_d) if (i_d or i_q) else None, di)
+        Ldq = T @ L @ Tinv
+        return float(Ldq[0, 0]), float(Ldq[1, 1]), float(Ldq[0, 1])
 
     def node_positions(self, theta: Optional[float] = None) -> Dict[int, tuple]:
         "(radius, angle) of every node at rotor angle `theta` (default: the last angle set), for plotting."
