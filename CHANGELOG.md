@@ -5,6 +5,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- `emachines.mec.motor`: `SPMGeometry` and `SPMMotorMEC` build the MEC of a surface-magnet motor from its
+  geometry and a `WindingPattern`, for an **inner or an outer rotor** (`rotor="inner" | "outer"`). One radial
+  build measured from the air-gap radius describes both; the network (rotor iron, magnet pieces, an air-gap
+  permeance per tooth/piece pair, teeth with coil turns, yoke, tip and magnet leakage) is the same for both.
+  Coils that span several teeth (distributed windings) link each enclosed tooth. `sweep()` returns a
+  `MotorSweep` with flux linkage, back-EMF, harmonics, co-energy and tooth flux density; `plot_cross_section()`
+  draws either topology. Re-exported from `emachines.mec`.
+
+### Fixed
+- MEC tutorial: the tooth-coil sign now follows the right-hand rule (out side clockwise → flux toward the
+  centre). The earlier sign negated every phase flux linkage; magnitudes and all conclusions are unchanged.
+
 ### Changed (breaking)
 - `emachines.mec`: the MEC solver is rewritten on the scaled mesh/nodal formulation of Horvath, Pekarek &
   Sudhoff (IEEE TEC 2018). Nonlinear iron is modelled by flux branches (`add_flux_branch` with `Segment`s,
