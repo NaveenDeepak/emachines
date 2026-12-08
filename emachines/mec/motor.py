@@ -8,7 +8,7 @@ from typing import Callable, Dict, Optional, Tuple, Union
 
 import numpy as np
 
-from .material import MU0, PermeabilityModel
+from .material import MU0, LinearPermeabilityModel, PermeabilityModel
 from .mec import GROUND, MEC, Segment
 from .result import MECSolution
 
@@ -348,26 +348,70 @@ class SPMMotorMEC:
         return MotorSweep(thetas, lam, W, Bt, its, self.geom.P // 2)
 
     # ------------------------------------------------------------ inductance
-    def inductance_matrix(self, theta: float, currents: Optional[Dict[str, float]] = None,
-                          di: float = 0.1) -> np.ndarray:
-        """Incremental phase inductance matrix ``L[x, y] = ∂λ_x/∂i_y`` [H] at rotor angle `theta`.
+    INDUCTANCE_METHODS = ("incremental", "apparent", "frozen")
 
-        Central differences of ±`di` amperes around the operating point `currents` (default: open
-        circuit, magnets only). The magnets stay in the circuit, so the iron is at the saturation
-        level they set; this is the inductance a small current sees at that operating point."""
+    def _lambda(self, theta: float, currents: Dict[str, float]) -> np.ndarray:
+        "Phase flux linkages [Wb-turns] at (theta, currents), warm-started."
+        s = self.solve(theta, currents)
+        return np.array([s.flux_linkages[k] for k in self.phases])
+
+    def _frozen_mec(self, theta: float, currents: Dict[str, float]) -> MEC:
+        """A copy of the circuit with every iron segment frozen at the permeability μ = B/H of the
+        operating point (theta, currents), and every MMF source (the magnets) removed."""
+        import copy
+        sol = self.solve(theta, currents)
+        F = copy.deepcopy(self.mec)
+        for eid, br in F._flux.items():
+            Bs = sol.B_segments[eid]
+            br.segments = tuple(Segment(s.length, s.area, LinearPermeabilityModel(mu_r=s.model.mu(float(B)) / MU0))
+                                for s, B in zip(br.segments, Bs))
+            br.mmf = 0.0
+        for p in F._perm.values():
+            p.mmf = 0.0
+        return F
+
+    def inductance_matrix(self, theta: float, currents: Optional[Dict[str, float]] = None,
+                          di: float = 0.1, method: str = "incremental") -> np.ndarray:
+        """Phase inductance matrix ``L[x, y]`` [H] at rotor angle `theta` and phase `currents`
+        (default: open circuit, magnets only). Three definitions (`method`):
+
+        * ``'incremental'``: ``∂λ_x/∂i_y``, the local slope, by central differences of ±`di` A.
+          What a small current ripple or an injected signal sees.
+        * ``'apparent'``: the secant ``(λ_x(i) − λ_x(i with i_y = 0)) / i_y``, the average slope from
+          the state without that phase's current. Where ``i_y = 0`` this is undefined and its limit,
+          the incremental value, is returned for that column.
+        * ``'frozen'``: frozen permeability. Each iron segment keeps the permeability ``B/H`` of the
+          operating point, the magnets are removed, and the now linear circuit is solved with 1 A in
+          each phase. The usual way to separate the current's flux from the magnets' under load.
+
+        At open circuit, apparent equals incremental; frozen is larger where the magnets saturate
+        the iron, because it uses the secant permeability there instead of the slope."""
+        if method not in self.INDUCTANCE_METHODS:
+            raise ValueError(f"method must be one of {self.INDUCTANCE_METHODS}, got {method!r}")
         if not di > 0:
             raise ValueError(f"di must be positive, got {di}")
         base = {k: 0.0 for k in self.phases}
         base.update(currents or {})
         x_keep = self._x
-        L = np.zeros((len(self.phases), len(self.phases)))
-        for y, ky in enumerate(self.phases):
-            lam = []
-            for sign in (1.0, -1.0):
-                cur = dict(base); cur[ky] += sign * di
-                s = self.solve(theta, cur)
-                lam.append(np.array([s.flux_linkages[k] for k in self.phases]))
-            L[:, y] = (lam[0] - lam[1]) / (2 * di)
+        n = len(self.phases)
+        L = np.zeros((n, n))
+        if method == "frozen":
+            F = self._frozen_mec(theta, base)
+            for y, ky in enumerate(self.phases):
+                s = F.solve(currents={ky: 1.0})
+                L[:, y] = [s.flux_linkages[k] for k in self.phases]
+        else:
+            lam_op = self._lambda(theta, base) if method == "apparent" else None
+            for y, ky in enumerate(self.phases):
+                if method == "apparent" and base[ky] != 0.0:
+                    cur = dict(base); cur[ky] = 0.0
+                    L[:, y] = (lam_op - self._lambda(theta, cur)) / base[ky]
+                else:
+                    lam = []
+                    for sign in (1.0, -1.0):
+                        cur = dict(base); cur[ky] += sign * di
+                        lam.append(self._lambda(theta, cur))
+                    L[:, y] = (lam[0] - lam[1]) / (2 * di)
         self._x = x_keep
         return L
 
@@ -403,15 +447,49 @@ class SPMMotorMEC:
         _, Tinv = self._park(theta, theta_d)
         return {k: float(v) for k, v in zip(self.phases, Tinv @ np.array([i_d, i_q]))}
 
+    def flux_linkage_dq(self, theta: float, i_d: float = 0.0, i_q: float = 0.0,
+                        theta_d: Optional[float] = None) -> Tuple[float, float]:
+        "``(λ_d, λ_q)`` [Wb-turns] at rotor angle `theta` and current (`i_d`, `i_q`)."
+        T, _ = self._park(theta, theta_d)
+        lam = self._lambda(theta, self.abc_currents(theta, i_d, i_q, theta_d))
+        ld, lq = T @ lam
+        return float(ld), float(lq)
+
     def dq_inductances(self, theta: float, i_d: float = 0.0, i_q: float = 0.0, di: float = 0.1,
-                       theta_d: Optional[float] = None) -> Tuple[float, float, float]:
-        """Incremental ``(L_d, L_q, L_dq)`` [H] at rotor angle `theta` and current (`i_d`, `i_q`):
-        the phase inductance matrix transformed with the amplitude-invariant Park transform. The
-        default is open circuit. `theta_d` is the d-axis angle (default: ``d_axis_angle()``)."""
+                       theta_d: Optional[float] = None, method: str = "incremental") -> Tuple[float, float, float]:
+        """``(L_d, L_q, L_dq)`` [H] at rotor angle `theta` and current (`i_d`, `i_q`), default open
+        circuit. `theta_d` is the d-axis angle (default: ``d_axis_angle()``).
+
+        * ``'incremental'`` and ``'frozen'``: the phase matrix of that method, transformed with the
+          amplitude-invariant Park transform, ``T L T⁻¹``.
+        * ``'apparent'``: secants on each axis, ``L_d = (λ_d(i_d, i_q) − λ_d(0, i_q)) / i_d`` and
+          ``L_q = (λ_q(i_d, i_q) − λ_q(i_d, 0)) / i_q`` (``λ_d(0, 0)`` is the magnet flux linkage);
+          ``L_dq = (λ_d(i_d, i_q) − λ_d(i_d, 0)) / i_q``. An axis with zero current returns the
+          incremental limit."""
+        if method not in self.INDUCTANCE_METHODS:
+            raise ValueError(f"method must be one of {self.INDUCTANCE_METHODS}, got {method!r}")
         T, Tinv = self._park(theta, theta_d)
-        L = self.inductance_matrix(theta, self.abc_currents(theta, i_d, i_q, theta_d) if (i_d or i_q) else None, di)
-        Ldq = T @ L @ Tinv
-        return float(Ldq[0, 0]), float(Ldq[1, 1]), float(Ldq[0, 1])
+        x_keep = self._x
+        inc = None
+        if method != "apparent" or i_d == 0.0 or i_q == 0.0:
+            m = "frozen" if method == "frozen" else "incremental"
+            cur = self.abc_currents(theta, i_d, i_q, theta_d) if (i_d or i_q) else None
+            inc = T @ self.inductance_matrix(theta, cur, di, m) @ Tinv
+        if method != "apparent":
+            assert inc is not None
+            return float(inc[0, 0]), float(inc[1, 1]), float(inc[0, 1])
+        ld, lq = self.flux_linkage_dq(theta, i_d, i_q, theta_d)
+        if i_d != 0.0:
+            Ld = (ld - self.flux_linkage_dq(theta, 0.0, i_q, theta_d)[0]) / i_d
+        else:
+            Ld = float(inc[0, 0])  # type: ignore[index]
+        if i_q != 0.0:
+            ld0, lq0 = self.flux_linkage_dq(theta, i_d, 0.0, theta_d)
+            Lq, Ldq = (lq - lq0) / i_q, (ld - ld0) / i_q
+        else:
+            Lq, Ldq = float(inc[1, 1]), float(inc[0, 1])  # type: ignore[index]
+        self._x = x_keep
+        return float(Ld), float(Lq), float(Ldq)
 
     def node_positions(self, theta: Optional[float] = None) -> Dict[int, tuple]:
         "(radius, angle) of every node at rotor angle `theta` (default: the last angle set), for plotting."

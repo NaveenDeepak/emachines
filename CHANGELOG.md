@@ -16,6 +16,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - `SPMMotorMEC.inductance_matrix`, `dq_inductances`, `d_axis_angle`, `abc_currents`: incremental phase and
   d/q inductances at any rotor angle, open circuit by default (magnets in place), checked against the
   inductance module and against λ = ∂W'/∂i.
+- `inductance_matrix` and `dq_inductances` take `method="incremental" | "apparent" | "frozen"` (frozen
+  permeability); `flux_linkage_dq` returns (λ_d, λ_q) at any current.
 
 ### Fixed
 - `SPMMotorMEC` default fringing reach is 2·g/r_g (was one magnetic gap, as in the tutorial), with 20 pieces
