@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from typing import Optional
 
 import numpy as np
-from scipy.interpolate import CubicSpline
+from scipy.integrate import quad
+from scipy.interpolate import PchipInterpolator
 
 # %% auto #0
 __all__ = ['MU0', 'PermeabilityModel', 'LinearPermeabilityModel', 'SplinePermeabilityModel', 'ShanesudhoffModel']
@@ -28,6 +29,16 @@ class PermeabilityModel(ABC):
     def dmu_dB(self, B: float) -> float:
         r"""Return dμ/dB [H/m·T⁻¹] at flux density *B* [T]."""
         pass
+
+    def energy_density(self, B: float) -> float:
+        r"""Return the stored energy density ∫₀^|B| H dB [J/m³].
+
+        The default integrates B/μ(B) numerically; models that know their H(B) in closed form
+        override it with the exact value."""
+        b = abs(B)
+        if b == 0.0:
+            return 0.0
+        return float(quad(lambda x: x / self.mu(x), 0.0, b, limit=200, epsabs=0.0, epsrel=1e-10)[0])
 
 # %% ../../nbs/magnetics/06_permeability_models.ipynb #ba02550b
 class LinearPermeabilityModel(PermeabilityModel):
@@ -53,20 +64,26 @@ class LinearPermeabilityModel(PermeabilityModel):
         """Derivative is zero for linear model."""
         return 0.0
 
+    def energy_density(self, B: float) -> float:
+        """Return B²/(2μ) [J/m³]."""
+        return 0.5 * B * B / self._mu
+
 # %% ../../nbs/magnetics/06_permeability_models.ipynb #0db5b47b
 class SplinePermeabilityModel(PermeabilityModel):
     """
-    Permeability model built from tabulated B-H data via a cubic spline.
+    Permeability model built from a tabulated B-H curve.
 
-    The data are assumed to start at (H=0, B=0). Negative-B evaluation
-    uses odd symmetry: μ(−|B|) = μ(|B|), dμ/dB(−|B|) = −dμ/dB(|B|).
+    H(B) is interpolated with a monotone cubic (PCHIP), so the fitted curve never bends backwards
+    between data points, and μ(B) = B / H(B). Above the last data point the curve continues with
+    slope μ₀ (full saturation): H = H_max + (B − B_max)/μ₀. At B = 0, μ is the initial slope dB/dH.
+    Negative B uses odd symmetry: μ(−B) = μ(B), dμ/dB(−B) = −dμ/dB(B).
 
     Parameters
     ----------
     H_data:
-        Array of field strengths [A/m], monotonically increasing from 0.
+        Field strengths [A/m], strictly increasing from 0.
     B_data:
-        Corresponding flux densities [T].
+        Corresponding flux densities [T], strictly increasing from 0.
 
     Class methods
     -------------
@@ -85,25 +102,21 @@ class SplinePermeabilityModel(PermeabilityModel):
 
         if H.shape != B.shape:
             raise ValueError("H_data and B_data must have the same length.")
+        if H.size < 3:
+            raise ValueError("At least three B-H points (including the origin) are needed.")
         if H[0] != 0.0 or B[0] != 0.0:
             raise ValueError("B-H data must start at (H=0, B=0).")
         if not np.all(np.diff(H) > 0):
             raise ValueError("H_data must be strictly increasing.")
+        if not np.all(np.diff(B) > 0):
+            raise ValueError("B_data must be strictly increasing.")
 
-        # μ(B) = μ₀ * H/B — defined for B > 0 only
-        B_pos = B[1:]
-        H_pos = H[1:]
-        mu_pos = MU0 * H_pos / B_pos
-
-        # Prepend B=0 using initial linear slope
-        mu_at_0 = MU0 * H_pos[0] / B_pos[0]
-        B_knots = np.concatenate([[0.0], B_pos])
-        mu_knots = np.concatenate([[mu_at_0], mu_pos])
-
-        self._B_max = B_knots[-1]
-        self._mu_min = mu_knots[-1]
-        self._cs = CubicSpline(B_knots, mu_knots)
-        self._cs_deriv = self._cs.derivative()
+        self._H_of_B = PchipInterpolator(B, H)
+        self._dH_dB = self._H_of_B.derivative()
+        self._W_of_B = self._H_of_B.antiderivative()
+        self._B_max = float(B[-1])
+        self._H_max = float(H[-1])
+        self._mu_init = 1.0 / float(self._dH_dB(0.0))
 
     @classmethod
     def from_steel_grade(cls, grade) -> "SplinePermeabilityModel":
@@ -125,20 +138,35 @@ class SplinePermeabilityModel(PermeabilityModel):
             B = np.concatenate([[0.0], B])
         return cls(H, B)
 
+    def H(self, B: float) -> float:
+        """Return field strength H [A/m] at flux density B [T] (odd in B)."""
+        b = abs(B)
+        h = self._H_max + (b - self._B_max) / MU0 if b > self._B_max else float(self._H_of_B(b))
+        return math.copysign(h, B)
+
+    def energy_density(self, B: float) -> float:
+        """Return ∫₀^|B| H dB [J/m³], exact for the interpolant (and for the μ₀ extension)."""
+        b = abs(B)
+        if b <= self._B_max:
+            return float(self._W_of_B(b))
+        db = b - self._B_max
+        return float(self._W_of_B(self._B_max)) + self._H_max * db + 0.5 * db * db / MU0
+
     def mu(self, B: float) -> float:
-        """Return permeability at flux density B."""
-        absB = abs(B)
-        if absB >= self._B_max:
-            return self._mu_min
-        return float(self._cs(absB))
+        """Return permeability μ = B/H [H/m] at flux density B."""
+        b = abs(B)
+        if b == 0.0:
+            return self._mu_init
+        return b / abs(self.H(b))
 
     def dmu_dB(self, B: float) -> float:
-        """Return derivative dμ/dB at flux density B."""
-        absB = abs(B)
-        if absB >= self._B_max:
+        """Return dμ/dB = (H − B·dH/dB)/H² at flux density B."""
+        b = abs(B)
+        if b == 0.0:
             return 0.0
-        sign = 1.0 if B >= 0 else -1.0
-        return sign * float(self._cs_deriv(absB))
+        h = abs(self.H(b))
+        dh = 1.0 / MU0 if b > self._B_max else float(self._dH_dB(b))
+        return (1.0 if B > 0 else -1.0) * (h - b * dh) / (h * h)
 
 # %% ../../nbs/magnetics/06_permeability_models.ipynb #8f990763
 class ShanesudhoffModel(PermeabilityModel):

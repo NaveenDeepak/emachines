@@ -4,8 +4,9 @@
 __all__ = []
 
 # %% ../../nbs/mec/03_api.ipynb #api-c700a1aa7763440
-from .material import PermeabilityModel, LinearPermeabilityModel, SplinePermeabilityModel, ShanesudhoffModel
-from .mec import BranchType, MEC
+from .material import MU0, PermeabilityModel, LinearPermeabilityModel, SplinePermeabilityModel, ShanesudhoffModel
+from .mec import GROUND, Segment, MEC
 from .result import MECSolution
 
-__all__ = ['PermeabilityModel', 'LinearPermeabilityModel', 'SplinePermeabilityModel', 'ShanesudhoffModel', 'BranchType', 'MEC', 'MECSolution']
+__all__ = ['MU0', 'PermeabilityModel', 'LinearPermeabilityModel', 'SplinePermeabilityModel', 'ShanesudhoffModel',
+           'GROUND', 'Segment', 'MEC', 'MECSolution']

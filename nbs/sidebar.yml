@@ -90,6 +90,7 @@ website:
           - mec/02_solver.ipynb
           - mec/03_api.ipynb
           - mec/04_results.ipynb
+          - mec/05_tutorial.ipynb
       - section: motors
         contents:
           - motors/01_pmsm.ipynb

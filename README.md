@@ -28,7 +28,7 @@ Requires Python \>= 3.10.
 | [Motors](motors/01_pmsm.ipynb) | PMSM dq-frame model, DC motor analytical model |
 | [Magnetics](magnetics/01_bh_models.ipynb) | BH curve models, iron loss (Steinmetz, Bertotti), electrical steel & PM databases, hysteresis (Takács, dynamic widening) |
 | [Transformer](transformer/01_single_phase.ipynb) | Single-phase transformer: no-load current waveform, core loss, equivalent circuit, load performance |
-| [MEC](mec/02_solver.ipynb) | Magnetic equivalent circuit Newton-Raphson solver with nonlinear materials |
+| [MEC](mec/02_solver.ipynb) | Magnetic equivalent circuit solver (scaled mesh/nodal, saturation, motion). Start with the [step-by-step tutorial](mec/05_tutorial.ipynb) |
 
 ## Quick Start
 
