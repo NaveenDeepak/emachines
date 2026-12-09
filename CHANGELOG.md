@@ -5,6 +5,33 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- `emachines.mec.motor`: `SPMGeometry` and `SPMMotorMEC` build the MEC of a surface-magnet motor from its
+  geometry and a `WindingPattern`, for an **inner or an outer rotor** (`rotor="inner" | "outer"`). One radial
+  build measured from the air-gap radius describes both; the network (rotor iron, magnet pieces, an air-gap
+  permeance per tooth/piece pair, teeth with coil turns, yoke, tip and magnet leakage) is the same for both.
+  Coils that span several teeth (distributed windings) link each enclosed tooth. `sweep()` returns a
+  `MotorSweep` with flux linkage, back-EMF, harmonics, co-energy and tooth flux density; `plot_cross_section()`
+  draws either topology. Re-exported from `emachines.mec`.
+- `SPMMotorMEC.inductance_matrix`, `dq_inductances`, `d_axis_angle`, `abc_currents`: incremental phase and
+  d/q inductances at any rotor angle, open circuit by default (magnets in place), checked against the
+  inductance module and against λ = ∂W'/∂i.
+- `inductance_matrix` and `dq_inductances` take `method="incremental" | "apparent" | "frozen"` (frozen
+  permeability); `flux_linkage_dq` returns (λ_d, λ_q) at any current.
+- `SPMMotorMEC` models slot leakage across the slot body: `slot_layers` (default 3) splits each tooth beside
+  the slot into layers with a leakage permeance across the slot at each, and spreads each coil's turns along
+  the tooth by the depth of its sides. Within about 15 % of the inductance module's slot-body part; slot
+  opening (tip to tip) leakage as before. `slot_layers=0` gives the plain tooth.
+- `SPMMotorMEC` puts air pieces on the rotor surface between magnet poles, so q-axis flux has a path there;
+  with linear iron L_d ≈ L_q for distributed windings too (L_q was about 30 % low).
+
+### Fixed
+- `SPMMotorMEC` default fringing reach is 2·g/r_g (was one magnetic gap, as in the tutorial), with 20 pieces
+  per magnet. The long reach let magnet pieces under a slot opening bridge neighbouring tooth tips, which
+  about doubled the phase inductance; back-EMF changes by about 3 %.
+- MEC tutorial: the tooth-coil sign now follows the right-hand rule (out side clockwise → flux toward the
+  centre). The earlier sign negated every phase flux linkage; magnitudes and all conclusions are unchanged.
+
 ### Changed (breaking)
 - `emachines.mec`: the MEC solver is rewritten on the scaled mesh/nodal formulation of Horvath, Pekarek &
   Sudhoff (IEEE TEC 2018). Nonlinear iron is modelled by flux branches (`add_flux_branch` with `Segment`s,

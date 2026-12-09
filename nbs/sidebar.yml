@@ -91,6 +91,7 @@ website:
           - mec/03_api.ipynb
           - mec/04_results.ipynb
           - mec/05_tutorial.ipynb
+          - mec/06_motor.ipynb
       - section: motors
         contents:
           - motors/01_pmsm.ipynb

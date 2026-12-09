@@ -7,6 +7,8 @@ __all__ = []
 from .material import MU0, PermeabilityModel, LinearPermeabilityModel, SplinePermeabilityModel, ShanesudhoffModel
 from .mec import GROUND, Segment, MEC
 from .result import MECSolution
+from .motor import SPMGeometry, SPMMotorMEC, MotorSweep, facing, plot_cross_section
 
 __all__ = ['MU0', 'PermeabilityModel', 'LinearPermeabilityModel', 'SplinePermeabilityModel', 'ShanesudhoffModel',
-           'GROUND', 'Segment', 'MEC', 'MECSolution']
+           'GROUND', 'Segment', 'MEC', 'MECSolution',
+           'SPMGeometry', 'SPMMotorMEC', 'MotorSweep', 'facing', 'plot_cross_section']
