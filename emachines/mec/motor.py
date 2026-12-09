@@ -13,16 +13,18 @@ from .mec import GROUND, MEC, Segment
 from .result import MECSolution
 
 # %% auto #0
-__all__ = ['ROTOR_TYPES', 'PHASE_COLOURS', 'POLE_COLOURS', 'SPMGeometry', 'facing', 'MotorSweep', 'SPMMotorMEC',
+__all__ = ['ROTOR_TYPES', 'SLOT_SHAPES', 'PHASE_COLOURS', 'POLE_COLOURS', 'SPMGeometry', 'facing', 'MotorSweep', 'SPMMotorMEC',
            'plot_cross_section']
 
 # %% ../../nbs/mec/06_motor.ipynb #mot-06
 ROTOR_TYPES = ("inner", "outer")
+SLOT_SHAPES = ("parallel_tooth", "parallel_slot")
 
 
 @dataclass
 class SPMGeometry:
-    """Surface-magnet machine with parallel-sided stator teeth, for an inner or an outer rotor.
+    """Surface-magnet machine for an inner or an outer rotor, with parallel-sided teeth (tapered
+    slots) or parallel-sided slots (tapered teeth).
 
     All radii are built outward from the air-gap mid radius `r_g`, so the same numbers describe
     either topology: with `rotor='inner'` the stator lies outside the gap, with `rotor='outer'`
@@ -35,16 +37,19 @@ class SPMGeometry:
     t_m: float                  # magnet thickness (radial)
     alpha_m: float              # magnet arc / pole pitch, 0 < alpha_m < 1
     h_ry: float                 # rotor back-iron thickness
-    w_t: float                  # tooth width (parallel-sided tooth)
+    w_t: float                  # tooth width just below the tip (constant along a parallel-sided tooth)
     h_t: float                  # tooth length, air-gap surface to yoke
     b_0: float                  # slot opening at the air gap
     h_tip: float                # tooth-tip thickness
     h_ys: float                 # stator yoke thickness
     rotor: str = "inner"        # 'inner' or 'outer'
+    slot_shape: str = "parallel_tooth"   # 'parallel_tooth' (slots taper) or 'parallel_slot' (teeth taper)
 
     def __post_init__(self):
         if self.rotor not in ROTOR_TYPES:
             raise ValueError(f"rotor must be one of {ROTOR_TYPES}, got {self.rotor!r}")
+        if self.slot_shape not in SLOT_SHAPES:
+            raise ValueError(f"slot_shape must be one of {SLOT_SHAPES}, got {self.slot_shape!r}")
         if self.Q < 3:
             raise ValueError(f"Q must be at least 3, got {self.Q}")
         if self.P < 2 or self.P % 2:
@@ -62,9 +67,12 @@ class SPMGeometry:
         if min(self.r_stator_back, self.r_rotor_back) <= 0:
             raise ValueError("the radial build does not fit: an inner radius is <= 0 "
                              f"(stator {self.r_stator_back:.4g} m, rotor {self.r_rotor_back:.4g} m)")
-        for r, where in ((self.r_stator_gap, "air gap"), (self.r_tooth_root, "tooth root")):
-            if self.slot_pitch * r - self.w_t <= 0:
-                raise ValueError(f"teeth of width w_t = {self.w_t} m leave no slot at the {where} "
+        for r, where in ((self.r_slot_top, "top of the slot (below the tooth tip)"), (self.r_tooth_root, "tooth root")):
+            if not self.slot_width(r) > 0:
+                raise ValueError(f"teeth of width {float(self.tooth_width(r)):.4g} m leave no slot at the {where} "
+                                 f"(r = {r:.4g} m, slot pitch {self.slot_pitch * r:.4g} m)")
+            if not self.tooth_width(r) > 0:
+                raise ValueError(f"slots of width {float(self.slot_width(r)):.4g} m leave no tooth at the {where} "
                                  f"(r = {r:.4g} m, slot pitch {self.slot_pitch * r:.4g} m)")
 
     # --- direction: +1 when the stator lies outside the gap (inner rotor), -1 otherwise
@@ -93,6 +101,28 @@ class SPMGeometry:
     def r_tooth_root(self) -> float:
         "Radius where the teeth meet the yoke."
         return self.r_stator_gap + self.s * self.h_t
+
+    @property
+    def r_slot_top(self) -> float:
+        "Radius where the tooth tip ends and the slot body (and the tooth below the tip) begins."
+        return self.r_stator_gap + self.s * self.h_tip
+
+    @property
+    def b_s(self) -> float:
+        "Slot width at the top of the slot body; constant along a parallel-sided slot."
+        return self.slot_pitch * self.r_slot_top - self.w_t
+
+    def tooth_width(self, r):
+        """Tooth width [m] at radius `r` in the slot body (vectorised). Constant `w_t` for parallel
+        teeth; ``slot pitch · r − b_s`` for parallel slots, so `w_t` is the width just below the tip."""
+        r = np.asarray(r, float)
+        if self.slot_shape == "parallel_tooth":
+            return np.full_like(r, self.w_t)
+        return self.slot_pitch * r - self.b_s
+
+    def slot_width(self, r):
+        "Slot width [m] at radius `r` in the slot body (vectorised): the slot pitch arc minus the tooth width."
+        return self.slot_pitch * np.asarray(r, float) - self.tooth_width(r)
 
     @property
     def r_yoke_mid(self) -> float:
@@ -286,11 +316,20 @@ class SPMMotorMEC:
             seg_len = [G.h_t]
         else:                                  # nodes K at the middle of each layer of the slot body
             seg_len = [G.h_tip + h_b / (2 * n)] + [h_b / n] * (n - 1) + [h_b / (2 * n)]
+        # each tooth part is a chain of iron segments; a tapered tooth (parallel slots) is split
+        # further so every segment has the tooth width at its own depth (the tip uses the width below it)
+        n_sub = 1 if G.slot_shape == "parallel_tooth" else (2 if n else 6)
+        depth0 = np.r_[0.0, np.cumsum(seg_len)[:-1]]
+        part_segments = []
+        for d0, ln in zip(depth0, seg_len):
+            dm = d0 + (np.arange(n_sub) + 0.5) * ln / n_sub                       # sub-segment mid depths
+            width = G.tooth_width(G.r_stator_gap + G.s * np.maximum(dm, G.h_tip))
+            part_segments.append([Segment(ln / n_sub, float(wd) * G.L, steel) for wd in width])
         self.tooth_segments = []
         for i in range(Q):
             chain = [self.T[i]] + self.K[i] + [self.Y[i]]
-            self.tooth_segments.append([M.add_flux_branch(chain[s], chain[s + 1], [Segment(seg_len[s], G.w_t * G.L, steel)],
-                                                          name=f"tooth {i}.{s}") for s in range(len(seg_len))])
+            self.tooth_segments.append([M.add_flux_branch(chain[s], chain[s + 1], part_segments[s], name=f"tooth {i}.{s}")
+                                        for s in range(len(seg_len))])
         self.teeth = [segs[-1] for segs in self.tooth_segments]       # the root part, where the tooth meets the yoke
         self.yoke = [M.add_flux_branch(self.Y[i], self.Y[(i + 1) % Q],
                                        [Segment(G.slot_pitch * G.r_yoke_mid, G.h_ys * G.L, steel)], name=f"yoke {i}")
@@ -300,7 +339,7 @@ class SPMMotorMEC:
         self.slot_leakage = []
         for k in range(n):                     # a strip of the slot body, h_b/n deep, at the depth of K[.][k]
             r = G.r_stator_gap + G.s * (G.h_tip + (k + 0.5) * h_b / n)
-            b_slot = G.slot_pitch * r - G.w_t
+            b_slot = float(G.slot_width(r))
             self.slot_leakage.append([M.add_permeance(self.K[i][k], self.K[(i + 1) % Q][k], MU0 * G.L * (h_b / n) / b_slot)
                                       for i in range(Q)])
 
@@ -418,7 +457,7 @@ class SPMMotorMEC:
             for k in self.phases:
                 lam[k][n] = s.flux_linkages[k]
             W[n], its[n] = s.coenergy, s.n_iterations
-            Bt[n] = [s.B_segments[t][0] for t in self.teeth]
+            Bt[n] = [s.B_segments[t][-1] for t in self.teeth]
         return MotorSweep(thetas, lam, W, Bt, its, self.geom.P // 2)
 
     # ------------------------------------------------------------ inductance
@@ -626,15 +665,17 @@ def plot_cross_section(geom: SPMGeometry, winding=None, theta: float = 0.0, ax=N
         ax.add_patch(Polygon(_annulus(G.r_stator_gap, r_tip, c - G.tip_angle / 2, c + G.tip_angle / 2),
                              fc=iron, ec="k", lw=0.6, alpha=alpha))
         r0, r1 = r_tip - eps, G.r_tooth_root + eps
-        body = [[r0, -G.w_t / 2], [r1, -G.w_t / 2], [r1, G.w_t / 2], [r0, G.w_t / 2]]
+        w0, w1 = float(G.tooth_width(r0)), float(G.tooth_width(r1))
+        body = [[r0, -w0 / 2], [r1, -w1 / 2], [r1, w1 / 2], [r0, w0 / 2]]
         ax.add_patch(Polygon(_rotate(body, c), fc=iron, ec="none", alpha=alpha))
-        for y in (-G.w_t / 2, G.w_t / 2):
-            ax.plot(*_rotate([[r_tip, y], [G.r_tooth_root, y]], c).T, color="k", lw=0.6, alpha=alpha)
+        wa, wb = float(G.tooth_width(r_tip)), float(G.tooth_width(G.r_tooth_root))
+        for side in (-1, 1):
+            ax.plot(*_rotate([[r_tip, side * wa / 2], [G.r_tooth_root, side * wb / 2]], c).T, color="k", lw=0.6, alpha=alpha)
     # coil sides: each hugs the tooth it encloses, on that tooth's flank
     if winding is not None:
-        w_slot = G.slot_pitch * min(G.r_stator_gap, G.r_tooth_root) - G.w_t
-        cw, pad = 0.42 * w_slot, 0.04 * w_slot
         ra, rb = r_tip + s * 0.06 * G.h_t, G.r_tooth_root - s * 0.06 * G.h_t
+        rr = np.linspace(ra, rb, 12)                       # coil sides follow the slot's shape
+        tw, sw = G.tooth_width(rr), G.slot_width(rr)
         for coil in winding.coils:
             span = (coil.in_slot - coil.out_slot) % G.Q
             enclosed = ({(coil.out_slot + k) % G.Q for k in range(span)} if span <= G.Q / 2
@@ -644,13 +685,15 @@ def plot_cross_section(geom: SPMGeometry, winding=None, theta: float = 0.0, ax=N
                     tooth, side = slot, -1
                 else:                          # on the counter-clockwise flank of tooth `slot - 1`
                     tooth, side = (slot - 1) % G.Q, 1
-                y0 = side * (G.w_t / 2 + pad)
-                rect = [[ra, y0], [rb, y0], [rb, y0 + side * cw], [ra, y0 + side * cw]]
+                y_in = side * (tw / 2 + 0.04 * sw)               # along the tooth flank
+                y_out = y_in + side * 0.42 * sw                    # to just short of the slot centre
+                outline = np.r_[np.c_[rr, y_in], np.c_[rr, y_out][::-1]]
                 c = tooth_centres[tooth]
-                ax.add_patch(Polygon(_rotate(rect, c), fc=PHASE_COLOURS[coil.phase % len(PHASE_COLOURS)],
+                ax.add_patch(Polygon(_rotate(outline, c), fc=PHASE_COLOURS[coil.phase % len(PHASE_COLOURS)],
                                      ec="k", lw=0.4, alpha=0.9 * alpha))
                 if labels:
-                    mid = _rotate([[(ra + rb) / 2, y0 + side * cw / 2]], c)[0]
+                    k = len(rr) // 2
+                    mid = _rotate([[rr[k], (y_in[k] + y_out[k]) / 2]], c)[0]
                     ax.text(*mid, sym, ha="center", va="center", fontsize=7, alpha=alpha, clip_on=True)
     # rotor back iron and magnets
     ax.add_patch(Polygon(_annulus(G.r_magnet_back, G.r_rotor_back, 0, 2 * np.pi, 400), fc=rotor_iron, ec="none", alpha=alpha))

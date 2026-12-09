@@ -6,6 +6,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- `SPMGeometry(slot_shape="parallel_tooth" | "parallel_slot")`: parallel-sided teeth with tapered slots (the
+  default, as before) or parallel-sided slots with tapered teeth (rectangular wire, hairpins). `tooth_width(r)`,
+  `slot_width(r)`, `b_s` and `r_slot_top` give the shape. `SPMMotorMEC` splits a tapered tooth into iron
+  segments at their own width and uses the local slot width for slot leakage; `plot_cross_section` draws
+  tapered teeth and coils that fill the slot. Parallel-tooth results are unchanged.
 - `emachines.mec.motor`: `SPMGeometry` and `SPMMotorMEC` build the MEC of a surface-magnet motor from its
   geometry and a `WindingPattern`, for an **inner or an outer rotor** (`rotor="inner" | "outer"`). One radial
   build measured from the air-gap radius describes both; the network (rotor iron, magnet pieces, an air-gap
