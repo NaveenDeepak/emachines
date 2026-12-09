@@ -18,6 +18,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   inductance module and against λ = ∂W'/∂i.
 - `inductance_matrix` and `dq_inductances` take `method="incremental" | "apparent" | "frozen"` (frozen
   permeability); `flux_linkage_dq` returns (λ_d, λ_q) at any current.
+- `SPMMotorMEC` models slot leakage across the slot body: `slot_layers` (default 3) splits each tooth beside
+  the slot into layers with a leakage permeance across the slot at each, and spreads each coil's turns along
+  the tooth by the depth of its sides. Within about 15 % of the inductance module's slot-body part; slot
+  opening (tip to tip) leakage as before. `slot_layers=0` gives the plain tooth.
+- `SPMMotorMEC` puts air pieces on the rotor surface between magnet poles, so q-axis flux has a path there;
+  with linear iron L_d ≈ L_q for distributed windings too (L_q was about 30 % low).
 
 ### Fixed
 - `SPMMotorMEC` default fringing reach is 2·g/r_g (was one magnetic gap, as in the tutorial), with 20 pieces

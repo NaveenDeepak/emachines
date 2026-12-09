@@ -151,10 +151,11 @@ class SPMGeometry:
                 f"ID {2e3 * self.inner_radius:.1f} mm, air gap at r = {1e3 * self.r_g:.2f} mm, L = {1e3 * self.L:.1f} mm")
 
 # %% ../../nbs/mec/06_motor.ipynb #mot-08
-def facing(d, half_piece: float, half_tip: float, fringe: float):
+def facing(d, half_piece, half_tip: float, fringe: float):
     """Angle over which a magnet piece faces a tooth tip [rad].
 
-    `d` is the angle from the tooth centre to the piece centre. The tip is seen fully over its
+    `d` is the angle from the tooth centre to the piece centre and `half_piece` half the piece's
+    width (a number, or an array that broadcasts with `d`). The tip is seen fully over its
     own arc and fades out linearly over `fringe` rad beyond each edge, a simple stand-in for
     fringing flux. Vectorised over `d`."""
     a, f = half_tip, fringe
@@ -221,50 +222,87 @@ class SPMMotorMEC:
     Network, from the rotor out (the same for both rotor types; only the radii differ):
 
     * rotor back iron: nodes ``R[j]``, flux branches ``R[j] -> R[j+1]``;
-    * magnet pieces: flux branches ``R[j] -> S[j]`` with MMF ``±Br·t_m/(μ0·μrec)`` and linear reluctance;
+    * rotor surface pieces: magnet pieces, flux branches ``R[j] -> S[j]`` with MMF ``±Br·t_m/(μ0·μrec)``
+      and linear reluctance, and air pieces filling the gaps between magnets (no MMF, μr = 1);
     * air gap: a permeance ``S[j] <-> T[i]`` for every piece/tooth pair, set from their overlap;
-    * teeth: flux branches ``T[i] -> Y[i]`` carrying the coil turns;
+    * teeth: a chain of flux branches from the tip node ``T[i]`` through ``slot_layers`` body nodes
+      ``K[i][k]`` to the root node ``Y[i]``, carrying the coil turns beside each part;
     * stator yoke: flux branches ``Y[i] -> Y[i+1]``; ``Y[0]`` is GROUND;
-    * leakage: tip-to-tip across each slot opening, magnet-to-magnet between poles.
+    * leakage: tip-to-tip across each slot opening, cross-slot leakage across the slot body at each
+      ``K`` level, magnet-to-magnet between poles.
 
     Each magnet is cut into `n_piece` pieces; this sets the angular resolution of the motion.
-    `fringe` is the reach of the air-gap fringing beyond each tooth-tip edge [rad], default 2·g/r_g."""
+    `fringe` is the reach of the air-gap fringing beyond each tooth-tip edge [rad], default 2·g/r_g.
+    `slot_layers` is the number of layers the slot body is split into for cross-slot leakage
+    (0: no cross-slot leakage, one branch per tooth)."""
 
     def __init__(self, geom: SPMGeometry, steel: PermeabilityModel, winding, Br: float,
                  mu_rec: float = 1.05, n_piece: int = 20, fringe: Optional[float] = None,
-                 rotor_steel: Optional[PermeabilityModel] = None):
+                 rotor_steel: Optional[PermeabilityModel] = None, slot_layers: int = 3):
         if winding.Q != geom.Q:
             raise ValueError(f"winding has Q = {winding.Q} slots but the geometry has Q = {geom.Q}")
         if winding.P != geom.P:
             raise ValueError(f"winding has P = {winding.P} poles but the geometry has P = {geom.P}")
         if n_piece < 1:
             raise ValueError(f"n_piece must be >= 1, got {n_piece}")
+        if slot_layers < 0:
+            raise ValueError(f"slot_layers must be >= 0, got {slot_layers}")
         if not Br > 0 or not mu_rec > 0:
             raise ValueError(f"Br and mu_rec must be positive, got Br={Br}, mu_rec={mu_rec}")
-        self.geom, self.Br, self.mu_rec, self.n_piece = geom, Br, mu_rec, n_piece
+        self.geom, self.Br, self.mu_rec, self.n_piece, self.slot_layers = geom, Br, mu_rec, n_piece, slot_layers
         self.winding = winding
         rotor_steel = rotor_steel or steel
         G, M = geom, MEC()
-        Q, nP = G.Q, G.P * n_piece
+        Q = G.Q
         self.piece_angle = G.alpha_m * G.pole_pitch / n_piece
         self.fringe = 2 * G.g / G.r_g if fringe is None else fringe      # see "Air-gap overlap"
-
         self.tooth_centre = (np.arange(Q) + 0.5) * G.slot_pitch        # tooth i lies between slots i and i+1
-        idx = np.arange(n_piece)
-        self.piece_centre0 = np.concatenate([p * G.pole_pitch + (idx - (n_piece - 1) / 2) * self.piece_angle
-                                             for p in range(G.P)])
-        self.piece_sign = np.repeat([(-1) ** p for p in range(G.P)], n_piece)   # +1: N pole (flux toward the gap)
 
-        # --- stator
+        # --- rotor surface: per pole, n_piece magnet pieces, then air pieces up to the next pole
+        gap_arc = (1 - G.alpha_m) * G.pole_pitch
+        n_air = max(1, int(round(gap_arc / self.piece_angle)))
+        self.n_air = n_air
+        idx, ida = np.arange(n_piece), np.arange(n_air)
+        centres, widths, signs = [], [], []
+        for p in range(G.P):
+            centres += list(p * G.pole_pitch + (idx - (n_piece - 1) / 2) * self.piece_angle)
+            widths += [self.piece_angle] * n_piece
+            signs += [(-1) ** p] * n_piece
+            centres += list((p + 0.5) * G.pole_pitch + (ida - (n_air - 1) / 2) * gap_arc / n_air)
+            widths += [gap_arc / n_air] * n_air
+            signs += [0] * n_air
+        self.piece_centre0 = np.array(centres)
+        self.piece_width = np.array(widths)
+        self.piece_sign = np.array(signs)              # +1: N magnet (flux toward the gap), -1: S magnet, 0: air
+        nP = len(centres)
+
+        # --- stator: teeth split into layers beside the slot body, yoke, leakage
+        n = slot_layers
+        h_b = G.h_t - G.h_tip                                          # slot body depth
         self.T = [M.add_node(f"T{i}") for i in range(Q)]
         self.Y = [GROUND] + [M.add_node(f"Y{i}") for i in range(1, Q)]
-        self.teeth = [M.add_flux_branch(self.T[i], self.Y[i], [Segment(G.h_t, G.w_t * G.L, steel)], name=f"tooth {i}")
-                      for i in range(Q)]
+        self.K = [[M.add_node(f"K{i}.{k}") for k in range(n)] for i in range(Q)]
+        if n == 0:
+            seg_len = [G.h_t]
+        else:                                  # nodes K at the middle of each layer of the slot body
+            seg_len = [G.h_tip + h_b / (2 * n)] + [h_b / n] * (n - 1) + [h_b / (2 * n)]
+        self.tooth_segments = []
+        for i in range(Q):
+            chain = [self.T[i]] + self.K[i] + [self.Y[i]]
+            self.tooth_segments.append([M.add_flux_branch(chain[s], chain[s + 1], [Segment(seg_len[s], G.w_t * G.L, steel)],
+                                                          name=f"tooth {i}.{s}") for s in range(len(seg_len))])
+        self.teeth = [segs[-1] for segs in self.tooth_segments]       # the root part, where the tooth meets the yoke
         self.yoke = [M.add_flux_branch(self.Y[i], self.Y[(i + 1) % Q],
                                        [Segment(G.slot_pitch * G.r_yoke_mid, G.h_ys * G.L, steel)], name=f"yoke {i}")
                      for i in range(Q)]
         self.tip_leakage = [M.add_permeance(self.T[i], self.T[(i + 1) % Q], MU0 * G.L * G.h_tip / G.b_0)
                             for i in range(Q)]
+        self.slot_leakage = []
+        for k in range(n):                     # a strip of the slot body, h_b/n deep, at the depth of K[.][k]
+            r = G.r_stator_gap + G.s * (G.h_tip + (k + 0.5) * h_b / n)
+            b_slot = G.slot_pitch * r - G.w_t
+            self.slot_leakage.append([M.add_permeance(self.K[i][k], self.K[(i + 1) % Q][k], MU0 * G.L * (h_b / n) / b_slot)
+                                      for i in range(Q)])
 
         # --- rotor
         self.R = [M.add_node(f"R{j}") for j in range(nP)]
@@ -274,29 +312,65 @@ class SPMMotorMEC:
             arc = (self.piece_centre0[(j + 1) % nP] - self.piece_centre0[j]) % (2 * np.pi)
             self.back.append(M.add_flux_branch(self.R[j], self.R[(j + 1) % nP],
                                                [Segment(G.r_rotor_iron_mid * arc, G.h_ry * G.L, rotor_steel)]))
-        A_piece = G.r_magnet_mid * self.piece_angle * G.L
         self.F_m = Br * G.t_m / (MU0 * mu_rec)
-        self.R_m = G.t_m / (MU0 * mu_rec * A_piece)
-        self.magnets = [M.add_flux_branch(self.R[j], self.S[j], R_lin=self.R_m, mmf=self.piece_sign[j] * self.F_m,
-                                          name=f"magnet {j}") for j in range(nP)]
-        gap_between = (1 - G.alpha_m) * G.pole_pitch * G.r_magnet_mid
-        self.magnet_leakage = [M.add_permeance(self.S[j], self.S[(j + 1) % nP], MU0 * G.L * G.t_m / 2 / gap_between)
-                               for j in range(n_piece - 1, nP, n_piece)]
+        self.R_m = G.t_m / (MU0 * mu_rec * G.r_magnet_mid * self.piece_angle * G.L)
+        self.magnets, self.air_pieces = [], []
+        for j in range(nP):
+            A = G.r_magnet_mid * self.piece_width[j] * G.L
+            if self.piece_sign[j]:
+                self.magnets.append(M.add_flux_branch(self.R[j], self.S[j], R_lin=self.R_m,
+                                                      mmf=self.piece_sign[j] * self.F_m, name=f"magnet {j}"))
+            else:
+                self.air_pieces.append(M.add_flux_branch(self.R[j], self.S[j], R_lin=G.t_m / (MU0 * A), name=f"air {j}"))
+        per_pole = n_piece + n_air
+        self.magnet_leakage = [M.add_permeance(self.S[p * per_pole + n_piece - 1], self.S[((p + 1) % G.P) * per_pole],
+                                               MU0 * G.L * G.t_m / 2 / (gap_arc * G.r_magnet_mid)) for p in range(G.P)]
 
-        # --- air gap: every tooth tip to every magnet piece, values set by set_angle()
+        # --- air gap: every tooth tip to every rotor piece, values set by set_angle()
         self.gap = np.array([[M.add_permeance(self.S[j], self.T[i], 0.0) for j in range(nP)] for i in range(Q)])
 
-        # --- windings
+        # --- windings: each coil links the teeth it encloses; its turns are spread along each tooth
+        # in proportion to the conductors beside each part of it (partial linkage = slot leakage)
         self.phases = [chr(ord("A") + k) for k in range(winding.m)]
         self.tooth_turns = np.zeros((winding.m, Q))
+        seg_turns: Dict[int, Dict[int, float]] = {k: {} for k in range(winding.m)}
         for c in winding.coils:
+            w = self._segment_weights(c, winding)
             for i, sign in self._linked_teeth(c.out_slot, c.in_slot):
                 self.tooth_turns[c.phase, i] += sign * c.turns
+                for eid, wk in zip(self.tooth_segments[i], w):
+                    seg_turns[c.phase][eid] = seg_turns[c.phase].get(eid, 0.0) + sign * c.turns * wk
         for k, name in enumerate(self.phases):
-            M.add_winding(name, {self.teeth[i]: float(N) for i, N in enumerate(self.tooth_turns[k]) if N != 0})
+            M.add_winding(name, {e: N for e, N in seg_turns[k].items() if N != 0})
         self.mec = M
         self._x: Optional[np.ndarray] = None
         self.theta: Optional[float] = None
+
+    @staticmethod
+    def _band(pos: str, positions) -> Tuple[float, float]:
+        "Depth band of a slot position, as fractions of the slot body depth from the air gap (0) to the bottom (1)."
+        if pos in ("full", "left", "right"):
+            return 0.0, 1.0
+        if pos == "top":
+            return 0.0, 0.5
+        if pos == "bottom":
+            return 0.5, 1.0
+        k, n = int(pos), len(positions)
+        return (k - 1) / n, k / n
+
+    def _segment_weights(self, coil, winding) -> np.ndarray:
+        """Share of a coil's turns linked by each part of an enclosed tooth (they sum to 1). The
+        turns sit at the depth of the coil's two sides; each tooth part links the conductors beside it."""
+        n = self.slot_layers
+        if n == 0:
+            return np.ones(1)
+        strips = np.zeros(n)
+        for pos in (coil.out_pos, coil.in_pos):
+            a, b = self._band(pos, winding.positions)
+            for k in range(n):
+                lo, hi = k / n, (k + 1) / n
+                strips[k] += 0.5 * max(0.0, min(b, hi) - max(a, lo)) / (b - a)
+        return np.r_[strips[0] / 2, (strips[:-1] + strips[1:]) / 2, strips[-1] / 2]
 
     def _linked_teeth(self, out_slot: int, in_slot: int):
         """Teeth enclosed by a coil and the sign with which it links each tooth branch (T -> Y).
@@ -319,7 +393,7 @@ class SPMMotorMEC:
         "Update every air-gap permeance for rotor angle `theta` [rad, mechanical, counter-clockwise]."
         G = self.geom
         d = _wrap((self.piece_centre0 + theta)[None, :] - self.tooth_centre[:, None])     # (teeth, pieces)
-        P = MU0 * G.L * G.r_g / G.g * facing(d, self.piece_angle / 2, G.tip_angle / 2, self.fringe)
+        P = MU0 * G.L * G.r_g / G.g * facing(d, self.piece_width[None, :] / 2, G.tip_angle / 2, self.fringe)
         for eid, Pij in zip(self.gap.ravel(), P.ravel()):
             self.mec.set_permeance(int(eid), float(Pij))
         self.theta = theta
@@ -498,6 +572,8 @@ class SPMMotorMEC:
         pos: Dict[int, tuple] = {}
         for i, c in enumerate(self.tooth_centre):
             pos[self.T[i]] = (G.r_stator_gap, c); pos[self.Y[i]] = (G.r_yoke_mid, c)
+            for k, K in enumerate(self.K[i]):
+                pos[K] = (G.r_stator_gap + G.s * (G.h_tip + (k + 0.5) * (G.h_t - G.h_tip) / self.slot_layers), c)
         for j, c in enumerate(self.piece_centre0 + theta):
             pos[self.S[j]] = (G.r_magnet_gap, c); pos[self.R[j]] = (G.r_rotor_iron_mid, c)
         return pos
