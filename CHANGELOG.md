@@ -10,7 +10,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   default, as before) or parallel-sided slots with tapered teeth (rectangular wire, hairpins). `tooth_width(r)`,
   `slot_width(r)`, `b_s` and `r_slot_top` give the shape. `SPMMotorMEC` splits a tapered tooth into iron
   segments at their own width and uses the local slot width for slot leakage; `plot_cross_section` draws
-  tapered teeth and coils that fill the slot. Parallel-tooth results are unchanged.
+  tapered teeth and coils that fill the slot.
+
+### Fixed
+- `SPMMotorMEC` now honours `WindingPattern.parallel_paths`: each coil counts with turns/a (it was a× too much
+  flux linkage and a²× too much inductance with a parallel paths).
+- `SPMMotorMEC` spreads a coil's turns along the tooth by copper area, as the inductance module does, not by
+  depth. In a tapered slot this put too few turns where the slot is wide; slot-body leakage was about 13 % low
+  (now 49 vs 52 µH in the example).
 - `emachines.mec.motor`: `SPMGeometry` and `SPMMotorMEC` build the MEC of a surface-magnet motor from its
   geometry and a `WindingPattern`, for an **inner or an outer rotor** (`rotor="inner" | "outer"`). One radial
   build measured from the air-gap radius describes both; the network (rotor iron, magnet pieces, an air-gap

@@ -369,16 +369,19 @@ class SPMMotorMEC:
         self.gap = np.array([[M.add_permeance(self.S[j], self.T[i], 0.0) for j in range(nP)] for i in range(Q)])
 
         # --- windings: each coil links the teeth it encloses; its turns are spread along each tooth
-        # in proportion to the conductors beside each part of it (partial linkage = slot leakage)
+        # in proportion to the conductors beside each part of it (partial linkage = slot leakage).
+        # Turns are per ampere of phase current: with `a` parallel paths each carries i/a, and the
+        # phase flux linkage is that of one path, so every coil counts with turns/a.
+        a_par = winding.parallel_paths
         self.phases = [chr(ord("A") + k) for k in range(winding.m)]
         self.tooth_turns = np.zeros((winding.m, Q))
         seg_turns: Dict[int, Dict[int, float]] = {k: {} for k in range(winding.m)}
         for c in winding.coils:
             w = self._segment_weights(c, winding)
             for i, sign in self._linked_teeth(c.out_slot, c.in_slot):
-                self.tooth_turns[c.phase, i] += sign * c.turns
+                self.tooth_turns[c.phase, i] += sign * c.turns / a_par
                 for eid, wk in zip(self.tooth_segments[i], w):
-                    seg_turns[c.phase][eid] = seg_turns[c.phase].get(eid, 0.0) + sign * c.turns * wk
+                    seg_turns[c.phase][eid] = seg_turns[c.phase].get(eid, 0.0) + sign * c.turns / a_par * wk
         for k, name in enumerate(self.phases):
             M.add_winding(name, {e: N for e, N in seg_turns[k].items() if N != 0})
         self.mec = M
@@ -387,7 +390,7 @@ class SPMMotorMEC:
 
     @staticmethod
     def _band(pos: str, positions) -> Tuple[float, float]:
-        "Depth band of a slot position, as fractions of the slot body depth from the air gap (0) to the bottom (1)."
+        "Band of a slot position, as fractions of the slot's copper area from the air-gap side (0) to the bottom (1)."
         if pos in ("full", "left", "right"):
             return 0.0, 1.0
         if pos == "top":
@@ -397,17 +400,30 @@ class SPMMotorMEC:
         k, n = int(pos), len(positions)
         return (k - 1) / n, k / n
 
+    def _strip_area_fractions(self) -> np.ndarray:
+        """Cumulative copper-area fraction of the slot body at the bounds of the `slot_layers` strips
+        (0 at the top of the body, 1 at the bottom), for conductors filling the slot uniformly."""
+        G, n = self.geom, self.slot_layers
+        h_b = G.h_t - G.h_tip
+        d = np.linspace(0.0, h_b, 40 * n + 1)
+        b = G.slot_width(G.r_slot_top + G.s * d)
+        A = np.r_[0.0, np.cumsum((b[1:] + b[:-1]) / 2 * np.diff(d))]
+        return A[::40] / A[-1]
+
     def _segment_weights(self, coil, winding) -> np.ndarray:
         """Share of a coil's turns linked by each part of an enclosed tooth (they sum to 1). The
-        turns sit at the depth of the coil's two sides; each tooth part links the conductors beside it."""
+        turns sit in the band of the coil's two sides; each tooth part links the conductors beside it.
+        Bands are fractions of the copper area (as the inductance module's layers), so in a tapered
+        slot more of a full-depth coil's turns lie where the slot is wide."""
         n = self.slot_layers
         if n == 0:
             return np.ones(1)
+        F = self._strip_area_fractions()
         strips = np.zeros(n)
         for pos in (coil.out_pos, coil.in_pos):
             a, b = self._band(pos, winding.positions)
             for k in range(n):
-                lo, hi = k / n, (k + 1) / n
+                lo, hi = F[k], F[k + 1]
                 strips[k] += 0.5 * max(0.0, min(b, hi) - max(a, lo)) / (b - a)
         return np.r_[strips[0] / 2, (strips[:-1] + strips[1:]) / 2, strips[-1] / 2]
 
