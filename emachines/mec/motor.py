@@ -723,7 +723,7 @@ def plot_cross_section(geom: SPMGeometry, winding=None, theta: float = 0.0, ax=N
                        labels: bool = True):
     """Draw the cross-section of `geom` (either rotor type) at rotor angle `theta`.
 
-    Coil sides are drawn if a `winding` is given, coloured by phase, with ⊙ (current out of the
+    Coil sides are drawn if a `winding` is given, coloured by phase (A orange, B green, C purple, with a legend), with ⊙ (current out of the
     page) and ⊗ (into the page) for a positive phase current. Magnets are red (N, magnetised
     toward the air gap) and blue (S), with an arrow along the magnetisation. Returns the axes."""
     import matplotlib.pyplot as plt
@@ -781,6 +781,13 @@ def plot_cross_section(geom: SPMGeometry, winding=None, theta: float = 0.0, ax=N
                     mid = _rotate([[rr[len(rr) // 2], float((y0 + y1)[len(rr) // 2]) / 2]], cq)[0]
                     fs = 7 if (d1 - d0) > 0.18 * h_b else 5
                     ax.text(*mid, sym, ha="center", va="center", fontsize=fs, alpha=alpha, clip_on=True)
+        if labels:                                                       # phase legend
+            from matplotlib.patches import Patch
+            used = sorted({int(np.argmax(np.abs(T[:, q, r]))) for q in range(G.Q)
+                           for r in range(len(winding.positions)) if np.any(T[:, q, r])})
+            ax.legend(handles=[Patch(fc=PHASE_COLOURS[k % len(PHASE_COLOURS)], ec="k", lw=0.4,
+                                     label=f"phase {'ABCDEF'[k] if k < 6 else k}") for k in used],
+                      loc="upper right", fontsize=7, frameon=False, bbox_to_anchor=(1.02, 1.02))
     # rotor back iron and magnets
     ax.add_patch(Polygon(_annulus(G.r_magnet_back, G.r_rotor_back, 0, 2 * np.pi, 400), fc=rotor_iron, ec="none", alpha=alpha))
     for r in (G.r_magnet_back, G.r_rotor_back):
