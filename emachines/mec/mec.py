@@ -356,6 +356,67 @@ class MEC:
         return self._post(flux, nf, col, xhat * Sx, converged, n_iter, step, history, phi_base, F_base,
                           (cond_hat, cond_raw) if track_condition else None, currents)
 
+    def linearized_inductance(self, x: np.ndarray, windings: Optional[Sequence[Any]] = None,
+                              method: str = "incremental") -> np.ndarray:
+        """Inductance matrix ``L[v, w]`` [H] between `windings` (default: all, in the order added) of the
+        circuit linearised at the operating point `x` (``MECSolution.x``). Each entry of `windings` is
+        the name of a registered winding or a turn map ``{element id: turns}`` like ``add_winding``'s;
+        turns may sit on flux branches and on permeances.
+
+        * ``'incremental'``: the exact small-signal inductance ``∂λ_v/∂i_w``, from the Newton Jacobian
+          at `x` (each iron segment at its incremental permeability dB/dH).
+        * ``'frozen'``: each iron segment at its secant permeability B/H at `x` (frozen permeability).
+
+        One sparse factorisation serves every winding, so this is much faster than finite differences
+        when there are many windings, such as one per conductor."""
+        if method not in ("incremental", "frozen"):
+            raise ValueError(f"method must be 'incremental' or 'frozen', got {method!r}")
+        items = list(self._windings) if windings is None else list(windings)
+        maps = []
+        for nm in items:
+            if isinstance(nm, dict):
+                maps.append(nm)
+            elif nm in self._windings:
+                maps.append(self._windings[nm])
+            else:
+                raise KeyError(f"Unknown winding {nm!r}.")
+        flux, nf, nn, A, col = self._structure()
+        x = np.asarray(x, float)
+        if x.shape != (nf + nn,):
+            raise ValueError(f"x has {x.size} entries, the circuit has {nf + nn} unknowns.")
+        R = np.zeros(nf)
+        for k, br in enumerate(flux):
+            for s in br.segments:
+                B = x[k] / s.area
+                R[k] += s.incremental_reluctance(B) if method == "incremental" else s.reluctance(B)
+        J = (A + sp.diags(np.r_[R, np.zeros(nn)])).tocsc()
+        row = {br.eid: k for k, br in enumerate(flux)}
+        nw = len(maps)
+        Nf = np.zeros((nf, nw))                    # turns on flux branches
+        Bsrc = np.zeros((nf + nn, nw))             # right-hand side per ampere of each winding
+        perm_terms = []                            # (P, from, to, turns per winding) for permeances
+        for j, turns in enumerate(maps):
+            for eid, N in turns.items():
+                if eid in row:
+                    Nf[row[eid], j] += N
+                elif eid not in self._perm:
+                    raise KeyError(f"winding {j}: unknown element {eid}.")
+        Bsrc[:nf] = Nf
+        perm_ids = sorted({e for t in maps for e in t if e in self._perm})
+        for eid in perm_ids:
+            p = self._perm[eid]
+            Np = np.array([t.get(eid, 0.0) for t in maps])
+            if p.node_from != GROUND: Bsrc[col(p.node_from)] -= p.P * Np
+            if p.node_to != GROUND: Bsrc[col(p.node_to)] += p.P * Np
+            perm_terms.append((p.P, p.node_from, p.node_to, Np))
+        lu = spla.splu(J)
+        X = lu.solve(Bsrc)                         # branch fluxes and node potentials per ampere
+        L = Nf.T @ X[:nf]
+        u = lambda n: X[col(n)] if n != GROUND else np.zeros(nw)
+        for P, a, b, Np in perm_terms:             # φ_p = P (u_a − u_b + Σ_w N_w,p i_w)
+            L += np.outer(Np, P * (u(a) - u(b) + Np))
+        return 0.5 * (L + L.T)
+
     def _post(self, flux, nf, col, x, converged, n_iter, step, history, phi_base, F_base, cond, currents):
         "Branch fluxes, MMF drops, flux densities, flux linkages and energies from the solution vector."
         u = np.r_[0.0, x[nf:]]                         # node potentials, ground first

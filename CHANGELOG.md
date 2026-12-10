@@ -11,8 +11,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   `slot_width(r)`, `b_s` and `r_slot_top` give the shape. `SPMMotorMEC` splits a tapered tooth into iron
   segments at their own width and uses the local slot width for slot leakage; `plot_cross_section` draws
   tapered teeth and coils that fill the slot.
+- `MEC.linearized_inductance(x, windings, method="incremental" | "frozen")`: exact inductance matrix of the
+  circuit linearised at an operating point, $L = N^T J^{-1} N$ from the Newton Jacobian, for windings on flux
+  branches and on permeances. One sparse factorisation for any number of windings.
+- Conductor-level model in `SPMMotorMEC`: `conductors()`, `connection_matrix()`,
+  `conductor_inductance_matrix(theta)`, `conductor_shares(theta)` and `inductance_sweep(thetas)` (phase
+  inductance matrix over rotor position). Each conductor in each slot position is its own winding, referred to
+  the stator back surface. New page `mec/07_conductors.ipynb` with layer-per-phase concentric (hairpin-style)
+  windings, 48 and 32 slots / 4 poles, and parallel paths per pole pair.
+- `plot_cross_section` draws each slot position's conductors centred in the slot.
 
 ### Fixed
+- Phase windings in `SPMMotorMEC` are now built from the conductor cuts (slot-body leakage below the conductor
+  and the yoke under its slot). Results are unchanged for tooth-coil windings; double-layer windings with one
+  coil over another now satisfy Ampère's law slot by slot (their inductances change by a few per cent).
 - `SPMMotorMEC` now honours `WindingPattern.parallel_paths`: each coil counts with turns/a (it was a× too much
   flux linkage and a²× too much inductance with a parallel paths).
 - `SPMMotorMEC` spreads a coil's turns along the tooth by copper area, as the inductance module does, not by
