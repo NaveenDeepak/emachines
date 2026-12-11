@@ -19,7 +19,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   inductance matrix over rotor position). Each conductor in each slot position is its own winding, referred to
   the stator back surface. New page `mec/07_conductors.ipynb` with layer-per-phase concentric (hairpin-style)
   windings, 48 and 32 slots / 4 poles, and parallel paths per pole pair.
-- `plot_cross_section` draws each slot position's conductors centred in the slot.
+- `plot_cross_section` draws each slot position's conductors centred in the slot, with a phase legend.
+- `SPMGeometry(slot_shape="stepped", slot_profile=((height, width), ...))`: slots whose width changes in steps.
+  Leakage strips integrate μ0·L·∫dh/b across any step inside them; tooth segments follow the steps; conductors
+  are stacked by depth.
 
 ### Fixed
 - Phase windings in `SPMMotorMEC` are now built from the conductor cuts (slot-body leakage below the conductor
