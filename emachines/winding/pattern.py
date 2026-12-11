@@ -237,6 +237,7 @@ class WindingPattern:
         index = {p: r for r, p in enumerate(positions)}
         coils = tuple(coils)
         n = np.zeros((m, Q, len(positions)))
+        owner: dict = {}
         for c in coils:
             if not 0 <= c.phase < m:
                 raise ValueError(f"coil phase must be 0 ... {m - 1}, got {c.phase}")
@@ -245,6 +246,9 @@ class WindingPattern:
                     raise ValueError(f"coil slot must be 0 ... {Q - 1}, got {slot}")
                 if pos not in index:
                     raise ValueError(f"position {pos!r} is not one of {positions} for layout {layout!r}")
+                if owner.setdefault((slot, pos), c.phase) != c.phase:
+                    raise ValueError(f"slot {slot} position {pos!r} is used by phase {owner[(slot, pos)]} "
+                                     f"and phase {c.phase}; a slot position holds one phase")
                 n[c.phase, slot, index[pos]] += sign * c.turns
         return cls(Q, P, m, layout, positions, n, coils, parallel_paths, name)
 

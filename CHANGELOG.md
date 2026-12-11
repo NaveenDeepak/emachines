@@ -25,6 +25,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   are stacked by depth.
 
 ### Fixed
+- `WindingPattern.custom` refuses a winding that puts two phases into the same slot position (it used to add
+  them up silently, so an unbuildable winding could be analysed).
 - Phase windings in `SPMMotorMEC` are now built from the conductor cuts (slot-body leakage below the conductor
   and the yoke under its slot). Results are unchanged for tooth-coil windings; double-layer windings with one
   coil over another now satisfy Ampère's law slot by slot (their inductances change by a few per cent).
