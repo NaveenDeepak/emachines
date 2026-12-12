@@ -6,6 +6,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- `plot_network(model, theta, sector=...)`: draws the `SPMMotorMEC` network over the cross-section (nodes,
+  flux branches, air-gap and leakage permeances, tip-overhang nodes and branches), shown on the motor page.
 - `SPMGeometry(slot_shape="parallel_tooth" | "parallel_slot")`: parallel-sided teeth with tapered slots (the
   default, as before) or parallel-sided slots with tapered teeth (rectangular wire, hairpins). `tooth_width(r)`,
   `slot_width(r)`, `b_s` and `r_slot_top` give the shape. `SPMMotorMEC` splits a tapered tooth into iron

@@ -13,8 +13,9 @@ from .mec import GROUND, MEC, Segment
 from .result import MECSolution
 
 # %% auto #0
-__all__ = ['ROTOR_TYPES', 'SLOT_SHAPES', 'TIP_MODELS', 'PHASE_COLOURS', 'POLE_COLOURS', 'SPMGeometry', 'RectangularBars',
-           'facing', 'facing_part', 'MotorSweep', 'SPMMotorMEC', 'plot_cross_section']
+__all__ = ['ROTOR_TYPES', 'SLOT_SHAPES', 'TIP_MODELS', 'PHASE_COLOURS', 'POLE_COLOURS', 'NETWORK_COLOURS', 'SPMGeometry',
+           'RectangularBars', 'facing', 'facing_part', 'MotorSweep', 'SPMMotorMEC', 'plot_cross_section',
+           'plot_network']
 
 # %% ../../nbs/mec/06_motor.ipynb #mot-06
 ROTOR_TYPES = ("inner", "outer")
@@ -975,3 +976,106 @@ def plot_cross_section(geom: SPMGeometry, winding=None, theta: float = 0.0, ax=N
     lim = 1.05 * G.outer_radius
     ax.set_xlim(-lim, lim); ax.set_ylim(-lim, lim); ax.set_aspect("equal"); ax.axis("off")
     return ax
+
+# %% ../../nbs/mec/06_motor.ipynb #mot-net-fn
+NETWORK_COLOURS = dict(iron="#222222", tip="#e8590c", magnet="#d62728", air="#999999", gap="#1f77b4",
+                       tip_leakage="#2ca02c", slot_leakage="#2ca02c", magnet_leakage="#9467bd")
+
+
+def plot_network(model: SPMMotorMEC, theta: Optional[float] = None, ax=None, sector: Optional[Tuple[float, float]] = None,
+                 winding=None, alpha: float = 0.28, labels: bool = True, legend: bool = True, scale: float = 1.0):
+    """Draw the MEC network of `model` over its cross-section at rotor angle `theta` [rad] (default: the
+    last angle set, else 0), as the solver sees it: nodes at ``node_positions()``, each element a straight
+    line between its two nodes.
+
+    Flux branches: tooth, yoke and rotor iron black, the tip-overhang branches ``TL→T→TR`` orange, magnet
+    pieces red, air pieces grey. Permeances: air gap blue (line width ∝ P at `theta`, zero ones left out),
+    tip and slot leakage green (slot body dashed), magnet-to-magnet leakage purple. Overhang nodes are orange.
+
+    `sector` = (a0, a1) [rad] draws only the elements whose two nodes both lie in that angle range (the full
+    machine has thousands of air-gap permeances); limits are not set, so zoom with ``ax.set_xlim``. `winding`
+    adds the coils to the cross-section, drawn faded by `alpha`. `scale` multiplies line widths and marker
+    sizes (use about 1.8 for a close-up). Returns the axes."""
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+    if ax is None:
+        _, ax = plt.subplots(figsize=(7, 7))
+    G, M, C = model.geom, model.mec, NETWORK_COLOURS
+    theta = (model.theta or 0.0) if theta is None else theta
+    model.set_angle(theta)
+    plot_cross_section(G, winding, theta=theta, ax=ax, alpha=alpha, labels=False)
+    pos = model.node_positions(theta)
+    xy = lambda n: (pos[n][0] * np.cos(pos[n][1]), pos[n][0] * np.sin(pos[n][1]))
+    if sector is None:
+        shown = lambda n: True
+    else:
+        a0, a1 = sector
+        shown = lambda n: bool((pos[n][1] - a0) % (2 * np.pi) <= (a1 - a0) % (2 * np.pi)
+                                   or np.isclose(a1 - a0, 2 * np.pi))
+    tip = {e for pair in model.tip_branches for e in pair}
+    magnets, air = set(model.magnets), set(model.air_pieces)
+    gap = set(int(e) for e in model.gap.ravel())
+    tip_leak, mag_leak = set(model.tip_leakage), set(model.magnet_leakage)
+    slot_leak = {e for row in model.slot_leakage for e in row}
+    P_max = max((M._perm[e].P for e in gap), default=0.0) or 1.0
+    w = scale
+    for e, b in M._flux.items():
+        if not (shown(b.node_from) and shown(b.node_to)):
+            continue
+        col, lw, z = ((C["tip"], 2.6, 4) if e in tip else (C["magnet"], 1.6, 3) if e in magnets else
+                      (C["air"], 1.0, 3) if e in air else (C["iron"], 1.6, 3))
+        ax.plot(*zip(xy(b.node_from), xy(b.node_to)), color=col, lw=lw * w, zorder=z, solid_capstyle="round")
+    for e, p in M._perm.items():
+        if not (shown(p.node_from) and shown(p.node_to)):
+            continue
+        seg = list(zip(xy(p.node_from), xy(p.node_to)))
+        if e in gap:
+            if p.P > 0:
+                ax.plot(*seg, color=C["gap"], lw=0.3 + 2.4 * w * p.P / P_max, alpha=0.85, zorder=2)
+        elif e in tip_leak:
+            ax.plot(*seg, color=C["tip_leakage"], lw=1.6 * w, zorder=3)
+        elif e in slot_leak:
+            ax.plot(*seg, color=C["slot_leakage"], lw=1.0 * w, ls="--", zorder=3)
+        elif e in mag_leak:
+            ax.plot(*seg, color=C["magnet_leakage"], lw=1.2 * w, zorder=3)
+    over = (set(model.TL) | set(model.TR)) - set(model.T)
+    main = set(model.T)
+    for n in pos:
+        if shown(n):
+            ax.plot(*xy(n), "o", color=C["tip"] if n in over else "k", mec="k", mew=0.5, zorder=6,
+                    ms=(4.5 if (n in over or n in main) else 2.5) * w)
+    if labels:
+        names: Dict[int, str] = {}
+        for i in range(G.Q):
+            names[model.Y[i]] = "GROUND" if i == 0 else f"Y{i}"
+            names[model.T[i]] = f"T{i}"
+            if model.tip_model == "overhang":
+                names[model.TL[i]], names[model.TR[i]] = f"TL{i}", f"TR{i}"
+            if scale > 1.2:
+                for k, K in enumerate(model.K[i]):
+                    names[K] = f"K{i}.{k}"
+        for n, t in names.items():
+            if not shown(n):
+                continue
+            r, a = pos[n]
+            r_l = r + G.s * 1.5e-3 * min(1.0, 1 / scale) * (1.6 if t[0] == "T" else 1.0)
+            ax.text(r_l * np.cos(a), r_l * np.sin(a), t, fontsize=7.5 * min(scale, 1.35), weight="bold",
+                    ha="center", va="center", zorder=7, clip_on=True,
+                    color=C["tip"] if t[:2] in ("TL", "TR") else "k",
+                    bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.75))
+    if legend:
+        h = [Line2D([], [], color=C["iron"], lw=2, label="flux branch: tooth, yoke, rotor iron"),
+             Line2D([], [], color=C["magnet"], lw=2, label="flux branch: magnet piece (F_m, R_m)"),
+             Line2D([], [], color=C["air"], lw=1.5, label="flux branch: air piece"),
+             Line2D([], [], color=C["gap"], lw=2, label="air-gap permeance (width ∝ P)"),
+             Line2D([], [], color=C["tip_leakage"], lw=2, label="tip leakage permeance"),
+             Line2D([], [], color=C["slot_leakage"], lw=1.5, ls="--", label="slot-body leakage permeance"),
+             Line2D([], [], color=C["magnet_leakage"], lw=1.5, label="magnet-to-magnet leakage"),
+             Line2D([], [], marker="o", ls="", color="k", ms=5, label="node")]
+        if model.tip_model == "overhang":
+            h[1:1] = [Line2D([], [], color=C["tip"], lw=3, label="flux branch: tip overhang TL→T→TR"),
+                      Line2D([], [], marker="o", ls="", color=C["tip"], mec="k", ms=6, label="node: tip overhang TL, TR")]
+        ax.legend(handles=h, loc="upper left", bbox_to_anchor=(1.0, 1.0), fontsize=8, frameon=False)
+    ax.set_aspect("equal"); ax.axis("off")
+    return ax
+
