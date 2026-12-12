@@ -18,7 +18,7 @@ __all__ = ['ROTOR_TYPES', 'SLOT_SHAPES', 'PHASE_COLOURS', 'POLE_COLOURS', 'SPMGe
 
 # %% ../../nbs/mec/06_motor.ipynb #mot-06
 ROTOR_TYPES = ("inner", "outer")
-SLOT_SHAPES = ("parallel_tooth", "parallel_slot", "stepped")
+SLOT_SHAPES = ("parallel_tooth", "parallel_slot")
 
 
 @dataclass
@@ -43,26 +43,13 @@ class SPMGeometry:
     h_tip: float                # tooth-tip thickness
     h_ys: float                 # stator yoke thickness
     rotor: str = "inner"        # 'inner' or 'outer'
-    slot_shape: str = "parallel_tooth"   # 'parallel_tooth' (slots taper), 'parallel_slot' (teeth taper) or 'stepped'
-    slot_profile: Optional[Tuple[Tuple[float, float], ...]] = None   # 'stepped': ((height, width), ...) from the tip down
+    slot_shape: str = "parallel_tooth"   # 'parallel_tooth' (slots taper) or 'parallel_slot' (teeth taper)
 
     def __post_init__(self):
         if self.rotor not in ROTOR_TYPES:
             raise ValueError(f"rotor must be one of {ROTOR_TYPES}, got {self.rotor!r}")
         if self.slot_shape not in SLOT_SHAPES:
             raise ValueError(f"slot_shape must be one of {SLOT_SHAPES}, got {self.slot_shape!r}")
-        if self.slot_shape == "stepped":
-            if not self.slot_profile:
-                raise ValueError("slot_shape='stepped' needs slot_profile=((height, width), ...)")
-            self.slot_profile = tuple((float(h), float(b)) for h, b in self.slot_profile)
-            if any(h <= 0 or b <= 0 for h, b in self.slot_profile):
-                raise ValueError(f"slot_profile heights and widths must be positive, got {self.slot_profile}")
-            h_b = self.h_t - self.h_tip
-            if abs(sum(h for h, _ in self.slot_profile) - h_b) > 1e-9 * max(h_b, 1e-3):
-                raise ValueError(f"slot_profile heights must add up to the slot body depth h_t - h_tip = {h_b:.6g} m, "
-                                 f"got {sum(h for h, _ in self.slot_profile):.6g} m")
-        elif self.slot_profile is not None:
-            raise ValueError("slot_profile is only used with slot_shape='stepped'")
         if self.Q < 3:
             raise ValueError(f"Q must be at least 3, got {self.Q}")
         if self.P < 2 or self.P % 2:
@@ -123,9 +110,6 @@ class SPMGeometry:
     @property
     def b_s(self) -> float:
         "Slot width at the top of the slot body; constant along a parallel-sided slot."
-        if self.slot_shape == "stepped":
-            assert self.slot_profile is not None
-            return self.slot_profile[0][1]
         return self.slot_pitch * self.r_slot_top - self.w_t
 
     def tooth_width(self, r):
@@ -134,27 +118,11 @@ class SPMGeometry:
         r = np.asarray(r, float)
         if self.slot_shape == "parallel_tooth":
             return np.full_like(r, self.w_t)
-        return self.slot_pitch * r - self.slot_width(r)
+        return self.slot_pitch * r - self.b_s
 
     def slot_width(self, r):
-        """Slot width [m] at radius `r` in the slot body (vectorised): the slot pitch arc minus the tooth
-        width, `b_s` for parallel slots, or the width of the `slot_profile` step at that depth."""
-        r = np.asarray(r, float)
-        if self.slot_shape == "parallel_tooth":
-            return self.slot_pitch * r - self.w_t
-        if self.slot_shape == "parallel_slot":
-            return np.full_like(r, self.b_s)
-        assert self.slot_profile is not None
-        depth = self.s * (r - self.r_slot_top)                 # depth below the tooth tip
-        bounds = np.cumsum([h for h, _ in self.slot_profile])[:-1]
-        widths = np.array([b for _, b in self.slot_profile])
-        return widths[np.searchsorted(bounds, depth, side="right")]
-
-    def slot_steps(self) -> np.ndarray:
-        "Depths below the tooth tip where a stepped slot changes width (empty for the other shapes)."
-        if self.slot_shape != "stepped" or self.slot_profile is None:
-            return np.zeros(0)
-        return np.cumsum([h for h, _ in self.slot_profile])[:-1]
+        "Slot width [m] at radius `r` in the slot body (vectorised): the slot pitch arc minus the tooth width."
+        return self.slot_pitch * np.asarray(r, float) - self.tooth_width(r)
 
     @property
     def r_yoke_mid(self) -> float:
@@ -350,7 +318,7 @@ class SPMMotorMEC:
             seg_len = [G.h_tip + h_b / (2 * n)] + [h_b / n] * (n - 1) + [h_b / (2 * n)]
         # each tooth part is a chain of iron segments; a tapered tooth (parallel slots) is split
         # further so every segment has the tooth width at its own depth (the tip uses the width below it)
-        n_sub = {"parallel_tooth": 1, "parallel_slot": 2 if n else 6, "stepped": 4 if n else 12}[G.slot_shape]
+        n_sub = 1 if G.slot_shape == "parallel_tooth" else (2 if n else 6)
         depth0 = np.r_[0.0, np.cumsum(seg_len)[:-1]]
         part_segments = []
         for d0, ln in zip(depth0, seg_len):
@@ -370,13 +338,9 @@ class SPMMotorMEC:
                             for i in range(Q)]
         self.slot_leakage = []
         for k in range(n):                     # a strip of the slot body, h_b/n deep, at the depth of K[.][k]
-            # permeance of the strip: its sub-strips side by side, μ0·L·∫ dh / b(h) (exact for a step inside it)
-            lo, hi = k * h_b / n, (k + 1) * h_b / n
-            st = G.slot_steps()
-            dh = np.unique(np.r_[np.linspace(lo, hi, 41), st[(st > lo) & (st < hi)]])
-            inv_b = 1.0 / G.slot_width(G.r_slot_top + G.s * (dh[1:] + dh[:-1]) / 2)
-            P_strip = MU0 * G.L * float(np.sum(inv_b * np.diff(dh)))
-            self.slot_leakage.append([M.add_permeance(self.K[i][k], self.K[(i + 1) % Q][k], P_strip)
+            r = G.r_stator_gap + G.s * (G.h_tip + (k + 0.5) * h_b / n)
+            b_slot = float(G.slot_width(r))
+            self.slot_leakage.append([M.add_permeance(self.K[i][k], self.K[(i + 1) % Q][k], MU0 * G.L * (h_b / n) / b_slot)
                                       for i in range(Q)])
 
         # --- rotor
@@ -445,8 +409,6 @@ class SPMMotorMEC:
         """Cumulative copper-area fraction of the slot body at the bounds of the `slot_layers` strips
         (0 at the top of the body, 1 at the bottom), for conductors filling the slot uniformly."""
         G, n = self.geom, self.slot_layers
-        if G.slot_shape == "stepped":          # rectangular conductors stacked by depth; extra width is air
-            return np.linspace(0.0, 1.0, n + 1)
         h_b = G.h_t - G.h_tip
         d = np.linspace(0.0, h_b, 40 * n + 1)
         b = G.slot_width(G.r_slot_top + G.s * d)
@@ -783,19 +745,10 @@ def plot_cross_section(geom: SPMGeometry, winding=None, theta: float = 0.0, ax=N
         r0, r1 = r_tip - eps, G.r_tooth_root + eps
         w0, w1 = float(G.tooth_width(r0)), float(G.tooth_width(r1))
         body = [[r0, -w0 / 2], [r1, -w1 / 2], [r1, w1 / 2], [r0, w0 / 2]]
-        if G.slot_shape == "stepped":                                    # follow the steps
-            st = G.slot_steps()
-            dd = np.sort(np.r_[0.0, st - 1e-9, st + 1e-9, G.h_t - G.h_tip])
-            rr = r_tip + s * dd
-            ww = G.tooth_width(rr)
-            side_pts = np.c_[rr, -ww / 2]
-            body = np.r_[[[r0, -w0 / 2]], side_pts, [[r1, -w1 / 2], [r1, w1 / 2]], (side_pts * [1, -1])[::-1], [[r0, w0 / 2]]]
-        else:
-            rr = np.array([r_tip, G.r_tooth_root])
-            ww = G.tooth_width(rr)
         ax.add_patch(Polygon(_rotate(body, c), fc=iron, ec="none", alpha=alpha))
+        wa, wb = float(G.tooth_width(r_tip)), float(G.tooth_width(G.r_tooth_root))
         for side in (-1, 1):
-            ax.plot(*_rotate(np.c_[rr, side * ww / 2], c).T, color="k", lw=0.6, alpha=alpha)
+            ax.plot(*_rotate([[r_tip, side * wa / 2], [G.r_tooth_root, side * wb / 2]], c).T, color="k", lw=0.6, alpha=alpha)
     # conductors: each occupied slot position, drawn where it sits in the slot (centred between the
     # teeth, at the depth band of its position: equal copper area per layer, as in the model)
     if winding is not None:
@@ -803,8 +756,6 @@ def plot_cross_section(geom: SPMGeometry, winding=None, theta: float = 0.0, ax=N
         d = np.linspace(0.0, h_b, 200)
         A = np.r_[0.0, np.cumsum((lambda b: (b[1:] + b[:-1]) / 2 * np.diff(d))(G.slot_width(G.r_slot_top + s * d)))]
         depth = lambda f: np.interp(f * A[-1], A, d)                  # copper-area fraction -> depth
-        if G.slot_shape == "stepped":                                     # conductors stacked by depth
-            depth = lambda f: f * h_b
         T = winding.slot_turns
         gap = 0.03 * h_b
         for q in range(G.Q):
@@ -817,8 +768,6 @@ def plot_cross_section(geom: SPMGeometry, winding=None, theta: float = 0.0, ax=N
                 d0, d1 = depth(a) + gap, depth(b) - gap
                 rr = G.r_slot_top + s * np.linspace(d0, d1, 8)
                 half = G.slot_width(rr) / 2 * 0.88                      # leave a little slot liner
-                if G.slot_shape == "stepped":                            # same-size conductors, centred
-                    half = np.full_like(rr, min(b for _, b in (G.slot_profile or ())) / 2 * 0.88)
                 y0, y1 = -half, half
                 if pos == "right":                                       # counter-clockwise half
                     y0 = np.zeros_like(half) + 0.03 * half
