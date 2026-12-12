@@ -6,6 +6,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- `plot_network(model, theta, sector=...)`: draws the `SPMMotorMEC` network over the cross-section (nodes,
+  flux branches, air-gap and leakage permeances, tip-overhang nodes and branches), shown on the motor page.
 - `SPMGeometry(slot_shape="parallel_tooth" | "parallel_slot")`: parallel-sided teeth with tapered slots (the
   default, as before) or parallel-sided slots with tapered teeth (rectangular wire, hairpins). `tooth_width(r)`,
   `slot_width(r)`, `b_s` and `r_slot_top` give the shape. `SPMMotorMEC` splits a tapered tooth into iron
@@ -26,8 +28,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - `RectangularBars(width, height, per_slot, gap, top)` and `SPMMotorMEC(..., bars=...)`: fixed-size rectangular
   conductors stacked by depth (the extra slot width is air), next to the default copper spread evenly over the slot
   area. `SPMMotorMEC.copper_fraction(depth)`; `plot_cross_section(..., bars=...)` draws each bar.
+- `SPMMotorMEC(tip_model="overhang")`, the new default: each tooth tip is the part above the body plus two
+  saturable overhangs (`TL[i]`, `TR[i]`), fed by the magnet pieces facing them (`facing_part`) and joined to the
+  body by steel branches of the tip's thickness; tip leakage runs between the overhangs. `tip_model="lumped"`
+  keeps the one-node tip of earlier versions.
+- `emachines.mec.fe_reference`: a 2-D nonlinear magnetostatic FE model of an `SPMGeometry` (gmsh + scikit-fem,
+  optional extra `pip install "emachines[fe]"`), `SPMFieldModel` with flux linkages, tooth flux density and dq
+  inductances in the MEC's own conventions, as a validation reference. New page `mec/08_fe_reference.ipynb` with
+  the saliency-against-tooth-flux-density sweep (stored in `nbs/mec/data/fe_saliency_sweep.csv`).
 
 ### Fixed
+- `SPMMotorMEC` overstated the saturation saliency of surface-magnet motors: the tutorial motor (12 slots,
+  10 poles) gave L_q/L_d = 2.3 at open circuit, where a 2-D FE model gives 1.07. With one node per tooth tip the
+  tips could not saturate, so all of the magnets' saturation fell on the d axis. With saturable overhangs the MEC
+  gives 1.14, and it follows the FE saliency as the tooth flux density rises (1.8 at 1.8 T). This changes the
+  default results of every saturated `SPMMotorMEC`; pass `tip_model="lumped"` for the old ones.
 - `WindingPattern.custom` refuses a winding that puts two phases into the same slot position (it used to add
   them up silently, so an unbuildable winding could be analysed).
 - Phase windings in `SPMMotorMEC` are now built from the conductor cuts (slot-body leakage below the conductor
