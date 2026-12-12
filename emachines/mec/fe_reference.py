@@ -225,7 +225,7 @@ class SPMFieldModel:
             dA = np.zeros(N)
             dA[free] = spsolve(Jm[free][:, free].tocsc(), -res[free])
             A += dA
-            if np.linalg.norm(dA) <= tol * max(np.linalg.norm(A), 1e-30):
+            if float(np.linalg.norm(dA)) <= tol * max(float(np.linalg.norm(A)), 1e-30):
                 break
         self.A, self.n_iterations = A, it
         return A
