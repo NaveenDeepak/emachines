@@ -819,14 +819,15 @@ def plot_cross_section(geom: SPMGeometry, winding=None, theta: float = 0.0, ax=N
     is drawn at its size and depth; otherwise each slot position fills its share of the slot area. Magnets are red (N, magnetised
     toward the air gap) and blue (S), with an arrow along the magnetisation. Returns the axes."""
     import matplotlib.pyplot as plt
-    from matplotlib.patches import Circle, Polygon
+    from matplotlib.patches import Circle, Polygon, Wedge
     if ax is None:
         _, ax = plt.subplots(figsize=(6, 6))
     G, s = geom, geom.s
     iron, rotor_iron = "0.62", "0.45"
     r_tip = G.r_stator_gap + s * G.h_tip
     # stator yoke and teeth
-    ax.add_patch(Polygon(_annulus(G.r_tooth_root, G.r_stator_back, 0, 2 * np.pi, 400), fc=iron, ec="none", alpha=alpha))
+    r_in, r_out = sorted((G.r_tooth_root, G.r_stator_back))           # full rings as wedges: no seam at 0°
+    ax.add_patch(Wedge((0, 0), r_out, 0, 360, width=r_out - r_in, fc=iron, ec="none", alpha=alpha))
     for r in (G.r_tooth_root, G.r_stator_back):
         ax.add_patch(Circle((0, 0), r, fill=False, ec="k", lw=0.6, alpha=alpha))
     tooth_centres = (np.arange(G.Q) + 0.5) * G.slot_pitch
@@ -892,7 +893,8 @@ def plot_cross_section(geom: SPMGeometry, winding=None, theta: float = 0.0, ax=N
                                      label=f"phase {'ABCDEF'[k] if k < 6 else k}") for k in used],
                       loc="upper right", fontsize=7, frameon=False, bbox_to_anchor=(1.02, 1.02))
     # rotor back iron and magnets
-    ax.add_patch(Polygon(_annulus(G.r_magnet_back, G.r_rotor_back, 0, 2 * np.pi, 400), fc=rotor_iron, ec="none", alpha=alpha))
+    r_in, r_out = sorted((G.r_magnet_back, G.r_rotor_back))
+    ax.add_patch(Wedge((0, 0), r_out, 0, 360, width=r_out - r_in, fc=rotor_iron, ec="none", alpha=alpha))
     for r in (G.r_magnet_back, G.r_rotor_back):
         ax.add_patch(Circle((0, 0), r, fill=False, ec="k", lw=0.6, alpha=alpha))
     for k in range(G.P):
@@ -903,7 +905,8 @@ def plot_cross_section(geom: SPMGeometry, winding=None, theta: float = 0.0, ax=N
         p_back = _xy(G.r_magnet_back - s * 0.2 * G.t_m, c)[0]
         p_gap = _xy(G.r_magnet_gap + s * 0.2 * G.t_m, c)[0]
         tail, head = (p_back, p_gap) if sgn > 0 else (p_gap, p_back)          # N: toward the gap
-        ax.annotate("", head, tail, arrowprops=dict(arrowstyle="->", color="white", lw=1.2, alpha=alpha))
+        ax.annotate("", head, tail, arrowprops=dict(arrowstyle="->", color="white", lw=1.2, alpha=alpha),
+                    annotation_clip=False).arrow_patch.set_clip_box(ax.bbox)            # keep zoomed views clean
         if labels:
             ax.text(*_xy(G.r_rotor_iron_mid, c)[0], "N" if sgn > 0 else "S", ha="center", va="center",
                     fontsize=8, color="white", weight="bold", clip_on=True)
