@@ -93,6 +93,7 @@ website:
           - mec/05_tutorial.ipynb
           - mec/06_motor.ipynb
           - mec/07_conductors.ipynb
+          - mec/08_fe_reference.ipynb
       - section: motors
         contents:
           - motors/01_pmsm.ipynb
