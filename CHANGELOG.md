@@ -23,6 +23,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - `SPMGeometry(slot_shape="tapered", taper=t)`: slots between parallel teeth (`t=1`) and parallel slots (`t=0`);
   the slot takes the share `t` of the slot-pitch growth with radius, as `t` in `SlotGeometry.semi_closed`.
   Slot-leakage strips now use μ0·L·∫dh/b over the strip instead of the width at its middle.
+- `RectangularBars(width, height, per_slot, gap, top)` and `SPMMotorMEC(..., bars=...)`: fixed-size rectangular
+  conductors stacked by depth (the extra slot width is air), next to the default copper spread evenly over the slot
+  area. `SPMMotorMEC.copper_fraction(depth)`; `plot_cross_section(..., bars=...)` draws each bar.
 
 ### Fixed
 - `WindingPattern.custom` refuses a winding that puts two phases into the same slot position (it used to add
@@ -34,7 +37,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   flux linkage and a²× too much inductance with a parallel paths).
 - `SPMMotorMEC` spreads a coil's turns along the tooth by copper area, as the inductance module does, not by
   depth. In a tapered slot this put too few turns where the slot is wide; slot-body leakage was about 13 % low
-  (now 50 vs 52 µH in the example).
+  (now 51 vs 52 µH in the example).
 - `emachines.mec.motor`: `SPMGeometry` and `SPMMotorMEC` build the MEC of a surface-magnet motor from its
   geometry and a `WindingPattern`, for an **inner or an outer rotor** (`rotor="inner" | "outer"`). One radial
   build measured from the air-gap radius describes both; the network (rotor iron, magnet pieces, an air-gap

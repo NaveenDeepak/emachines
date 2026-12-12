@@ -13,8 +13,8 @@ from .mec import GROUND, MEC, Segment
 from .result import MECSolution
 
 # %% auto #0
-__all__ = ['ROTOR_TYPES', 'SLOT_SHAPES', 'PHASE_COLOURS', 'POLE_COLOURS', 'SPMGeometry', 'facing', 'MotorSweep', 'SPMMotorMEC',
-           'plot_cross_section']
+__all__ = ['ROTOR_TYPES', 'SLOT_SHAPES', 'PHASE_COLOURS', 'POLE_COLOURS', 'SPMGeometry', 'RectangularBars', 'facing',
+           'MotorSweep', 'SPMMotorMEC', 'plot_cross_section']
 
 # %% ../../nbs/mec/06_motor.ipynb #mot-06
 ROTOR_TYPES = ("inner", "outer")
@@ -197,6 +197,57 @@ class SPMGeometry:
         return (f"{self.Q}-slot / {self.P}-pole SPM, {self.rotor} rotor: OD {2e3 * self.outer_radius:.1f} mm, "
                 f"ID {2e3 * self.inner_radius:.1f} mm, air gap at r = {1e3 * self.r_g:.2f} mm, L = {1e3 * self.L:.1f} mm")
 
+
+@dataclass
+class RectangularBars:
+    """Fixed-size rectangular conductors stacked radially in each slot (hairpins, formed bars), as
+    opposed to copper spread evenly over the slot area (round wire, the default in `SPMMotorMEC`).
+
+    `per_slot` bars of `width` (tangential) × `height` (radial), `gap` apart, start `top` below the
+    tooth tip (None: centred in the slot body depth). Each slot position of the winding takes an equal
+    run of consecutive bars, from the air-gap side down. Only the depth of the copper matters to the
+    slot leakage; the width is checked against the slot and used in the drawing."""
+    width: float
+    height: float
+    per_slot: int
+    gap: float = 0.0
+    top: Optional[float] = None
+
+    def __post_init__(self):
+        if not (self.width > 0 and self.height > 0 and self.per_slot >= 1 and self.gap >= 0):
+            raise ValueError(f"bars need width, height > 0, per_slot >= 1 and gap >= 0, got {self}")
+
+    @property
+    def stack(self) -> float:
+        "Radial height of the whole stack of bars."
+        return self.per_slot * self.height + (self.per_slot - 1) * self.gap
+
+    def depths(self, geom: "SPMGeometry") -> np.ndarray:
+        "``(per_slot, 2)`` depths of each bar's top and bottom below the tooth tip, air-gap side first."
+        h_b = geom.h_t - geom.h_tip
+        top = (h_b - self.stack) / 2 if self.top is None else self.top
+        d0 = top + np.arange(self.per_slot) * (self.height + self.gap)
+        return np.c_[d0, d0 + self.height]
+
+    def check(self, geom: "SPMGeometry") -> None:
+        "Raise ValueError if the bars do not fit in the slot body of `geom`."
+        h_b, d = geom.h_t - geom.h_tip, self.depths(geom)
+        if d[0, 0] < -1e-12 or d[-1, 1] > h_b + 1e-12:
+            raise ValueError(f"the bars ({self.stack * 1e3:.3g} mm stack from {d[0, 0] * 1e3:.3g} mm) do not fit in the "
+                             f"slot body depth {h_b * 1e3:.3g} mm")
+        dd = np.linspace(d[0, 0], d[-1, 1], 50)
+        b_min = float(np.min(geom.slot_width(geom.r_slot_top + geom.s * dd)))
+        if self.width > b_min + 1e-12:
+            raise ValueError(f"bars {self.width * 1e3:.3g} mm wide do not fit a slot {b_min * 1e3:.3g} mm wide")
+
+    def copper_fraction(self, geom: "SPMGeometry", depth) -> np.ndarray:
+        "Share of the slot's copper lying above `depth` (vectorised): the bars' height above it over their total."
+        d = self.depths(geom)
+        depth = np.asarray(depth, float)[..., None]
+        return np.clip(depth - d[:, 0], 0.0, self.height).sum(axis=-1) / (self.per_slot * self.height)
+
+
+
 # %% ../../nbs/mec/06_motor.ipynb #mot-08
 def facing(d, half_piece, half_tip: float, fringe: float):
     """Angle over which a magnet piece faces a tooth tip [rad].
@@ -285,7 +336,8 @@ class SPMMotorMEC:
 
     def __init__(self, geom: SPMGeometry, steel: PermeabilityModel, winding, Br: float,
                  mu_rec: float = 1.05, n_piece: int = 20, fringe: Optional[float] = None,
-                 rotor_steel: Optional[PermeabilityModel] = None, slot_layers: int = 3):
+                 rotor_steel: Optional[PermeabilityModel] = None, slot_layers: int = 3,
+                 bars: Optional[RectangularBars] = None):
         if winding.Q != geom.Q:
             raise ValueError(f"winding has Q = {winding.Q} slots but the geometry has Q = {geom.Q}")
         if winding.P != geom.P:
@@ -296,6 +348,14 @@ class SPMMotorMEC:
             raise ValueError(f"slot_layers must be >= 0, got {slot_layers}")
         if not Br > 0 or not mu_rec > 0:
             raise ValueError(f"Br and mu_rec must be positive, got Br={Br}, mu_rec={mu_rec}")
+        if bars is not None:
+            bars.check(geom)
+            n_pos = len(winding.positions)
+            if any(p in ("left", "right") for p in winding.positions):
+                raise ValueError("bars stack radially; a side-by-side slot layout cannot use them")
+            if bars.per_slot % n_pos:
+                raise ValueError(f"{bars.per_slot} bars per slot do not split evenly over {n_pos} slot positions")
+        self.bars = bars
         self.geom, self.Br, self.mu_rec, self.n_piece, self.slot_layers = geom, Br, mu_rec, n_piece, slot_layers
         self.winding = winding
         rotor_steel = rotor_steel or steel
@@ -424,6 +484,18 @@ class SPMMotorMEC:
         k, n = int(pos), len(positions)
         return (k - 1) / n, k / n
 
+    def copper_fraction(self, depth) -> np.ndarray:
+        """Share of a slot's copper lying above `depth` below the tooth tip (vectorised): by slot area
+        for evenly spread copper, by bar height for `RectangularBars`. Slot positions take equal shares."""
+        G = self.geom
+        if self.bars is not None:
+            return self.bars.copper_fraction(G, depth)
+        h_b = G.h_t - G.h_tip
+        d = np.linspace(0.0, h_b, 401)
+        b = G.slot_width(G.r_slot_top + G.s * d)
+        A = np.r_[0.0, np.cumsum((b[1:] + b[:-1]) / 2 * np.diff(d))]
+        return np.interp(depth, d, A / A[-1])
+
     def _strip_area_fractions(self) -> np.ndarray:
         """Cumulative copper-area fraction of the slot body at the bounds of the `slot_layers` strips
         (0 at the top of the body, 1 at the bottom), for conductors filling the slot uniformly."""
@@ -476,15 +548,15 @@ class SPMMotorMEC:
         current, such as a phase, link the same flux whatever reference is chosen."""
         if getattr(self, "_cond_turns", None) is None:
             G, Q, n = self.geom, self.geom.Q, self.slot_layers
-            F = self._strip_area_fractions() if n else np.zeros(1)
+            h_b = G.h_t - G.h_tip
+            F_mid = self.copper_fraction((np.arange(n) + 0.5) * h_b / n) if n else np.zeros(0)
             sy = sl = float(G.s)                         # orientation of the cut, from the gap into the stator
             maps = []
             for q, pos in self.conductors():
                 a, b = self._band(pos, self.winding.positions)
                 t: Dict[int, float] = {self.yoke[(q - 1) % Q]: sy}
                 for k in range(n):                       # strips of the slot below the conductor's copper
-                    mid = 0.5 * (F[k] + F[k + 1])
-                    wk = min(1.0, max(0.0, (mid - a) / (b - a)))
+                    wk = min(1.0, max(0.0, (float(F_mid[k]) - a) / (b - a)))
                     if wk:
                         t[self.slot_leakage[k][(q - 1) % Q]] = sl * wk
                 maps.append(t)
@@ -739,11 +811,12 @@ def _rotate(P, a):
 
 
 def plot_cross_section(geom: SPMGeometry, winding=None, theta: float = 0.0, ax=None, alpha: float = 1.0,
-                       labels: bool = True):
+                       labels: bool = True, bars: Optional[RectangularBars] = None):
     """Draw the cross-section of `geom` (either rotor type) at rotor angle `theta`.
 
     Coil sides are drawn if a `winding` is given, coloured by phase (A orange, B green, C purple, with a legend), with ⊙ (current out of the
-    page) and ⊗ (into the page) for a positive phase current. Magnets are red (N, magnetised
+    page) and ⊗ (into the page) for a positive phase current. With `bars`, each rectangular conductor
+    is drawn at its size and depth; otherwise each slot position fills its share of the slot area. Magnets are red (N, magnetised
     toward the air gap) and blue (S), with an arrow along the magnetisation. Returns the axes."""
     import matplotlib.pyplot as plt
     from matplotlib.patches import Circle, Polygon
@@ -783,6 +856,18 @@ def plot_cross_section(geom: SPMGeometry, winding=None, theta: float = 0.0, ax=N
                     continue
                 k = int(np.argmax(np.abs(T[:, q, r])))
                 sym = "⊙" if T[k, q, r] > 0 else "⊗"
+                cq = q * G.slot_pitch                                    # slot q lies between teeth q-1 and q
+                if bars is not None:                                     # this position's run of bars
+                    m_ = bars.per_slot // len(winding.positions)
+                    for d0_, d1_ in bars.depths(G)[r * m_:(r + 1) * m_]:
+                        r0_, r1_ = G.r_slot_top + s * d0_, G.r_slot_top + s * d1_
+                        box = [[r0_, -bars.width / 2], [r1_, -bars.width / 2], [r1_, bars.width / 2], [r0_, bars.width / 2]]
+                        ax.add_patch(Polygon(_rotate(box, cq), fc=PHASE_COLOURS[k % len(PHASE_COLOURS)],
+                                             ec="k", lw=0.4, alpha=0.9 * alpha))
+                        if labels:
+                            ax.text(*_rotate([[(r0_ + r1_) / 2, 0.0]], cq)[0], sym, ha="center", va="center",
+                                    fontsize=5, alpha=alpha, clip_on=True)
+                    continue
                 a, b = SPMMotorMEC._band(pos, winding.positions)
                 d0, d1 = depth(a) + gap, depth(b) - gap
                 rr = G.r_slot_top + s * np.linspace(d0, d1, 8)
@@ -793,7 +878,6 @@ def plot_cross_section(geom: SPMGeometry, winding=None, theta: float = 0.0, ax=N
                 elif pos == "left":                                      # clockwise half
                     y1 = np.zeros_like(half) - 0.03 * half
                 outline = np.r_[np.c_[rr, y0], np.c_[rr, y1][::-1]]
-                cq = q * G.slot_pitch                                    # slot q lies between teeth q-1 and q
                 ax.add_patch(Polygon(_rotate(outline, cq), fc=PHASE_COLOURS[k % len(PHASE_COLOURS)],
                                      ec="k", lw=0.4, alpha=0.9 * alpha))
                 if labels:
