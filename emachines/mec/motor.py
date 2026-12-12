@@ -18,7 +18,7 @@ __all__ = ['ROTOR_TYPES', 'SLOT_SHAPES', 'PHASE_COLOURS', 'POLE_COLOURS', 'SPMGe
 
 # %% ../../nbs/mec/06_motor.ipynb #mot-06
 ROTOR_TYPES = ("inner", "outer")
-SLOT_SHAPES = ("parallel_tooth", "parallel_slot")
+SLOT_SHAPES = ("parallel_tooth", "parallel_slot", "tapered")
 
 
 @dataclass
@@ -43,13 +43,20 @@ class SPMGeometry:
     h_tip: float                # tooth-tip thickness
     h_ys: float                 # stator yoke thickness
     rotor: str = "inner"        # 'inner' or 'outer'
-    slot_shape: str = "parallel_tooth"   # 'parallel_tooth' (slots taper) or 'parallel_slot' (teeth taper)
+    slot_shape: str = "parallel_tooth"   # 'parallel_tooth' (slots taper), 'parallel_slot' (teeth taper) or 'tapered'
+    taper: Optional[float] = None        # 'tapered': share of the slot-pitch growth taken by the slot, 0 ... 1
 
     def __post_init__(self):
         if self.rotor not in ROTOR_TYPES:
             raise ValueError(f"rotor must be one of {ROTOR_TYPES}, got {self.rotor!r}")
         if self.slot_shape not in SLOT_SHAPES:
             raise ValueError(f"slot_shape must be one of {SLOT_SHAPES}, got {self.slot_shape!r}")
+        if self.slot_shape == "tapered":
+            if self.taper is None or not 0 <= self.taper <= 1:
+                raise ValueError(f"slot_shape='tapered' needs taper between 0 (parallel slot) and 1 (parallel tooth), "
+                                 f"got {self.taper}")
+        elif self.taper is not None:
+            raise ValueError("taper is only used with slot_shape='tapered'")
         if self.Q < 3:
             raise ValueError(f"Q must be at least 3, got {self.Q}")
         if self.P < 2 or self.P % 2:
@@ -112,17 +119,27 @@ class SPMGeometry:
         "Slot width at the top of the slot body; constant along a parallel-sided slot."
         return self.slot_pitch * self.r_slot_top - self.w_t
 
+    @property
+    def slot_taper(self) -> float:
+        "Share of the slot-pitch growth with radius taken by the slot: 1 parallel teeth, 0 parallel slots."
+        return {"parallel_tooth": 1.0, "parallel_slot": 0.0}.get(self.slot_shape, self.taper or 0.0)
+
     def tooth_width(self, r):
         """Tooth width [m] at radius `r` in the slot body (vectorised). Constant `w_t` for parallel
         teeth; ``slot pitch · r − b_s`` for parallel slots, so `w_t` is the width just below the tip."""
         r = np.asarray(r, float)
         if self.slot_shape == "parallel_tooth":
             return np.full_like(r, self.w_t)
-        return self.slot_pitch * r - self.b_s
+        return self.slot_pitch * r - self.slot_width(r)
 
     def slot_width(self, r):
-        "Slot width [m] at radius `r` in the slot body (vectorised): the slot pitch arc minus the tooth width."
-        return self.slot_pitch * np.asarray(r, float) - self.tooth_width(r)
+        """Slot width [m] at radius `r` in the slot body (vectorised): the slot pitch arc minus the tooth
+        width. Going from the tip toward the yoke the slot pitch arc changes by ``2π/Q · Δr``; the slot
+        takes the share `slot_taper` of that change and the tooth the rest, so both sides are straight."""
+        r = np.asarray(r, float)
+        if self.slot_shape == "parallel_tooth":
+            return self.slot_pitch * r - self.w_t
+        return self.b_s + self.slot_taper * self.slot_pitch * (r - self.r_slot_top)
 
     @property
     def r_yoke_mid(self) -> float:
@@ -318,7 +335,7 @@ class SPMMotorMEC:
             seg_len = [G.h_tip + h_b / (2 * n)] + [h_b / n] * (n - 1) + [h_b / (2 * n)]
         # each tooth part is a chain of iron segments; a tapered tooth (parallel slots) is split
         # further so every segment has the tooth width at its own depth (the tip uses the width below it)
-        n_sub = 1 if G.slot_shape == "parallel_tooth" else (2 if n else 6)
+        n_sub = 1 if G.slot_taper == 1.0 else (2 if n else 6)
         depth0 = np.r_[0.0, np.cumsum(seg_len)[:-1]]
         part_segments = []
         for d0, ln in zip(depth0, seg_len):
@@ -338,9 +355,11 @@ class SPMMotorMEC:
                             for i in range(Q)]
         self.slot_leakage = []
         for k in range(n):                     # a strip of the slot body, h_b/n deep, at the depth of K[.][k]
-            r = G.r_stator_gap + G.s * (G.h_tip + (k + 0.5) * h_b / n)
-            b_slot = float(G.slot_width(r))
-            self.slot_leakage.append([M.add_permeance(self.K[i][k], self.K[(i + 1) % Q][k], MU0 * G.L * (h_b / n) / b_slot)
+            # sub-strips side by side: μ0·L·∫ dh / b(h) over the strip (exact for a tapered slot)
+            dh = np.linspace(k * h_b / n, (k + 1) * h_b / n, 41)
+            inv_b = 1.0 / G.slot_width(G.r_slot_top + G.s * (dh[1:] + dh[:-1]) / 2)
+            P_strip = MU0 * G.L * float(np.sum(inv_b * np.diff(dh)))
+            self.slot_leakage.append([M.add_permeance(self.K[i][k], self.K[(i + 1) % Q][k], P_strip)
                                       for i in range(Q)])
 
         # --- rotor
