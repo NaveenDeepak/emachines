@@ -6,6 +6,38 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- `SPMGeometry(slot_shape="parallel_tooth" | "parallel_slot")`: parallel-sided teeth with tapered slots (the
+  default, as before) or parallel-sided slots with tapered teeth (rectangular wire, hairpins). `tooth_width(r)`,
+  `slot_width(r)`, `b_s` and `r_slot_top` give the shape. `SPMMotorMEC` splits a tapered tooth into iron
+  segments at their own width and uses the local slot width for slot leakage; `plot_cross_section` draws
+  tapered teeth and coils that fill the slot.
+- `MEC.linearized_inductance(x, windings, method="incremental" | "frozen")`: exact inductance matrix of the
+  circuit linearised at an operating point, $L = N^T J^{-1} N$ from the Newton Jacobian, for windings on flux
+  branches and on permeances. One sparse factorisation for any number of windings.
+- Conductor-level model in `SPMMotorMEC`: `conductors()`, `connection_matrix()`,
+  `conductor_inductance_matrix(theta)`, `conductor_shares(theta)` and `inductance_sweep(thetas)` (phase
+  inductance matrix over rotor position). Each conductor in each slot position is its own winding, referred to
+  the stator back surface. New page `mec/07_conductors.ipynb` with layer-per-phase concentric (hairpin-style)
+  windings, 48 and 32 slots / 4 poles, and parallel paths per pole pair.
+- `plot_cross_section` draws each slot position's conductors centred in the slot, with a phase legend.
+- `SPMGeometry(slot_shape="tapered", taper=t)`: slots between parallel teeth (`t=1`) and parallel slots (`t=0`);
+  the slot takes the share `t` of the slot-pitch growth with radius, as `t` in `SlotGeometry.semi_closed`.
+  Slot-leakage strips now use μ0·L·∫dh/b over the strip instead of the width at its middle.
+- `RectangularBars(width, height, per_slot, gap, top)` and `SPMMotorMEC(..., bars=...)`: fixed-size rectangular
+  conductors stacked by depth (the extra slot width is air), next to the default copper spread evenly over the slot
+  area. `SPMMotorMEC.copper_fraction(depth)`; `plot_cross_section(..., bars=...)` draws each bar.
+
+### Fixed
+- `WindingPattern.custom` refuses a winding that puts two phases into the same slot position (it used to add
+  them up silently, so an unbuildable winding could be analysed).
+- Phase windings in `SPMMotorMEC` are now built from the conductor cuts (slot-body leakage below the conductor
+  and the yoke under its slot). Results are unchanged for tooth-coil windings; double-layer windings with one
+  coil over another now satisfy Ampère's law slot by slot (their inductances change by a few per cent).
+- `SPMMotorMEC` now honours `WindingPattern.parallel_paths`: each coil counts with turns/a (it was a× too much
+  flux linkage and a²× too much inductance with a parallel paths).
+- `SPMMotorMEC` spreads a coil's turns along the tooth by copper area, as the inductance module does, not by
+  depth. In a tapered slot this put too few turns where the slot is wide; slot-body leakage was about 13 % low
+  (now 51 vs 52 µH in the example).
 - `emachines.mec.motor`: `SPMGeometry` and `SPMMotorMEC` build the MEC of a surface-magnet motor from its
   geometry and a `WindingPattern`, for an **inner or an outer rotor** (`rotor="inner" | "outer"`). One radial
   build measured from the air-gap radius describes both; the network (rotor iron, magnet pieces, an air-gap
