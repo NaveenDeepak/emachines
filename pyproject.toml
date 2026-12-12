@@ -45,6 +45,10 @@ cad = [
     "ezdxf>=1.1",
     "cadquery>=2.4",
 ]
+fe = [
+    "gmsh>=4.11",
+    "scikit-fem>=9.0",
+]
 docs = [
     "nbdev==3.3.2",
     "quarto",
