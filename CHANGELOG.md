@@ -38,6 +38,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   the saliency-against-tooth-flux-density sweep (stored in `nbs/mec/data/fe_saliency_sweep.csv`).
 
 ### Fixed
+- `MAGNET_LIBRARY` has the 18 high-temperature NdFeB grades again (SH, UH and EH series, Arnold Magnetics
+  values as in 0.6.0). They were dropped by accident when the module moved to notebooks; the library has 43
+  grades and a test guards them.
 - `build_coil_matrix(layers=1)` returned a layout that can't be wound for q = 1/2 combinations (12s/8p, 18s/12p,
   24s/16p, 6s/4p and 44 others): every conductor was a go side, and `winding_factor_sos` then reported kw1 = 1.0.
   When the phase belts don't pair into coils, the single layer is now built from every other coil of a
