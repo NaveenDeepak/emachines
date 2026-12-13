@@ -61,6 +61,27 @@ MAGNET_LIBRARY: dict[str, MagnetGrade] = {
     "N45H": MagnetGrade("N45H", 1.350, 955, 1353, -0.12, -0.50),
     "N48H": MagnetGrade("N48H", 1.380, 955, 1194, -0.12, -0.50),
     "N50H": MagnetGrade("N50H", 1.420, 975, 1114, -0.12, -0.50),
+    # SH-series (Tmax 150°C)
+    "N30SH": MagnetGrade("N30SH", 1.110, 836, 1592, -0.12, -0.50),
+    "N33SH": MagnetGrade("N33SH", 1.150, 868, 1592, -0.12, -0.50),
+    "N35SH": MagnetGrade("N35SH", 1.190, 899, 1592, -0.12, -0.50),
+    "N38SH": MagnetGrade("N38SH", 1.235, 923, 1592, -0.12, -0.50),
+    "N40SH": MagnetGrade("N40SH", 1.260, 947, 1592, -0.12, -0.50),
+    "N42SH": MagnetGrade("N42SH", 1.305, 955, 1433, -0.12, -0.50),
+    "N45SH": MagnetGrade("N45SH", 1.350, 955, 1353, -0.12, -0.50),
+    # UH-series (Tmax 180°C)
+    "N28UH": MagnetGrade("N28UH", 1.060, 804, 1990, -0.12, -0.50),
+    "N30UH": MagnetGrade("N30UH", 1.110, 836, 1990, -0.12, -0.50),
+    "N33UH": MagnetGrade("N33UH", 1.150, 868, 1990, -0.12, -0.50),
+    "N35UH": MagnetGrade("N35UH", 1.190, 899, 1990, -0.12, -0.50),
+    "N38UH": MagnetGrade("N38UH", 1.235, 923, 1751, -0.12, -0.50),
+    "N40UH": MagnetGrade("N40UH", 1.260, 947, 1592, -0.12, -0.50),
+    # EH-series (Tmax 200°C)
+    "N28EH": MagnetGrade("N28EH", 1.060, 804, 2388, -0.12, -0.50),
+    "N30EH": MagnetGrade("N30EH", 1.110, 836, 2388, -0.12, -0.50),
+    "N33EH": MagnetGrade("N33EH", 1.150, 868, 2388, -0.12, -0.50),
+    "N35EH": MagnetGrade("N35EH", 1.190, 899, 2388, -0.12, -0.50),
+    "N38EH": MagnetGrade("N38EH", 1.220, 923, 1990, -0.12, -0.50),
 }
 
 # %% ../../nbs/magnetics/04_pm_materials.ipynb #cd25b48f
