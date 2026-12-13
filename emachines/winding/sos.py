@@ -280,7 +280,7 @@ def _single_layer_from_span(Q: int, P: int, m: int, phase_codes: np.ndarray,
     higher kw1, and on a tie the star-of-slots phase belts if one of them is
     those (the even start if neither passes).
     """
-    best = None
+    best: tuple | None = None
     belts = phase_codes.reshape(1, -1)
     for start in (0, 1):
         layer = np.zeros((1, Q), dtype=int)
@@ -292,6 +292,7 @@ def _single_layer_from_span(Q: int, P: int, m: int, phase_codes: np.ndarray,
         key = (ok, round(r['kw1'], 12) if ok else 0.0, bool(np.array_equal(layer, belts)))
         if best is None or key > best[0]:
             best = (key, layer, r)
+    assert best is not None
     return best[1], best[2]
 
 
@@ -333,7 +334,8 @@ def _single_layer_spans(Q: int, P: int, m: int = 3) -> list[int | None]:
     w_def = _default_single_span(Q, P, usable, m)
     if w_def is None:
         return [None]
-    spans, kws = [w_def], [usable[w_def][1]['kw1']]
+    spans: list[int | None] = [w_def]
+    kws = [usable[w_def][1]['kw1']]
     for w, (_, r) in usable.items():
         if all(abs(r['kw1'] - k) > 1e-9 for k in kws):
             spans.append(w)
