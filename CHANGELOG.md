@@ -5,6 +5,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.7.0] — 2026-12-13
+### Upgrading from 0.6.0 (breaking)
+- Python 3.10 or newer is required (was 3.9), and `matplotlib` is now a required dependency.
+- Iron loss: the Modified Steinmetz model is removed (`modified_steinmetz`, `fit_modified_steinmetz` and the
+  `"Modified Steinmetz"` option of `fit_loss_model`). Use `steinmetz` or `bertotti`.
+- Iron loss: `fit_bertotti` keeps k_a ≥ 0, so fitted Bertotti coefficients differ from 0.6.0 for most grades.
+  `SteelGrade.loss_at` raises `ValueError` for a frequency or flux density outside the measured data instead
+  of returning an extrapolated value.
+- Magnets: `MagnetData.plot_JH()` is removed; plot `MagnetData.H`, `.B` and `.J` yourself after
+  `calculate_JH()`. `calculate_JH()` raises if `Hcj` looks like kA/m (it wants A/m; use
+  `MagnetData.from_grade`) and warns above `T_max`.
+- Winding: `get_basic_params` no longer returns `winding_type`, `coil_pitch_full` or the `is_*` flags.
+  `winding_factor_sos` numbers harmonics in mechanical order (the fundamental is ν = P/2).
+  `build_coil_matrix(layers=1, w=...)` needs an odd coil span `w` and an even slot count; see
+  `get_valid_coil_spans(Q, P, layers=1)`.
+- MEC: the solver API is rewritten (see *Changed (breaking)* below).
+
 ### Added
 - `plot_network(model, theta, sector=...)`: draws the `SPMMotorMEC` network over the cross-section (nodes,
   flux branches, air-gap and leakage permeances, tip-overhang nodes and branches), shown on the motor page.
@@ -211,6 +229,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   with a Carter-corrected gap or a given `g_eff`; `phase_imbalance(L)` reports self and mutual
   spread and positive-to-other-sequence coupling. Validated against the closed-form L_m for
   distributed, fractional-slot and tooth-coil windings and the tabulated σ_δ for q = 1 … 5.
+
+## [0.6.0] — 2026-05-09
+### Added
 - `emachines.winding.mmf`: MMF harmonic spectrum (pure function, no UI dependency)
 - `emachines.magnetics.pm_materials`: permanent magnet material database
 - `emachines.motors.dc_motor`: DC motor analytical model
