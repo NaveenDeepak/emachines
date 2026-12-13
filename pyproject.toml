@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "emachines"
-version = "0.6.0"
+version = "0.7.0"
 description = "Analytical electromechanical machine design library"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -65,7 +65,7 @@ packages = ["emachines"]
 
 [tool.nbdev]
 lib_name = "emachines"
-version = "0.6.0"
+version = "0.7.0"
 nbs_path = "nbs"
 lib_path = "emachines"
 doc_path = "docs"

@@ -10,5 +10,5 @@ __all__ = []
 # %% ../nbs/00_init.ipynb #c3d4e5f6
 """emachines — Analytical electromechanical machine design library."""
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
