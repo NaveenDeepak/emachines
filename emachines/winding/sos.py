@@ -269,7 +269,8 @@ def _pairs_into_coils(matrix: np.ndarray, m: int) -> bool:
     return all(int((matrix == k).sum()) == int((matrix == -k).sum()) for k in range(1, m + 1))
 
 
-def _alternate_coil_layer(Q: int, P: int, m: int, phase_codes: np.ndarray) -> np.ndarray | None:
+def _alternate_coil_layer(Q: int, P: int, m: int, phase_codes: np.ndarray,
+                          spans=None) -> np.ndarray | None:
     """
     Single-layer winding made of every other coil of a double-layer winding.
 
@@ -278,13 +279,18 @@ def _alternate_coil_layer(Q: int, P: int, m: int, phase_codes: np.ndarray) -> np
     only odd) slots leaves one coil side per slot when Q is even and w odd:
     for w = 1 this is the alternate-teeth-wound tooth-coil winding.
 
-    Tries every odd span 1 … ⌈Q/P⌉ and both starting parities, and returns the
-    buildable, balanced layout with the highest kw1, or None if there is none.
+    Tries every odd span in ``spans`` (default 1 … ⌈Q/P⌉) and both starting
+    parities, and returns the buildable, balanced layout with the highest kw1,
+    or None if there is none.
     """
     if Q % 2:
         return None
     best, best_kw = None, -1.0
-    for w in range(1, max(math.ceil(Q / P), 1) + 1, 2):
+    if spans is None:
+        spans = range(1, max(math.ceil(Q / P), 1) + 1, 2)
+    for w in spans:
+        if w % 2 == 0:
+            continue
         for start in (0, 1):
             layer = np.zeros((1, Q), dtype=int)
             for i in range(start, Q, 2):
@@ -328,6 +334,13 @@ def build_coil_matrix(
     phase_codes = assign_phases(Q, P, m)   # go-conductor assignment
 
     matrix = np.zeros((layers, Q), dtype=int)
+
+    if layers == 1 and Fraction(Q, 2 * m * (P // 2)) <= Fraction(1, 2):
+        # Concentrated winding (q ≤ 1/2): tooth coils on alternate teeth, as
+        # built in practice, rather than long-pitch phase belts.
+        tooth = _alternate_coil_layer(Q, P, m, phase_codes, spans=(1,))
+        if tooth is not None:
+            return tooth
 
     if layers == 1:
         # Phase belts: each slot gets its star-of-slots code; a coil joins a go
