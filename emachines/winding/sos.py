@@ -264,6 +264,40 @@ def _resolve_layout(Q: int, P: int, m: int = 3, layers: int | None = None,
 
 
 # %% ../../nbs/winding/03_sos.ipynb #35768883
+def _pairs_into_coils(matrix: np.ndarray, m: int) -> bool:
+    """True if every phase has as many go as return conductors."""
+    return all(int((matrix == k).sum()) == int((matrix == -k).sum()) for k in range(1, m + 1))
+
+
+def _alternate_coil_layer(Q: int, P: int, m: int, phase_codes: np.ndarray) -> np.ndarray | None:
+    """
+    Single-layer winding made of every other coil of a double-layer winding.
+
+    A double-layer coil starting in slot i has its go side in slot i and its
+    return side in slot i + w. Keeping only the coils that start in even (or
+    only odd) slots leaves one coil side per slot when Q is even and w odd:
+    for w = 1 this is the alternate-teeth-wound tooth-coil winding.
+
+    Tries every odd span 1 … ⌈Q/P⌉ and both starting parities, and returns the
+    buildable, balanced layout with the highest kw1, or None if there is none.
+    """
+    if Q % 2:
+        return None
+    best, best_kw = None, -1.0
+    for w in range(1, max(math.ceil(Q / P), 1) + 1, 2):
+        for start in (0, 1):
+            layer = np.zeros((1, Q), dtype=int)
+            for i in range(start, Q, 2):
+                layer[0, i] = phase_codes[i]
+                layer[0, (i + w) % Q] = -phase_codes[i]
+            if (layer == 0).any():
+                continue
+            r = check_winding(layer, P, m)
+            if r['buildable'] and r['balanced'] and r['kw1'] > best_kw + 1e-12:
+                best, best_kw = layer, r['kw1']
+    return best
+
+
 def build_coil_matrix(
     Q: int,
     P: int,
@@ -296,10 +330,17 @@ def build_coil_matrix(
     matrix = np.zeros((layers, Q), dtype=int)
 
     if layers == 1:
-        # Place go conductors in all Q slots (single-layer → no return needed here;
-        # the return side is implicit in the slot diametrically opposite).
+        # Phase belts: each slot gets its star-of-slots code; a coil joins a go
+        # slot to a return slot of the same phase.
         for i in range(Q):
             matrix[0, i] = phase_codes[i]
+        if not _pairs_into_coils(matrix, m):
+            # The belts alone have no return sides (q = 1/2, e.g. 12s/8p, where
+            # every phasor sits at a go-sector centre). Use every other coil of
+            # a double-layer winding instead (alternate teeth wound).
+            alt = _alternate_coil_layer(Q, P, m, phase_codes)
+            if alt is not None:
+                matrix = alt
     else:
         # Double-layer: top layer = go conductors, bottom layer = return conductors
         # shifted by coil span w.
