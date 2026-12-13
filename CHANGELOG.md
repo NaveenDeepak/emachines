@@ -46,6 +46,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   valid combination now has a buildable, balanced single layer; odd Q still can't be wound single-layer.
 - Concentrated single-layer windings (q ≤ 1/2) are tooth coils on alternate teeth again, as in 0.6.0, instead of
   long-pitch phase belts: 12s/20p gives kw1 = 0.5 (was 1.0) and 12s/22p 0.259 (was 0.966). 12s/10p is unchanged.
+- Single-layer windings take a coil span: `build_coil_matrix(Q, P, layers=1, w=...)` with odd `w` (Q even) is
+  every other coil of the double layer with that span, so `w=1` gives tooth coils and longer spans give
+  long-pitch coils, both for the same machine (12s/20p: `w=1` kw1 0.5, `w=3` kw1 1.0). The default single
+  layer (no `w`) is tooth coils for q ≤ 1/2 and the phase belts otherwise. `get_valid_coil_spans(Q, P,
+  layers=1)` lists the usable spans and `design_windings` lists each single-layer option. Passing an even
+  `w` with `layers=1` now raises `ValueError` (it used to be ignored).
 - `SPMMotorMEC` overstated the saturation saliency of surface-magnet motors: the tutorial motor (12 slots,
   10 poles) gave L_q/L_d = 2.3 at open circuit, where a 2-D FE model gives 1.07. With one node per tooth tip the
   tips could not saturate, so all of the magnets' saturation fell on the d axis. With saturable overhangs the MEC

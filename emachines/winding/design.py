@@ -24,7 +24,9 @@ class WindingCandidate:
     ----------
     Q, P, m          : int          Slots, poles, phases
     layers           : int          1 (single layer) or 2 (double layer)
-    w                : int | None   Double-layer coil span in slots (None for single layer)
+    w                : int | None   Coil span in slots; for a single layer, odd (every other coil
+                                    of the double layer with that span; 1 = tooth coils).
+                                    None only for a single layer that can't be wound
     kw1              : float        Fundamental winding factor (at ν = p)
     largest_harmonic : tuple        (ν, amplitude) of the largest MMF harmonic other than
                                     ν = p, amplitude relative to the working harmonic;
@@ -88,7 +90,8 @@ def design_windings(
     P      : int          Number of poles (even, >= 2)
     m      : int          Number of phases (odd, default 3)
     layers : int | None   1 or 2 to keep only that layer count; None for both
-    w      : int | None   Double-layer coil span in slots; implies layers=2
+    w      : int | None   Coil span in slots; with layers=1 an odd single-layer span,
+                          otherwise implies layers=2
     nu_max : int | None   Highest MMF harmonic summarised per candidate.
                           None → max(40, 4p).
 
@@ -101,7 +104,7 @@ def design_windings(
     ------
     ValueError
         If no candidate is left, with the reason each option was rejected;
-        if ``layers=1`` is combined with ``w``; or for invalid P, m, layers, w.
+        or for invalid P, m, layers, w (a single-layer w must be odd, with Q even).
     """
     accepted, rejected = _winding_options(Q, P, m, layers, w)
     if not accepted:

@@ -200,7 +200,9 @@ def check_winding(matrix: np.ndarray, P: int, m: int = 3) -> dict:
 
 # %% ../../nbs/winding/03_sos.ipynb #opt-code-4e6b07
 def _describe_option(layers: int, w: int | None) -> str:
-    return "single layer" if layers == 1 else f"double layer, w={w}"
+    if layers == 1:
+        return "single layer" if w is None else f"single layer, w={w}"
+    return f"double layer, w={w}"
 
 
 def _winding_options(Q: int, P: int, m: int = 3, layers: int | None = None,
@@ -217,15 +219,14 @@ def _winding_options(Q: int, P: int, m: int = 3, layers: int | None = None,
         raise ValueError(f"P must be an even number of poles >= 2, got P={P}")
     if layers not in (None, 1, 2):
         raise ValueError(f"layers must be 1 or 2, got layers={layers}")
-    if layers == 1 and w is not None:
-        raise ValueError("w applies to double-layer windings only; "
-                         "a single-layer winding has no free coil span")
     if w is not None and not 1 <= w < Q:
         raise ValueError(f"w must be between 1 and Q-1={Q - 1}, got w={w}")
 
     options: list[tuple[int, int | None]] = []
-    if layers in (None, 1) and w is None:
-        options.append((1, None))
+    if layers == 1 and w is not None:
+        options.append((1, w))
+    elif layers in (None, 1) and w is None:
+        options += [(1, s) for s in _single_layer_spans(Q, P, m)]
     if layers in (None, 2):
         spans = [w] if w is not None else range(1, math.ceil(Q / P) + 1)
         options += [(2, s) for s in spans]
@@ -264,44 +265,80 @@ def _resolve_layout(Q: int, P: int, m: int = 3, layers: int | None = None,
 
 
 # %% ../../nbs/winding/03_sos.ipynb #35768883
-def _pairs_into_coils(matrix: np.ndarray, m: int) -> bool:
-    """True if every phase has as many go as return conductors."""
-    return all(int((matrix == k).sum()) == int((matrix == -k).sum()) for k in range(1, m + 1))
-
-
-def _alternate_coil_layer(Q: int, P: int, m: int, phase_codes: np.ndarray,
-                          spans=None) -> np.ndarray | None:
+def _single_layer_from_span(Q: int, P: int, m: int, phase_codes: np.ndarray,
+                            w: int) -> tuple[np.ndarray, dict]:
     """
-    Single-layer winding made of every other coil of a double-layer winding.
+    Single-layer winding made of every other coil of the double-layer winding with span w.
 
     A double-layer coil starting in slot i has its go side in slot i and its
     return side in slot i + w. Keeping only the coils that start in even (or
     only odd) slots leaves one coil side per slot when Q is even and w odd:
-    for w = 1 this is the alternate-teeth-wound tooth-coil winding.
+    for w = 1 this is the tooth-coil winding with alternate teeth wound.
 
-    Tries every odd span in ``spans`` (default 1 … ⌈Q/P⌉) and both starting
-    parities, and returns the buildable, balanced layout with the highest kw1,
-    or None if there is none.
+    Both starting parities are tried; returns the layout and its
+    ``check_winding`` result, preferring a buildable, balanced one with the
+    higher kw1, and on a tie the star-of-slots phase belts if one of them is
+    those (the even start if neither passes).
     """
+    best = None
+    belts = phase_codes.reshape(1, -1)
+    for start in (0, 1):
+        layer = np.zeros((1, Q), dtype=int)
+        for i in range(start, Q, 2):
+            layer[0, i] = phase_codes[i]
+            layer[0, (i + w) % Q] = -phase_codes[i]
+        r = check_winding(layer, P, m)
+        ok = r['buildable'] and r['balanced']
+        key = (ok, round(r['kw1'], 12) if ok else 0.0, bool(np.array_equal(layer, belts)))
+        if best is None or key > best[0]:
+            best = (key, layer, r)
+    return best[1], best[2]
+
+
+def _usable_single_layers(Q: int, P: int, m: int, phase_codes: np.ndarray) -> dict:
+    """{w: (layer, check)} for every odd span w ≤ Q/2 that gives a buildable,
+    balanced single layer (spans above Q/2 repeat these in reverse)."""
     if Q % 2:
+        return {}
+    out = {}
+    for w in range(1, Q // 2 + 1, 2):
+        layer, r = _single_layer_from_span(Q, P, m, phase_codes, w)
+        if r['buildable'] and r['balanced']:
+            out[w] = (layer, r)
+    return out
+
+
+def _default_single_span(Q: int, P: int, usable: dict, m: int = 3) -> int | None:
+    """Default single-layer span: tooth coils (w = 1) for a concentrated winding
+    (q ≤ 1/2); otherwise the star-of-slots phase belts when they can be wound,
+    else the span with the highest kw1 (shortest on a tie)."""
+    if not usable:
         return None
-    best, best_kw = None, -1.0
-    if spans is None:
-        spans = range(1, max(math.ceil(Q / P), 1) + 1, 2)
-    for w in spans:
-        if w % 2 == 0:
-            continue
-        for start in (0, 1):
-            layer = np.zeros((1, Q), dtype=int)
-            for i in range(start, Q, 2):
-                layer[0, i] = phase_codes[i]
-                layer[0, (i + w) % Q] = -phase_codes[i]
-            if (layer == 0).any():
-                continue
-            r = check_winding(layer, P, m)
-            if r['buildable'] and r['balanced'] and r['kw1'] > best_kw + 1e-12:
-                best, best_kw = layer, r['kw1']
-    return best
+    if Fraction(Q, 2 * m * (P // 2)) <= Fraction(1, 2) and 1 in usable:
+        return 1
+    belts = assign_phases(Q, P, m).reshape(1, -1)
+    for w, (layer, _) in usable.items():
+        if np.array_equal(layer, belts):
+            return w
+    return max(usable, key=lambda w: (round(usable[w][1]['kw1'], 12), -w))
+
+
+def _single_layer_spans(Q: int, P: int, m: int = 3) -> list[int | None]:
+    """
+    Single-layer candidate spans: the default span first, then every other
+    usable odd span that gives a different kw1 (shortest span kept).
+    [None] if there is none, so that the reason is reported.
+    """
+    usable = _usable_single_layers(Q, P, m, assign_phases(Q, P, m))
+    w_def = _default_single_span(Q, P, usable, m)
+    if w_def is None:
+        return [None]
+    spans, kws = [w_def], [usable[w_def][1]['kw1']]
+    for w, (_, r) in usable.items():
+        if all(abs(r['kw1'] - k) > 1e-9 for k in kws):
+            spans.append(w)
+            kws.append(r['kw1'])
+    return spans
 
 
 def build_coil_matrix(
@@ -321,8 +358,12 @@ def build_coil_matrix(
     m      : int         Number of phases (default 3)
     layers : int | None  1 (single-layer) or 2 (double-layer). None → the best
                          buildable, balanced candidate (see ``design_windings``).
-    w      : int | None  Double-layer coil span in slots. None → the best span.
-                         Ignored for ``layers=1``.
+    w      : int | None  Coil span in slots. Double layer: None → the best span.
+                         Single layer: odd, needs even Q; the layer is every
+                         other coil of the double layer with this span (w = 1:
+                         tooth coils on alternate teeth). None → tooth coils
+                         when q ≤ 1/2, otherwise the star-of-slots phase belts
+                         (or the best span if the belts can't be wound).
 
     Returns
     -------
@@ -335,25 +376,23 @@ def build_coil_matrix(
 
     matrix = np.zeros((layers, Q), dtype=int)
 
-    if layers == 1 and Fraction(Q, 2 * m * (P // 2)) <= Fraction(1, 2):
-        # Concentrated winding (q ≤ 1/2): tooth coils on alternate teeth, as
-        # built in practice, rather than long-pitch phase belts.
-        tooth = _alternate_coil_layer(Q, P, m, phase_codes, spans=(1,))
-        if tooth is not None:
-            return tooth
+    if layers == 1 and w is not None:
+        if Q % 2:
+            raise ValueError(f"a single-layer winding needs an even number of slots, got Q={Q}")
+        if w % 2 == 0 or not 1 <= w < Q:
+            raise ValueError(f"single-layer coil span w must be odd and between 1 and Q-1={Q - 1}, got w={w}")
+        return _single_layer_from_span(Q, P, m, phase_codes, w)[0]
 
     if layers == 1:
-        # Phase belts: each slot gets its star-of-slots code; a coil joins a go
-        # slot to a return slot of the same phase.
+        # Default single layer (see _default_single_span). If no odd span gives a
+        # usable layer (odd Q, for instance), fall back to the star-of-slots
+        # phase belts so that check_winding can say why.
+        usable = _usable_single_layers(Q, P, m, phase_codes)
+        w_def = _default_single_span(Q, P, usable, m)
+        if w_def is not None:
+            return usable[w_def][0]
         for i in range(Q):
             matrix[0, i] = phase_codes[i]
-        if not _pairs_into_coils(matrix, m):
-            # The belts alone have no return sides (q = 1/2, e.g. 12s/8p, where
-            # every phasor sits at a go-sector centre). Use every other coil of
-            # a double-layer winding instead (alternate teeth wound).
-            alt = _alternate_coil_layer(Q, P, m, phase_codes)
-            if alt is not None:
-                matrix = alt
     else:
         # Double-layer: top layer = go conductors, bottom layer = return conductors
         # shifted by coil span w.
@@ -462,23 +501,30 @@ def check_symmetry(Q: int, P: int, m: int = 3, layers: int | None = None,
 
 
 # %% ../../nbs/winding/03_sos.ipynb #cb9c9e82
-def get_valid_coil_spans(Q: int, P: int, m: int = 3) -> list[int]:
+def get_valid_coil_spans(Q: int, P: int, m: int = 3, layers: int = 2) -> list[int]:
     """
     Return all coil spans (in slots) that yield a balanced winding.
 
-    Evaluates double-layer spans 1 … max(Q//P, Q//p) and keeps those that
+    Double layer: evaluates spans 1 … max(Q//P, Q//p) and keeps those that
     pass ``check_winding`` (phase EMFs equal and 360°/m apart).
+    Single layer: the odd spans that give a buildable, balanced winding with a
+    distinct kw1 (see ``build_coil_matrix``); empty for odd Q.
 
     Parameters
     ----------
     Q : int   Number of stator slots
     P : int   Number of poles
     m : int   Number of phases (default 3)
+    layers : int   2 (default) or 1
 
     Returns
     -------
     list[int]   Valid coil spans in ascending order (empty if none).
     """
+    if layers == 1:
+        return sorted(s for s in _single_layer_spans(Q, P, m) if s is not None)
+    if layers != 2:
+        raise ValueError(f"layers must be 1 or 2, got layers={layers}")
     p = P // 2
     valid = []
     for w in range(1, max(Q // P, Q // p, 1) + 1):
