@@ -27,6 +27,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - `actuator.GearboxCharacteristic` uses `stage_efficiency` and `input_inertia` (was the tooth-count estimate and an
   annulus approximation) and gains `efficiency_at`, `lubricant` and `drag_torque_in`.
   `ActuatorRequirements.mu` is replaced by `lubricant` and `gearbox_drag`.
+### Deprecated
+- `motors.pmsm.SPM` is renamed `TorqueSpeedProfile` and now handles IPM machines too: a new optional `lq`
+  (defaults to `ld`, so SPM results are unchanged) adds the reluctance torque and the q-axis voltage, and the
+  constant-torque region runs at the MTPA angle (new `mtpa_angle`, 0° for SPM) before flux weakening. `SPM` still
+  works and warns.
 
 ## [0.7.0] — 2026-12-13
 ### Upgrading from 0.6.0 (breaking)

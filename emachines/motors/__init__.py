@@ -19,7 +19,7 @@ from emachines.motors.dc_motor import (
     calculate_losses_and_efficiency,
     plot_efficiency_map,
 )
-from .pmsm import PMSMParams, back_emf, torque, dq_currents, SPM
+from .pmsm import PMSMParams, back_emf, torque, dq_currents, TorqueSpeedProfile, mtpa_angle, SPM
 
 __all__ = [
     'GeometricParams',
@@ -39,5 +39,7 @@ __all__ = [
     'back_emf',
     'torque',
     'dq_currents',
+    'TorqueSpeedProfile',
+    'mtpa_angle',
     'SPM',
 ]

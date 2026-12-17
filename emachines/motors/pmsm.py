@@ -3,13 +3,14 @@
 # %% ../../nbs/motors/01_pmsm.ipynb #nbdev-f2d05e
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from typing import Optional
 
 import numpy as np
 
 # %% auto #0
-__all__ = ['PMSMParams', 'back_emf', 'torque', 'dq_currents', 'SPM']
+__all__ = ['PMSMParams', 'back_emf', 'torque', 'dq_currents', 'mtpa_angle', 'TorqueSpeedProfile', 'SPM']
 
 # %% ../../nbs/motors/01_pmsm.ipynb #e1860bdd
 class PMSMParams:
@@ -49,12 +50,21 @@ def dq_currents(params: PMSMParams, omega_e: float, Vd: float, Vq: float) -> tup
     return float(id_), float(iq_)
 
 # %% ../../nbs/motors/01_pmsm.ipynb #7fa0c9f5
-class SPM:
-    """Surface-Mount PMSM motor profile."""
-    def __init__(self, phi_m: float, ld: float, pp: int, Vb: float, Ib: float):
+def mtpa_angle(phi_m: float, ld: float, lq: float, current: float) -> float:
+    """Current angle γ from the q-axis (rad) giving maximum torque per amp; 0 when `lq == ld`."""
+    dL = lq - ld
+    if abs(dL) < 1e-15 or current <= 0:
+        return 0.0
+    return float(np.arcsin((-phi_m + np.sqrt(phi_m**2 + 8 * dL**2 * current**2)) / (4 * dL * current)))
+
+
+class TorqueSpeedProfile:
+    """Torque–speed profile of a PMSM (SPM or IPM) from its parameters: MTPA up to base speed, then flux weakening."""
+    def __init__(self, phi_m: float, ld: float, pp: int, Vb: float, Ib: float, lq: float | None = None):
         self.phi_m = phi_m
-        self.sal = 0
         self.ld = ld
+        self.lq = ld if lq is None else lq
+        self.sal = self.lq - self.ld
         self.Vb = Vb
         self.Ib = Ib
         self.Pb = 1.5 * Vb * Ib
@@ -66,29 +76,42 @@ class SPM:
         self.power: list[float] = []
         self.valid = 0
 
+    @property
+    def is_spm(self) -> bool:
+        """True when the machine has no saliency (Lq = Ld)."""
+        return bool(np.isclose(self.ld, self.lq, rtol=1e-9))
+
     def validate(self) -> bool:
-        """Check parameter validity."""
-        self.valid = 1 if self.sal == 0 else 0
+        """Check parameter validity (positive flux, inductances, pole pairs and limits)."""
+        ok = min(self.phi_m, self.ld, self.lq, self.Vb, self.Ib) > 0 and self.pp > 0
+        self.valid = 1 if ok else 0
         return self.valid == 1
+
+    def _flux(self, gamma: float) -> float:
+        """Stator flux linkage magnitude at current angle γ and current Ib."""
+        return float(np.sqrt((self.phi_m - self.Ib * np.sin(gamma) * self.ld) ** 2
+                             + (self.Ib * self.lq * np.cos(gamma)) ** 2))
+
+    def _torque(self, gamma: float) -> float:
+        """Torque at current angle γ and current Ib (PM plus reluctance torque)."""
+        return 1.5 * self.pp * (self.phi_m * self.Ib * np.cos(gamma)
+                                + self.sal * self.Ib**2 * np.sin(gamma) * np.cos(gamma))
 
     def motor_profile(self) -> None:
         """Compute torque-speed profile."""
-        self.speed: list[float] = []
-        self.torque: list[float] = []
-        self.voltage: list[float] = []
-        self.gamma: list[float] = []
-        self.power: list[float] = []
-        gamma_deg = 0
-        gamma = 0.0
+        self.speed = []
+        self.torque = []
+        self.voltage = []
+        self.gamma = []
+        self.power = []
+        gamma = mtpa_angle(self.phi_m, self.ld, self.lq, self.Ib)
+        gamma_deg = float(np.degrees(gamma))
         omega = 0.0
         v = 0.0
         v_lim = self.Vb / 1.732
+        t = self._torque(gamma)
         while v < v_lim:
-            v = omega * self.pp * np.sqrt(
-                (self.phi_m - self.Ib * np.sin(gamma) * self.ld) ** 2
-                + (self.Ib * self.ld * np.cos(gamma)) ** 2
-            )
-            t = 1.5 * self.pp * self.phi_m * self.Ib * np.cos(gamma)
+            v = omega * self.pp * self._flux(gamma)
             p = t * omega
             omega += 0.1
             self.speed.append(omega * 30 / np.pi)
@@ -96,16 +119,21 @@ class SPM:
             self.gamma.append(gamma_deg)
             self.torque.append(t)
             self.power.append(p)
-        for gamma_deg in range(1, 85):
-            gamma = gamma_deg * np.pi / 180
-            omega = (v_lim) / (self.pp * np.sqrt(
-                (self.phi_m - self.Ib * np.sin(gamma) * self.ld) ** 2
-                + (self.Ib * self.ld * np.cos(gamma)) ** 2
-            ))
-            t = 1.5 * self.pp * self.Ib * self.phi_m * np.cos(gamma)
-            p = t * omega
+        for g_deg in range(int(np.floor(gamma_deg)) + 1, 85):
+            g = g_deg * np.pi / 180
+            omega = v_lim / (self.pp * self._flux(g))
+            t_fw = self._torque(g)
             self.speed.append(omega * 30 / np.pi)
             self.voltage.append(v)
-            self.gamma.append(gamma_deg)
-            self.torque.append(t)
-            self.power.append(p)
+            self.gamma.append(g_deg)
+            self.torque.append(t_fw)
+            self.power.append(t_fw * omega)
+
+
+class SPM(TorqueSpeedProfile):
+    """Deprecated name of `TorqueSpeedProfile`."""
+    def __init__(self, *args, **kwargs):
+        warnings.warn("motors.pmsm.SPM is renamed TorqueSpeedProfile; SPM will be removed in a future release",
+                      DeprecationWarning, stacklevel=2)
+        super().__init__(*args, **kwargs)
+
