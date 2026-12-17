@@ -30,9 +30,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   - `radial_build`: `mec.SPMGeometry` from the outside diameter with tooth, yokes and magnet sized for their flux
     densities; `carter_factor`, `gap_flux_density`, `slot_area`; `equivalent_stator` so resistance and inductance
     come from `inductance`.
-  - `evaluate_spm` → `SPMDesign`: ψm, kt, R, Ls, rated and peak current, masses, rotor inertia, checks;
-    `max_torque` (torque–speed envelope with field weakening), `operating_point`, `losses`, `efficiency`,
-    `datasheet`.
+  - `SPMMotor` (`motor`): one designed motor with ψm, kt, R, Ls, rated and peak current, masses, rotor inertia
+    and checks; `max_torque` (torque–speed envelope with field weakening), `operating_point`, `losses`,
+    `efficiency`, `datasheet`.
+  - `evaluate_spm` (`performance`): builds an `SPMMotor` from a geometry and the turns per coil.
   - `design_spm`: search over slot/pole, magnet thickness, tooth depth (and split ratio for an inner rotor), with
     the stack length and turns solved per candidate. Worked example for the AK70-9 motor duty.
 ### Changed

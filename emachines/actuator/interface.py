@@ -28,7 +28,7 @@ class MotorCharacteristic:
 
     A DC-equivalent model: torque = kt · current, speed = kv · (v_dc − current · resistance), as on a
     BLDC/actuator datasheet. It is built from datasheet numbers, so a motor fixed here is not searched;
-    the motor design template (phase 1c) will build the same object from an `SPMDesign`.
+    the motor design template (phase 1c) will build the same object from an `SPMMotor`.
 
     name           : label for reports
     kv             : speed constant [rpm/V]
