@@ -16,6 +16,11 @@ from matplotlib.lines import Line2D
 from matplotlib.text import Annotation
 from matplotlib.backends.backend_pdf import PdfPages
 
+from ..drafting.sheet import (SCALES as _SCALES, INK as _INK, THIN as _THIN, GDT as _GDT, scale_for as _scale_for,
+                                      scale_text as _scale_text, Sheet as _Sheet, table as _table, NOTES_TOP as _NOTES_TOP,
+                                      VIEWS_BOT as _VIEWS_BOT, notes as _notes, title_block, revolved as _revolved,
+                                      diam as _diam, axial as _axial)
+from ..drafting import export as _export
 from .involute import GearGeometry
 from .manufacturing import iso286_limits, iso1328_tolerances, gear_outline, it_grade
 from .design import PlanetaryDesign, data_sheets, parts_list
@@ -28,22 +33,6 @@ __all__ = ['DRAWINGS', 'gear_drawing', 'pin_drawing', 'carrier_drawing', 'assemb
            'part_drawing', 'fai_list', 'write_fai', 'sheet_to_dxf', 'save_drawings']
 
 # %% ../../nbs/gears/08_drawing.ipynb #cd9bf2a4
-_SCALES = (10.0, 5.0, 2.0, 1.0, 0.5, 0.2)
-_INK, _THIN = 0.5, 0.25           # line widths [pt]
-
-
-def _scale_for(width: float, height: float, field_w: float, field_h: float) -> float:
-    "Largest standard scale (ISO 5455) that fits a part of width × height [mm] into the field."
-    for s in _SCALES:
-        if width * s <= field_w and height * s <= field_h:
-            return s
-    return _SCALES[-1]
-
-
-def _scale_text(s: float) -> str:
-    return f"{s:g}:1" if s >= 1 else f"1:{1 / s:g}"
-
-
 def _lim(dn: float, fit: str) -> str:
     "Nominal size, fit and its limit deviations, e.g. 'Ø9 G6 (+0.014/+0.005)'."
     up, lo = iso286_limits(dn, fit)
@@ -51,250 +40,15 @@ def _lim(dn: float, fit: str) -> str:
     return f"Ø{dn:g} {fit} ({f(up)}/{f(lo)})"
 
 
-_GDT = ("position", "perpendicularity", "cylindricity", "runout", "flatness", "parallelism", "coaxiality",
-        "total_runout", "circularity")
-
-
-class _Sheet:
-    "A3 landscape drawing sheet in millimetres on a matplotlib figure."
-
-    def __init__(self, info: DrawingInfo | None = None):
-        self.info = info or DrawingInfo()
-        self.table_bot = 62.0 + 3.6 * (len(self.info.revisions) + 1) + 2.0   # top of the revision table + gap
-        self.fig = Figure(figsize=(420 / 25.4, 297 / 25.4))
-        ax = self.fig.add_axes((0, 0, 1, 1))
-        ax.set_xlim(0, 420); ax.set_ylim(0, 297); ax.set_aspect("equal"); ax.axis("off")
-        self.ax = ax
-        ax.add_patch(Rectangle((0, 0), 420, 297, fc="white", ec="none"))
-        ax.add_patch(Rectangle((20, 10), 390, 277, fill=False, lw=0.7, ec="k"))
-        self.chars: list[tuple[str, str]] = []          # (characteristic, method) for the FAI list
-
-    def char(self, text: str, method: str = ""):
-        "Record a toleranced characteristic for the first-article inspection list."
-        self.chars.append((text, method))
-
-    def line(self, P, lw=_INK, ls="-", color="k"):
-        P = np.asarray(P, float)
-        self.ax.plot(P[:, 0], P[:, 1], lw=lw, ls=ls, color=color, solid_capstyle="butt")
-
-    def chain(self, P):
-        self.line(P, lw=_THIN, ls=(0, (12, 3, 2, 3)))
-
-    def hidden(self, P):
-        self.line(P, lw=_THIN, ls=(0, (4, 2)))
-
-    def poly(self, P, lw=_INK, fc="none", ls="-"):
-        self.ax.add_patch(Polygon(np.asarray(P, float), closed=True, fill=fc != "none", fc=fc, lw=lw, ec="k", ls=ls))
-
-    def circle(self, c, r, lw=_INK, ls="-", fc="none"):
-        self.ax.add_patch(Circle(c, r, fill=fc != "none", fc=fc, lw=lw, ec="k", ls=ls))
-
-    def chain_circle(self, c, r):
-        t = np.linspace(0, 2 * np.pi, 361)
-        self.chain(np.c_[c[0] + r * np.cos(t), c[1] + r * np.sin(t)])
-
-    def cross(self, c, R):
-        self.chain([[c[0] - R, c[1]], [c[0] + R, c[1]]]); self.chain([[c[0], c[1] - R], [c[0], c[1] + R]])
-
-    def text(self, x, y, s, size=2.5, ha="left", va="baseline", rot=0, weight="normal"):
-        self.ax.text(x, y, s, fontsize=size / 0.3528, ha=ha, va=va, rotation=rot, weight=weight,
-                     family="DejaVu Sans")
-
-    def dim(self, p0, p1, text, off, size=2.5):
-        "Linear dimension between p0 and p1; the dimension line is offset by the vector `off` [mm]."
-        p0, p1, off = np.asarray(p0, float), np.asarray(p1, float), np.asarray(off, float)
-        q0, q1 = p0 + off, p1 + off
-        n = off / (np.linalg.norm(off) or 1)
-        for p, q in ((p0, q0), (p1, q1)):
-            if np.linalg.norm(q - p) > 1.0:
-                self.line([p + n * 1.0, q + n * 1.5], lw=_THIN)
-        self.ax.annotate("", xy=q1, xytext=q0, arrowprops=dict(arrowstyle="<|-|>", lw=_THIN, color="k",
-                                                               mutation_scale=4, shrinkA=0, shrinkB=0))
-        m = (q0 + q1) / 2
-        ang = math.degrees(math.atan2(q1[1] - q0[1], q1[0] - q0[0]))
-        if ang > 90 or ang <= -90:
-            ang -= 180
-        self.text(m[0] - math.sin(math.radians(ang)) * 0.8, m[1] + math.cos(math.radians(ang)) * 0.8, text,
-                  size=size, ha="center", va="bottom", rot=ang)
-        self.char(text)
-
-    def leader(self, p, q, text, size=2.2, ha="left", char: bool = False):
-        "Leader from the feature point p to the text at q, with a short horizontal shoulder; `char` records it for the FAI."
-        if char:
-            self.char(text)
-        sgn = 1 if ha == "left" else -1
-        self.ax.annotate("", xy=p, xytext=q, arrowprops=dict(arrowstyle="-|>", lw=_THIN, color="k",
-                                                             mutation_scale=3.5, shrinkA=0, shrinkB=0))
-        self.line([q, [q[0] + sgn * 2, q[1]]], lw=_THIN)
-        self.text(q[0] + sgn * 2.6, q[1], text, size=size, ha=ha, va="center")
-
-    def frame(self, x, y, cells, size=2.5):
-        "Feature control frame (ISO 1101): cell strings left to right, lower-left corner at (x, y)."
-        h = size * 1.8
-        self.char(" | ".join(c.replace("_", " ") for c in cells))
-        for c in cells:
-            sym = c in _GDT
-            w = h if sym else max(h, 0.62 * size * len(c) + 2)
-            self.ax.add_patch(Rectangle((x, y), w, h, fill=False, lw=_THIN, ec="k"))
-            if sym:
-                self._gdt(c, x + w / 2, y + h / 2, h * 0.32)
-            else:
-                self.text(x + w / 2, y + h / 2, c, size=size, ha="center", va="center")
-            x += w
-
-    def _gdt(self, kind: str, cx: float, cy: float, r: float):
-        "Draw an ISO 1101 characteristic symbol of half-size r centred at (cx, cy)."
-        if kind == "position":
-            self.circle((cx, cy), r * 0.7, lw=_THIN)
-            self.line([[cx - r, cy], [cx + r, cy]], lw=_THIN); self.line([[cx, cy - r], [cx, cy + r]], lw=_THIN)
-        elif kind == "perpendicularity":
-            self.line([[cx - r, cy - r], [cx + r, cy - r]], lw=_THIN); self.line([[cx, cy - r], [cx, cy + r]], lw=_THIN)
-        elif kind == "cylindricity":
-            self.circle((cx, cy), r * 0.6, lw=_THIN)
-            for dx in (-0.6, 0.6):
-                self.line([[cx + dx * r - 0.35 * r, cy - r], [cx + dx * r + 0.35 * r, cy + r]], lw=_THIN)
-        elif kind == "runout":
-            self.ax.annotate("", xy=(cx + 0.8 * r, cy + 0.8 * r), xytext=(cx - 0.8 * r, cy - 0.8 * r),
-                             arrowprops=dict(arrowstyle="-|>", lw=_THIN, color="k", mutation_scale=4, shrinkA=0, shrinkB=0))
-        elif kind == "total_runout":
-            for dx in (-0.45, 0.45):
-                self.ax.annotate("", xy=(cx + dx * r + 0.5 * r, cy + 0.8 * r), xytext=(cx + dx * r - 0.5 * r, cy - 0.5 * r),
-                                 arrowprops=dict(arrowstyle="-|>", lw=_THIN, color="k", mutation_scale=3.5, shrinkA=0, shrinkB=0))
-            self.line([[cx - r, cy - 0.5 * r], [cx + 0.6 * r, cy - 0.5 * r]], lw=_THIN)
-        elif kind == "flatness":
-            self.line([[cx - r, cy - 0.5 * r], [cx + 0.5 * r, cy - 0.5 * r], [cx + r, cy + 0.5 * r],
-                       [cx - 0.5 * r, cy + 0.5 * r], [cx - r, cy - 0.5 * r]], lw=_THIN)
-        elif kind == "parallelism":
-            for dx in (-0.35, 0.35):
-                self.line([[cx + dx * r - 0.4 * r, cy - r], [cx + dx * r + 0.4 * r, cy + r]], lw=_THIN)
-        elif kind == "coaxiality":
-            self.circle((cx, cy), r * 0.85, lw=_THIN); self.circle((cx, cy), r * 0.45, lw=_THIN)
-        elif kind == "circularity":
-            self.circle((cx, cy), r * 0.8, lw=_THIN)
-
-    def datum(self, p, label, direction=(0, -1), length=8.0):
-        "Datum feature symbol: a filled triangle on the feature at p and the boxed letter at the end of a leader."
-        p = np.asarray(p, float); u = np.asarray(direction, float)
-        q = p + u * length
-        self.line([p, q], lw=_THIN)
-        v = np.array([-u[1], u[0]]) * 1.3
-        self.ax.add_patch(Polygon([p + v, p - v, p + u * 2.0], closed=True, fc="k", ec="k", lw=0))
-        c = q + u * 2.5
-        self.ax.add_patch(Rectangle((c[0] - 2.5, c[1] - 2.5), 5, 5, fill=False, lw=_THIN, ec="k"))
-        self.text(c[0], c[1], label, size=2.5, ha="center", va="center")
-
-    def surface(self, q, text, size=2.0):
-        """
-        Surface texture symbol (ISO 21920-1 / ISO 1302, material removal required) with its tip at q pointing down,
-        and the requirement (e.g. 'Ra 0.8') above its long leg.
-        """
-        q = np.asarray(q, float)
-        h = 3.0
-        a = math.radians(60)
-        p_l = q + [-h / math.tan(a) * 1.0, h]                     # short leg
-        p_r = q + [2 * h / math.tan(a), 2 * h]                    # long leg
-        self.line([p_l, q, p_r], lw=_THIN)
-        self.line([p_l, [q[0] + h / math.tan(a), q[1] + h]], lw=_THIN)
-        self.line([p_r, [p_r[0] + max(2.0, 0.6 * size * len(text) + 1), p_r[1]]], lw=_THIN)
-        self.text(p_r[0] + 0.5, p_r[1] - 0.4, text, size=size, va="top")
-        self.char(f"surface texture {text}", "stylus instrument, ISO 21920-3")
-
-    def surf(self, p, q, text, size=2.0):
-        "Surface texture symbol at q with a leader to the surface point p (arrow on the surface)."
-        self.ax.annotate("", xy=p, xytext=q, arrowprops=dict(arrowstyle="-|>", lw=_THIN, color="k",
-                                                             mutation_scale=3.5, shrinkA=0, shrinkB=0))
-        self.surface(q, text, size)
-
-    def hatch(self, P, pattern="////"):
-        self.ax.add_patch(Polygon(np.asarray(P, float), closed=True, fill=False, hatch=pattern, lw=0, ec="#444"))
-
-    def balloon(self, p, q, n):
-        "Item balloon: number n in a circle at q, leader to the part point p (dot)."
-        p, q = np.asarray(p, float), np.asarray(q, float)
-        u = (p - q) / (np.linalg.norm(p - q) or 1)
-        self.line([q + u * 3.5, p], lw=_THIN)
-        self.ax.add_patch(Circle(p, 0.5, fc="k", ec="k", lw=0))
-        self.ax.add_patch(Circle(q, 3.5, fc="white", ec="k", lw=_THIN))
-        self.text(q[0], q[1], str(n), size=3.0, ha="center", va="center")
-
 # %% ../../nbs/gears/08_drawing.ipynb #51638b22
 _NOTE_ITEMS = ("Material", "Heat treatment", "Hardness", "Hardening depth", "Flank roughness", "Root roughness",
                "Tip edge", "Process route")
-
-
-def _table(sh: _Sheet, title: str, rows: Sequence[Sequence[Any]], widths: tuple[float, ...], wraps: tuple[int, ...],
-           x0=285.0, x1=410.0, y_top=287.0, y_bot: float | None = None, header: Sequence[str] | None = None, max_lh: float = 4.2):
-    "A ruled table in the field x0..x1 × y_bot..y_top; each row is a tuple of cells; long cells are wrapped."
-    if y_bot is None:
-        y_bot = sh.table_bot
-    wrapped = []
-    for r in ([header] if header else []) + list(rows):
-        cells = [textwrap.wrap(str(c), w) or [""] for c, w in zip(r, wraps)]
-        wrapped.append((cells, max(len(c) for c in cells)))
-    n_lines = sum(w[1] for w in wrapped) + 1.5
-    lh = min(max_lh, (y_top - y_bot) / n_lines)
-    size = min(2.2, lh * 0.62)
-    sh.ax.add_patch(Rectangle((x0, y_bot), x1 - x0, y_top - y_bot, fill=False, lw=_INK, ec="k"))
-    y = y_top - lh * 1.3
-    sh.text((x0 + x1) / 2, y + lh * 0.35, title, size=size * 1.1, ha="center", weight="bold")
-    sh.line([[x0, y], [x1, y]], lw=_THIN)
-    y_first = y
-    for k, (cells, n) in enumerate(wrapped):
-        for i in range(n):
-            yy = y - lh * (i + 0.75)
-            xc = x0
-            for c, w in zip(cells, widths):
-                if i < len(c):
-                    sh.text(xc + 1, yy, c[i], size=size, weight="bold" if header and k == 0 else "normal")
-                xc += w
-        y -= lh * n
-        sh.line([[x0, y], [x1, y]], lw=_THIN * (1.5 if header and k == 0 else 0.6))
-        if y < y_bot + lh:
-            break
-    xc = x0
-    for w in widths[:-1]:
-        xc += w
-        sh.line([[xc, y_first], [xc, y]], lw=_THIN * 0.6)
 
 
 def _gear_table(sh: _Sheet, rows, face: str | None = None, extra: Sequence[tuple[str, str, str]] = ()):
     rows = [(r.item, r.symbol, face if (face and r.item == "Face width") else r.value)
             for r in rows if r.item not in _NOTE_ITEMS] + list(extra)
     _table(sh, "GEAR DATA (ISO 1340 / DIN 3966-1)", rows, (54.0, 21.0, 50.0), (30, 13, 34))
-
-
-_NOTES_TOP = 64.0                 # notes field: 22..236 × 10..64, two columns
-_VIEWS_BOT = 68.0                 # lowest y of the views
-
-
-def _notes(sh: _Sheet, lines: list[str], info: DrawingInfo | None = None, y_top: float = _NOTES_TOP):
-    "Numbered notes in two columns, shrunk to fit; the last note gives the general tolerances, surfaces and edges."
-    info = info or DrawingInfo()
-    lines = lines + [f"General tolerances {info.general_tolerances}; surfaces not marked {info.surface_default} "
-                     f"(ISO 21920-1, symbol at right); edges {info.edges}; dimensions in mm."]
-    sh.text(22, y_top, "NOTES", size=2.6, weight="bold")
-    sh.surface((60, y_top - 1.5), f"{info.surface_default} (✓)")
-    sh.chars.pop()                                  # the general symbol is not a separate characteristic
-    col_w, y0, y1 = 104.0, y_top - 4.0, 11.0
-    for size in (2.0, 1.9, 1.8, 1.7, 1.6, 1.5, 1.4, 1.3):
-        lh = size * 1.45
-        wrap = int(col_w / (0.57 * size))
-        blocks = [textwrap.wrap(f"{i + 1}. {ln}", wrap, subsequent_indent="   ") for i, ln in enumerate(lines)]
-        per_col = int((y0 - y1) / lh) + 1
-        cols, cur, n = [], [], 0
-        for b in blocks:
-            if n + len(b) > per_col and cur:
-                cols.append(cur); cur, n = [], 0
-            cur.append(b); n += len(b)
-        cols.append(cur)
-        if len(cols) <= 2:
-            break
-    for ci, col in enumerate(cols[:2]):
-        y = y0
-        for b in col:
-            for part in b:
-                sh.text(22 + ci * (col_w + 6), y, part, size=size)
-                y -= lh
 
 
 def _gear_notes(rows, mat_text: str) -> list[str]:
@@ -308,71 +62,13 @@ def _gear_notes(rows, mat_text: str) -> list[str]:
 
 def _title(sh: _Sheet, part: str, d: PlanetaryDesign, scale: float, info: DrawingInfo | None = None,
            sheet: str = "", material: str = "", mass: float | None = None):
-    "ISO 7200 title block with the revision table above it."
-    info = info or DrawingInfo()
-    x0, y0, x1, y1 = 240.0, 10.0, 410.0, 62.0
-    sh.ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, lw=_INK, ec="k"))
-    for y in (18.0, 26.0, 34.0, 42.0, 54.0):
-        sh.line([[x0, y], [x1, y]], lw=_THIN)
-    lab = lambda x, y, s: sh.text(x + 1, y - 2.0, s, size=1.6)
-    # row 54–62: owner and project
-    sh.line([[325, 54], [325, 62]], lw=_THIN)
-    lab(x0, 62, "Owner"); sh.text(x0 + 2, 55.5, info.company or "—", size=3.0, weight="bold")
-    lab(325, 62, "Project"); sh.text(327, 55.5, info.project, size=2.4)
-    # row 42–54: title and drawing number
-    sh.line([[330, 42], [330, 54]], lw=_THIN)
-    lab(x0, 54, "Title"); sh.text(x0 + 2, 45.0, part.upper(), size=min(4.2, 86 / (0.68 * max(len(part), 1))), weight="bold")
-    lab(330, 54, "Drawing no."); sh.text(332, 45.0, info.part_number(sheet) if sheet else "—", size=4.0, weight="bold")
-    # row 34–42: material and mass
-    sh.line([[370, 34], [370, 42]], lw=_THIN)
-    lab(x0, 42, "Material")
-    for j, ln in enumerate(textwrap.wrap(material or "see parts list", 118)[:2]):
-        sh.text(x0 + 2, 38.0 - 2.4 * j, ln, size=1.75)
-    lab(370, 42, "Mass")
-    sh.text(372, 35.5, f"{mass:.3f} kg" if mass is not None else "—", size=2.6)
-    # row 26–34: drawn, checked, approved, revision
-    for xa, (who, (nm, dt)) in zip((x0, 283.0, 326.0), (("Drawn", info.drawn), ("Checked", info.checked), ("Approved", info.approved))):
-        sh.line([[xa, 26], [xa, 34]], lw=_THIN)
-        lab(xa, 34, who)
-        sh.text(xa + 2, 27.4, f"{nm or '—'}  {dt}", size=1.9)
-    sh.line([[369, 26], [369, 34]], lw=_THIN)
-    lab(369, 34, "Revision"); sh.text(389, 27.2, info.revision, size=3.6, ha="center", weight="bold")
-    # row 18–26: design line and status
+    "ISO 7200 title block (`drafting.title_block`) with the stage data in the design row."
     g = d.gears
-    sh.line([[345, 18], [345, 26]], lw=_THIN)
-    sh.text(x0 + 2, 23.0, f"Planetary stage i = {g.ratio:.4g}: {g.sun.z}/{g.planet.z}/{g.ring.z} ×{g.n_planets}, "
-                          f"m {g.sun.m:g}, b {g.sun.b:g}, a_w {g.a_w:.4f}", size=1.9)
-    sh.text(x0 + 2, 19.6, "Designed with emachines.gears (ISO 6336 / ISO 1328-1 / ISO 21771)", size=1.6)
-    lab(345, 26, "Status"); sh.text(347, 19.8, info.status, size=1.9, weight="bold")
-    # row 10–18: scale, size, projection, sheet, date of issue
-    for xa in (270.0, 288.0, 330.0, 360.0):
-        sh.line([[xa, 10], [xa, 18]], lw=_THIN)
-    lab(x0, 18, "Scale"); sh.text(x0 + 2, 11.5, _scale_text(scale), size=2.6)
-    lab(270, 18, "Size"); sh.text(272, 11.5, "A3", size=2.6)
-    lab(288, 18, "Projection"); sh.text(290, 11.5, "ISO 128-30 E", size=1.8)
-    cxs, cys = 320.0, 13.5                                       # first-angle projection symbol (method E)
-    sh.circle((cxs - 4, cys), 1.8, lw=_THIN); sh.circle((cxs - 4, cys), 0.8, lw=_THIN)
-    sh.line([[cxs, cys - 1.0], [cxs + 5, cys - 1.8], [cxs + 5, cys + 1.8], [cxs, cys + 1.0], [cxs, cys - 1.0]], lw=_THIN)
-    lab(330, 18, "Sheet"); sh.text(332, 11.5, info.sheet_of(sheet) if sheet else "1 / 1", size=2.6)
-    lab(360, 18, "Date of issue"); sh.text(362, 11.5, info.issue_date or "—", size=2.4)
-    # revision table above the title block
-    revs = list(info.revisions)
-    yb = y1
-    rh = 3.6
-    top = yb + rh * (len(revs) + 1)
-    sh.ax.add_patch(Rectangle((x0, yb), x1 - x0, top - yb, fill=False, lw=_INK, ec="k"))
-    cols = (x0, 252.0, 274.0, 380.0)
-    for xa in cols[1:]:
-        sh.line([[xa, yb], [xa, top]], lw=_THIN)
-    y = top - rh
-    sh.line([[x0, y], [x1, y]], lw=_THIN)
-    for xa, hd in zip(cols, ("Rev", "Date", "Description", "By")):
-        sh.text(xa + 1, y + 1.0, hd, size=1.8, weight="bold")
-    for r in reversed(revs):
-        y -= rh
-        sh.line([[x0, y], [x1, y]], lw=_THIN * 0.6)
-        for xa, v in zip(cols, (r.rev, r.date, r.description, r.by)):
-            sh.text(xa + 1, y + 1.0, textwrap.shorten(str(v), 60), size=1.8)
+    title_block(sh, part, scale, info or DrawingInfo(), sheet, material, mass,
+                (f"Planetary stage i = {g.ratio:.4g}: {g.sun.z}/{g.planet.z}/{g.ring.z} ×{g.n_planets}, "
+                 f"m {g.sun.m:g}, b {g.sun.b:g}, a_w {g.a_w:.4f}",
+                 "Designed with emachines.gears (ISO 6336 / ISO 1328-1 / ISO 21771)"))
+
 
 # %% ../../nbs/gears/08_drawing.ipynb #ab899dc8
 _GEARS = ("sun", "planet", "ring")
@@ -1361,28 +1057,6 @@ def assembly_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Hou
     return sh.fig
 
 # %% ../../nbs/gears/08_drawing.ipynb #52a6dd92
-def _revolved(sh: _Sheet, segs, X, Y, pattern: str = "////") -> None:
-    "Section of a body of revolution given as annular segments: one hatched polygon above and one below the axis."
-    for sg in (1, -1):
-        P = []
-        for x0, x1, ri, ro in segs:
-            P += [[X(x0), Y(ro, sg)], [X(x1), Y(ro, sg)]]
-        for x0, x1, ri, ro in reversed(segs):
-            P += [[X(x1), Y(ri, sg)], [X(x0), Y(ri, sg)]]
-        sh.poly(P); sh.hatch(P, pattern)
-
-
-def _diam(sh: _Sheet, x: float, r: float, cy: float, text: str):
-    "Diameter dimension across the axis at sheet x."
-    sh.dim([x, cy - r], [x, cy + r], text, (0, 0))
-
-
-def _axial(sh: _Sheet, x_ref: float, xs: Sequence[tuple[float, str]], y: float, step: float = 7.0):
-    "Axial dimensions from the reference x_ref (datum face) to each x, stacked downward from y."
-    for k, (x, t) in enumerate(sorted(xs, key=lambda v: abs(v[0] - x_ref))):
-        sh.dim([x_ref, y], [x, y], t, (0, -k * step))
-
-
 def housing_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: HousingDesign | None = None) -> Figure:
     "A3 part drawing of the housing: section A–A with the ring seat, the bearing seats and the seal bore; end view."
     c = d.components
@@ -1575,116 +1249,18 @@ def part_drawing(d: PlanetaryDesign, part: str, info: DrawingInfo | None = None,
 
 
 def fai_list(fig: Figure) -> list[tuple[str, str]]:
-    "The toleranced characteristics recorded while a sheet was drawn: (characteristic, method)."
-    return list(getattr(fig, "fai", []))
-
-
-def _method(text: str, method: str) -> str:
-    if method:
-        return method
-    if any(k in text for k in ("cylindricity", "circularity", "flatness")):
-        return "form tester"
-    if any(k in text for k in ("position", "coaxiality", "perpendicularity", "parallelism", "runout")):
-        return "CMM"
-    if "Ø" in text and ("(" in text or "H7" in text or "k5" in text):
-        return "air gauge or bore/snap gauge"
-    if "×" in text and "°" in text:
-        return "optical comparator or chamfer gauge"
-    return "calliper or height gauge"
+    "The toleranced characteristics recorded while a sheet was drawn: (characteristic, method). See `drafting.export`."
+    return _export.fai_list(fig)
 
 
 def write_fai(fig: Figure, path: str, sheet: str, info: DrawingInfo | None = None) -> str:
-    "Write the first-article inspection template of a sheet (one row per characteristic) as CSV; returns the path."
-    info = info or DrawingInfo()
-    with open(path, "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["drawing", "revision", "char_no", "characteristic", "method", "measured", "result", "inspector", "date"])
-        for k, (t, m) in enumerate(fai_list(fig)):
-            w.writerow([info.part_number(sheet), info.revision, k + 1, t, _method(t, m), "", "", "", ""])
-    return path
+    "Write the first-article inspection template of a sheet as CSV (`drafting.export.write_fai`); returns the path."
+    return _export.write_fai(fig, path, sheet, info or DrawingInfo())
 
 
 def sheet_to_dxf(fig: Figure, path: str) -> str:
-    """
-    Write a drawing sheet as a DXF (R2010, mm, true size) with layers by line type: lines, circles, filled areas,
-    hatches (ANSI31), arrows and texts. Needs `ezdxf` (`pip install emachines[cad]`). Returns the path.
-    """
-    import ezdxf
-    from matplotlib.colors import to_rgba
-    from ezdxf.enums import TextEntityAlignment as TA
-    doc = ezdxf.new("R2010", setup=True, units=4)
-    doc.styles.add("DRAW", font="DejaVuSans.ttf")
-    for name, col, lt, lw in (("VISIBLE", 7, "CONTINUOUS", 50), ("THIN", 7, "CONTINUOUS", 25), ("CENTER", 1, "CENTER", 25),
-                              ("HIDDEN", 3, "DASHED", 25), ("HATCH", 8, "CONTINUOUS", 18), ("TEXT", 7, "CONTINUOUS", 25),
-                              ("DIM", 7, "CONTINUOUS", 18)):
-        doc.layers.add(name, color=col, linetype=lt, lineweight=lw)
-    msp = doc.modelspace()
-    ax = fig.axes[0]
-
-    def layer(ls_pattern, lw):
-        seq = ls_pattern[1] if ls_pattern and ls_pattern[1] else None
-        if seq and len(seq) >= 4:
-            return "CENTER"
-        if seq:
-            return "HIDDEN"
-        return "VISIBLE" if lw >= 0.45 else "THIN"
-
-    for ln in ax.lines:
-        P = np.asarray(ln.get_xydata(), float)
-        if len(P) >= 2:
-            msp.add_lwpolyline([tuple(p) for p in P], dxfattribs={"layer": layer(getattr(ln, "_unscaled_dash_pattern", None), ln.get_linewidth())})
-    ha_map = {("left", "baseline"): TA.LEFT, ("center", "baseline"): TA.CENTER, ("right", "baseline"): TA.RIGHT,
-              ("left", "bottom"): TA.BOTTOM_LEFT, ("center", "bottom"): TA.BOTTOM_CENTER, ("right", "bottom"): TA.BOTTOM_RIGHT,
-              ("left", "center"): TA.MIDDLE_LEFT, ("center", "center"): TA.MIDDLE_CENTER, ("right", "center"): TA.MIDDLE_RIGHT,
-              ("left", "top"): TA.TOP_LEFT, ("center", "top"): TA.TOP_CENTER, ("right", "top"): TA.TOP_RIGHT}
-    for k, p in enumerate(ax.patches):
-        if k == 0:
-            continue                                         # sheet background
-        V = p.get_patch_transform().transform(p.get_path().vertices)
-        ec, fc = to_rgba(p.get_edgecolor()), to_rgba(p.get_facecolor())
-        filled = p.get_fill() and fc[3] > 0 and fc[0] < 0.9
-        hatch = p.get_hatch()
-        plw = float(p.get_linewidth())
-        if isinstance(p, Circle):
-            if ec[3] > 0 and plw > 0:
-                msp.add_circle(tuple(p.center), p.radius, dxfattribs={"layer": "VISIBLE" if plw >= 0.45 else "THIN"})
-            continue
-        pts = [tuple(v) for v in V]
-        if filled:
-            hh = msp.add_hatch(color=8 if fc[0] > 0.3 else 7, dxfattribs={"layer": "HATCH"})
-            hh.paths.add_polyline_path(pts, is_closed=True)
-        if hatch:
-            hh = msp.add_hatch(dxfattribs={"layer": "HATCH"})
-            hh.set_pattern_fill("ANSI31", scale=0.5 if hatch.count("/") + hatch.count("\\") > 2 else 1.0,
-                                angle=90.0 if "\\" in hatch else 0.0)
-            hh.paths.add_polyline_path(pts, is_closed=True)
-        if ec[3] > 0 and plw > 0:
-            msp.add_lwpolyline(pts, close=True, dxfattribs={"layer": "VISIBLE" if plw >= 0.45 else "THIN"})
-    for t in ax.texts:
-        if isinstance(t, Annotation):
-            if t.arrow_patch is None:
-                continue
-            a, b = np.asarray(t.xy, float), np.asarray(t.xyann, float)   # head at a, tail at b
-            msp.add_line(tuple(b), tuple(a), dxfattribs={"layer": "DIM"})
-            style = str((t.arrowprops or {}).get("arrowstyle", "-|>"))
-            ends = [(a, b)] + ([(b, a)] if style.startswith("<|") else [])
-            for tip, tail in ends:
-                u = (tip - tail) / (np.linalg.norm(tip - tail) or 1)
-                n = np.array([-u[1], u[0]])
-                L, w = 1.8, 0.3
-                tri = [tuple(tip), tuple(tip - u * L + n * w), tuple(tip - u * L - n * w)]
-                hh = msp.add_hatch(color=7, dxfattribs={"layer": "DIM"})
-                hh.paths.add_polyline_path(tri, is_closed=True)
-            continue
-        s = t.get_text()
-        if not s:
-            continue
-        x, y = t.get_position()
-        size = float(t.get_fontsize()) * 0.3528
-        e = msp.add_text(s, height=size, rotation=t.get_rotation(), dxfattribs={"layer": "TEXT", "style": "DRAW"})
-        e.set_placement((x, y), align=ha_map.get((t.get_horizontalalignment(), t.get_verticalalignment()), TA.LEFT))
-    doc.saveas(path)
-    return path
+    "Write a drawing sheet as a true-size DXF R2010 (`drafting.export.sheet_to_dxf`); needs `ezdxf`. Returns the path."
+    return _export.sheet_to_dxf(fig, path)
 
 
 def save_drawings(d: PlanetaryDesign, folder: str, formats: tuple[str, ...] = ("pdf",), combined: bool = True,

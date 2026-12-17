@@ -6,6 +6,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- `emachines.drafting`: the drawing and CAD tools shared by every emachines drawing, moved out of `gears` so the
+  motor and actuator drawings can use them. `drafting.sheet`: `Sheet` (A3 at true size), `scale_for`, `table`,
+  `notes`, `title_block`, `revolved`, `diam`, `axial`, `DrawingInfo` and `Revision`; `drafting.export`:
+  `sheet_to_dxf`, `fai_list`, `write_fai`; `drafting.cad`: `prism`, `cyl`, `turned`, `ring_of_holes`, `cut_away`,
+  `render_solids` (now with a `colours` palette) and `has_cadquery`. The gear drawings, STEP files and renders are
+  unchanged (`gears.DrawingInfo` is `drafting.DrawingInfo` with the planetary set's defaults).
 - `emachines.actuator` (phase 1a of the motor + planetary actuator work): couples a fixed motor and a single-stage
   planetary into an actuator, stacked layout, SI units at the interface.
   - `MotorCharacteristic`: a motor from datasheet numbers (kv, kt, currents, voltage, envelope, mass, inertia), with

@@ -10,75 +10,28 @@ import numpy as np
 
 from .involute import span_teeth
 from .manufacturing import iso1328_tolerances
+from ..drafting.sheet import Revision as _Revision, DrawingInfo as _DrawingInfo
 from .design import PlanetaryDesign
 
 # %% auto #0
-__all__ = ['SHEET_ORDER', 'C_GAMMA', 'Revision', 'DrawingInfo', 'FlankModification', 'flank_modifications', 'planet_phasing',
+__all__ = ['SHEET_ORDER', 'Revision', 'C_GAMMA', 'DrawingInfo', 'FlankModification', 'flank_modifications', 'planet_phasing',
            'inspection_notes']
 
 # %% ../../nbs/gears/09_release.ipynb #8772305c
 SHEET_ORDER = ("assembly", "sun", "planet", "ring", "pin", "carrier", "housing", "cover")
 
-
-@dataclass(frozen=True)
-class Revision:
-    "One line of the revision table: index, date (ISO 8601), what changed, and who changed it."
-    rev: str
-    date: str
-    description: str
-    by: str = ""
+Revision = _Revision                 # one line of the revision table (`drafting.Revision`)
 
 
 @dataclass(frozen=True)
-class DrawingInfo:
+class DrawingInfo(_DrawingInfo):
     """
-    Title block inputs of a drawing set (ISO 7200).
-
-    company        : owner of the drawings
-    project        : project or product name (second title line)
-    prefix         : drawing number prefix for sheets without an explicit number
-    part_numbers   : {sheet: drawing number}, overrides the generated numbers
-    revisions      : revision history, oldest first; the last one is the current revision
-    drawn, checked, approved : (name, ISO date); an empty name leaves the field open
-    general_tolerances : general tolerance note (ISO 2768 / ISO 22081)
-    surface_default    : default surface texture of all surfaces not marked otherwise (ISO 1302 / ISO 21920)
-    edges              : default edge condition (ISO 13715)
+    Title block inputs of a gear drawing set: `drafting.DrawingInfo` with the planetary set's defaults
+    (project, drawing number prefix and the sheet order `SHEET_ORDER`). See `drafting.DrawingInfo` for the fields.
     """
-    company: str = ""
     project: str = "Planetary gear stage"
     prefix: str = "PG"
-    part_numbers: dict = field(default_factory=dict)
-    revisions: tuple = (Revision("A", "", "First issue"),)
-    drawn: tuple = ("", "")
-    checked: tuple = ("", "")
-    approved: tuple = ("", "")
-    general_tolerances: str = "ISO 2768-mK"
-    surface_default: str = "Ra 3.2"
-    edges: str = "ISO 13715: external edges −0.1…−0.3, internal edges +0.1…+0.3"
-
-    def part_number(self, sheet: str) -> str:
-        "Drawing (part) number of a sheet."
-        if sheet in self.part_numbers:
-            return str(self.part_numbers[sheet])
-        i = SHEET_ORDER.index(sheet) if sheet in SHEET_ORDER else len(SHEET_ORDER)
-        return f"{self.prefix}-{100 + 10 * i:03d}"
-
-    @property
-    def revision(self) -> str:
-        return self.revisions[-1].rev if self.revisions else "–"
-
-    @property
-    def issue_date(self) -> str:
-        return self.revisions[-1].date if self.revisions else ""
-
-    @property
-    def status(self) -> str:
-        return "RELEASED" if (self.checked[0] and self.approved[0]) else "NOT RELEASED — FOR REVIEW"
-
-    def sheet_of(self, sheet: str, sheets: tuple = SHEET_ORDER) -> str:
-        "'Sheet n of N' text of a sheet within the set `sheets`."
-        n = sheets.index(sheet) + 1 if sheet in sheets else 1
-        return f"{n} / {len(sheets)}"
+    sheet_order: tuple = SHEET_ORDER
 
 # %% ../../nbs/gears/09_release.ipynb #cc980739
 C_GAMMA = 20.0          # mesh stiffness c_γ [N/(mm·µm)], ISO 6336-1 value for steel spur gears
