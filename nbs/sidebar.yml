@@ -104,10 +104,12 @@ website:
             contents:
               - motors/spm_design/01_requirements.ipynb
               - motors/spm_design/02_sizing.ipynb
-              - motors/spm_design/03_performance.ipynb
-              - motors/spm_design/04_design.ipynb
-              - motors/spm_design/05_verify.ipynb
-              - motors/spm_design/06_api.ipynb
+              - motors/spm_design/03_motor.ipynb
+              - motors/spm_design/04_performance.ipynb
+              - motors/spm_design/05_design.ipynb
+              - motors/spm_design/06_spm_mec.ipynb
+              - motors/spm_design/07_verify.ipynb
+              - motors/spm_design/08_api.ipynb
       - section: transformer
         contents:
           - transformer/01_single_phase.ipynb

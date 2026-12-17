@@ -13,7 +13,7 @@ from ..gears.housing import HousingDesign, design_housing, part_mass, input_iner
 from ..gears.efficiency import stage_efficiency
 from ..gears.rating import RatingInputs, PlanetaryRating, rate_planetary
 from ..gears.components import rim_thicknesses
-from ..motors.spm_design.performance import SPMDesign
+from ..motors.spm_design.motor import SPMMotor
 
 ARCMIN = math.pi / (180 * 60)   # rad per arcminute
 
@@ -29,7 +29,7 @@ class MotorCharacteristic:
 
     A DC-equivalent model: torque = kt · current, speed = kv · (v_dc − current · resistance), as on a
     BLDC/actuator datasheet. It is built from datasheet numbers, so a motor fixed here is not searched;
-    the motor design template (phase 1c) will build the same object from an `SPMDesign`.
+    the motor design template (phase 1c) will build the same object from an `SPMMotor`.
 
     name           : label for reports
     kv             : speed constant [rpm/V]
@@ -101,7 +101,7 @@ class MotorCharacteristic:
         return max(self.kv * (self.v_dc - drop), 0.0)
 
     @classmethod
-    def from_spm(cls, d: SPMDesign, shaft_d: float = 0.008, end_length: float = 0.004, structure_mass: float = 0.0,
+    def from_spm(cls, d: SPMMotor, shaft_d: float = 0.008, end_length: float = 0.004, structure_mass: float = 0.0,
                  structure_inertia: float = 0.0, drag_torque: float = 0.0, name: str | None = None) -> "MotorCharacteristic":
         """
         The DC-equivalent of a designed surface-magnet motor (see the theory above). `shaft_d` is the shaft that

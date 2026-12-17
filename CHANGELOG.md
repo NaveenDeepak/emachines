@@ -30,18 +30,22 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   - `radial_build`: `mec.SPMGeometry` from the outside diameter with tooth, yokes and magnet sized for their flux
     densities; `carter_factor`, `gap_flux_density`, `slot_area`; `equivalent_stator` so resistance and inductance
     come from `inductance`.
-  - `evaluate_spm` → `SPMDesign`: ψm, kt, R, Ls, rated and peak current, masses, rotor inertia, checks;
-    `max_torque` (torque–speed envelope with field weakening), `operating_point`, `losses`, `efficiency`,
-    `datasheet`.
+  - `SPMMotor` (`motor`): one designed motor with ψm, kt, R, Ls, rated and peak current, masses, rotor inertia
+    and checks; `max_torque` (torque–speed envelope with field weakening), `operating_point`, `losses`,
+    `efficiency`, `datasheet`.
+  - `evaluate_spm` (`performance`): builds an `SPMMotor` from a geometry and the turns per coil.
   - `design_spm`: search over slot/pole, magnet thickness, tooth depth (and split ratio for an inner rotor), with
     the stack length and turns solved per candidate. Worked example for the AK70-9 motor duty.
-- `motors.spm_design.verify` (phase 1c-ii): `mec_check` checks a design with `mec.SPMMotorMEC` (flux linkage,
+- `motors.spm_design.spm_mec` (phase 1c-ii): `mec_model` builds the `mec.SPMMotorMEC` of an `SPMMotor` and
+  `solve_spm_mec` returns an `SPMMECResult` (flux linkage, Ld, Lq, peak torque with saturation, and the model
+  for further solves). It is the only part of `spm_design` that uses `emachines.mec`.
+- `motors.spm_design.verify` (phase 1c-ii): `mec_check` checks a design with `solve_spm_mec` (flux linkage,
   incremental Ld/Lq, peak torque with cross-saturation) and returns correction factors and a trusted flag;
   `design_spm_verified` runs the analytical search, checks the shortlist and feeds the median corrections back
   until the shortlist is trusted (`VerifiedSearch`, `TOL`). `Lamination.bh` / `permeability` give the MEC its
   B–H curve; `evaluate_spm`, `size_candidate` and `design_spm` take `corrections`.
 - `actuator.MotorCharacteristic.from_spm` (phase 1c-ii): DC-equivalent of a designed motor. `design_actuator`
-  takes a fixed `MotorCharacteristic` or `SPMDesign`, or an `SPMRequirements` template to search the motor and
+  takes a fixed `MotorCharacteristic` or `SPMMotor`, or an `SPMRequirements` template to search the motor and
   the gearbox together (`motor_candidates`, optional MEC verification).
 ### Changed
 - `actuator.GearboxCharacteristic` uses `stage_efficiency` and `input_inertia` (was the tooth-count estimate and an

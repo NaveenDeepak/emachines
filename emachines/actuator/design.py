@@ -12,7 +12,7 @@ from ..gears.housing import design_housing
 from .interface import MotorCharacteristic, GearboxCharacteristic, ARCMIN
 from .system import ActuatorRequirements, ActuatorDesign, evaluate_actuator
 from ..motors.spm_design.requirements import SPMRequirements
-from ..motors.spm_design.performance import SPMDesign
+from ..motors.spm_design.motor import SPMMotor
 from ..motors.spm_design.design import design_spm
 from ..motors.spm_design.verify import design_spm_verified
 
@@ -93,12 +93,12 @@ def motor_candidates(req: ActuatorRequirements, template: SPMRequirements, ratio
     return [MotorCharacteristic.from_spm(d, **from_spm) for d in ds[:n_motors]]
 
 
-def design_actuator(req: ActuatorRequirements, motor: MotorCharacteristic | SPMDesign | SPMRequirements,
+def design_actuator(req: ActuatorRequirements, motor: MotorCharacteristic | SPMMotor | SPMRequirements,
                     max_results: int = 10, per_ratio: int = 5, motors_per_ratio: int = 3, verify: bool = False,
                     motor_options: dict | None = None) -> list[ActuatorDesign]:
     """
     Actuator search. `motor` is
-    * a `MotorCharacteristic` (datasheet) or an `SPMDesign` (designed motor): fixed; only the transmission is
+    * a `MotorCharacteristic` (datasheet) or an `SPMMotor` (designed motor): fixed; only the transmission is
       searched;
     * an `SPMRequirements` template: the motor is searched as well, `motors_per_ratio` motors per ratio,
       MEC-verified if `verify`.
@@ -106,7 +106,7 @@ def design_actuator(req: ActuatorRequirements, motor: MotorCharacteristic | SPMD
     the passing actuators are ranked by `req.rank_by` (then mass). `motor_options` go to `from_spm`.
     """
     opts = motor_options or {}
-    if isinstance(motor, SPMDesign):
+    if isinstance(motor, SPMMotor):
         motor = MotorCharacteristic.from_spm(motor, **opts)
     found: list[ActuatorDesign] = []
     for ratio in req.ratios:
