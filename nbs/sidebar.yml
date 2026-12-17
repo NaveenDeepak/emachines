@@ -106,7 +106,8 @@ website:
               - motors/spm/02_sizing.ipynb
               - motors/spm/03_performance.ipynb
               - motors/spm/04_design.ipynb
-              - motors/spm/05_api.ipynb
+              - motors/spm/05_verify.ipynb
+              - motors/spm/06_api.ipynb
       - section: transformer
         contents:
           - transformer/01_single_phase.ipynb

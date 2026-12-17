@@ -11,9 +11,13 @@ from ..gears.housing import design_housing
 
 from .interface import MotorCharacteristic, GearboxCharacteristic, ARCMIN
 from .system import ActuatorRequirements, ActuatorDesign, evaluate_actuator
+from ..motors.spm.requirements import SPMRequirements
+from ..motors.spm.performance import SPMDesign
+from ..motors.spm.design import design_spm
+from ..motors.spm.verify import design_spm_verified
 
 # %% auto #0
-__all__ = ['RANK_KEYS', 'gearbox_candidates', 'design_actuator', 'od_sweep', 'report_markdown']
+__all__ = ['RANK_KEYS', 'gearbox_candidates', 'motor_candidates', 'design_actuator', 'od_sweep', 'report_markdown']
 
 # %% ../../nbs/actuator/03_design.ipynb #d9ca650c
 RANK_KEYS = {"mass": lambda a: a.mass, "length": lambda a: a.length, "inertia": lambda a: a.inertia_out,
@@ -66,22 +70,52 @@ def gearbox_candidates(req: ActuatorRequirements, motor: MotorCharacteristic, ra
     return out
 
 # %% ../../nbs/actuator/03_design.ipynb #b379bded
-def design_actuator(req: ActuatorRequirements, motor: MotorCharacteristic, max_results: int = 10,
-                    per_ratio: int = 5) -> list[ActuatorDesign]:
+def _transmission(req: ActuatorRequirements, motor: MotorCharacteristic, ratio: float, per_ratio: int) -> list[ActuatorDesign]:
+    "Motor screen and gearbox search for one ratio with a fixed motor."
+    if motor.T_peak * ratio < req.peak_torque or motor.T_rated * ratio < req.continuous_torque:
+        return []                                      # not even a loss-free gearbox would do
+    if motor.speed_at(req.continuous_torque / ratio) / ratio < req.speed:
+        return []
+    return gearbox_candidates(req, motor, ratio, per_ratio)
+
+
+def motor_candidates(req: ActuatorRequirements, template: SPMRequirements, ratio: float, n_motors: int = 3,
+                     verify: bool = False, eta: float = 0.97, **from_spm) -> list[MotorCharacteristic]:
     """
-    Transmission search with a fixed motor: for every target ratio, check that the motor can reach the
-    torque and speed at all, search the planetary stages that fit the envelope, put each with the motor in
-    the layout, and return the passing actuators ranked by `req.rank_by` (then mass).
+    The best `n_motors` motors for one ratio: the motor duty from the actuator duty (see the theory above),
+    `motors.spm.design_spm` (or `design_spm_verified`), each turned into a `MotorCharacteristic` with
+    `from_spm` (`from_spm` keyword arguments: shaft_d, end_length, structure_mass, ...).
     """
+    od = req.envelope_od - 2 * (req.layout.housing_wall + req.layout.rotor_clearance)
+    mreq = replace(template, T_rated=req.continuous_torque / (ratio * eta), T_peak=req.peak_torque / (ratio * eta),
+                   n_rated=req.speed * ratio, od=min(template.od, od))
+    ds = design_spm_verified(mreq, shortlist=n_motors).designs if verify else design_spm(mreq, max_results=n_motors)
+    return [MotorCharacteristic.from_spm(d, **from_spm) for d in ds[:n_motors]]
+
+
+def design_actuator(req: ActuatorRequirements, motor: MotorCharacteristic | SPMDesign | SPMRequirements,
+                    max_results: int = 10, per_ratio: int = 5, motors_per_ratio: int = 3, verify: bool = False,
+                    motor_options: dict | None = None) -> list[ActuatorDesign]:
+    """
+    Actuator search. `motor` is
+    * a `MotorCharacteristic` (datasheet) or an `SPMDesign` (designed motor): fixed; only the transmission is
+      searched;
+    * an `SPMRequirements` template: the motor is searched as well, `motors_per_ratio` motors per ratio,
+      MEC-verified if `verify`.
+    For every ratio the motor screen, the planetary stages that fit the envelope and the layout checks are run;
+    the passing actuators are ranked by `req.rank_by` (then mass). `motor_options` go to `from_spm`.
+    """
+    opts = motor_options or {}
+    if isinstance(motor, SPMDesign):
+        motor = MotorCharacteristic.from_spm(motor, **opts)
     found: list[ActuatorDesign] = []
-    if req.layout.motor_can_od(motor) > req.envelope_od + 1e-12:
-        return found                                   # the motor alone is wider than the envelope
     for ratio in req.ratios:
-        if motor.T_peak * ratio < req.peak_torque or motor.T_rated * ratio < req.continuous_torque:
-            continue                                   # not even a loss-free gearbox would do
-        if motor.speed_at(req.continuous_torque / ratio) / ratio < req.speed:
-            continue
-        found += gearbox_candidates(req, motor, ratio, per_ratio)
+        motors = motor_candidates(req, motor, ratio, motors_per_ratio, verify, **opts) \
+            if isinstance(motor, SPMRequirements) else [motor]
+        for m in motors:
+            if req.layout.motor_can_od(m) > req.envelope_od + 1e-12:
+                continue                               # the motor alone is wider than the envelope
+            found += _transmission(req, m, ratio, per_ratio)
     key = RANK_KEYS[req.rank_by]
     found.sort(key=lambda a: (key(a), a.mass))
     return found[:max_results]

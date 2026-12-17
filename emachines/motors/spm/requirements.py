@@ -6,9 +6,11 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+import numpy as np
+
 from ...magnetics.iron_loss import bertotti
 from ...magnetics.pm_materials import MAGNET_LIBRARY, MagnetGrade
-from ...mec.material import MU0
+from ...mec.material import MU0, SplinePermeabilityModel
 
 RHO_CU = 8900.0          # copper density [kg/m³]
 RHO_MAGNET = 7500.0      # sintered NdFeB density [kg/m³]
@@ -28,6 +30,8 @@ class Lamination:
     B_tooth_max, B_yoke_max: open-circuit design limits for the tooth and yoke flux density [T]
     k_h, k_e, k_a          : Bertotti coefficients (`magnetics.bertotti`, α = 1, β = 2) [W/kg]
     stacking               : stacking factor (iron share of the stack length)
+    bh                     : ((H [A/m], ...), (B [T], ...)) magnetisation curve for the MEC; None: a generic
+                             non-oriented curve, B = μ0 H + 1.75 H / (120 + H)
     """
     name: str
     thickness: float
@@ -39,10 +43,20 @@ class Lamination:
     k_a: float
     stacking: float = 0.95
     source: str = ""
+    bh: tuple | None = None
 
     def loss_density(self, f, B):
         "Iron loss density [W/kg] at frequency `f` [Hz] and peak flux density `B` [T] (Bertotti)."
         return bertotti(f, B, self.k_h, self.k_e, self.k_a)["total"]
+
+    def permeability(self) -> SplinePermeabilityModel:
+        "Nonlinear B–H model of the sheet for `mec.SPMMotorMEC`."
+        if self.bh is None:
+            H = np.r_[0, np.geomspace(20, 2e5, 40)]
+            B = MU0 * H + 1.75 * H / (120 + H)
+        else:
+            H, B = (np.asarray(v, float) for v in self.bh)
+        return SplinePermeabilityModel(H, B)
 
 
 LAMINATIONS = {

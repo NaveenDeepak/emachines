@@ -28,7 +28,7 @@ def gap_flux_density(Br: float, mu_rec: float, t_m: float, g: float, k_C: float 
     return k_leak * Br * t_m / (t_m + mu_rec * k_C * g)
 
 # %% ../../../nbs/motors/spm/02_sizing.ipynb #03a5185b
-def radial_build(req: SPMRequirements, Q: int, P: int, t_m: float, split: float, depth: float,
+def radial_build(req: SPMRequirements, Q: int, P: int, t_m: float, split: float | None, depth: float,
                  L: float = 1.0) -> SPMGeometry:
     """
     Radial layout from the outside diameter inward (outer rotor) or outward (inner rotor), with every
@@ -42,7 +42,9 @@ def radial_build(req: SPMRequirements, Q: int, P: int, t_m: float, split: float,
     st, R_o = req.steel, req.od / 2
     # outer rotor: the gap radius follows from the OD and the rotor build (two passes settle it);
     # inner rotor: it is split · R_o
-    r_g = R_o - t_m - req.g / 2 - 1e-3 if req.rotor == "outer" else split * R_o
+    if req.rotor == "inner" and split is None:
+        raise ValueError("an inner rotor needs a split ratio")
+    r_g = R_o - t_m - req.g / 2 - 1e-3 if req.rotor == "outer" else (split or 0.0) * R_o
     g_e = req.g + t_m / req.mu_rec
     for _ in range(2 if req.rotor == "outer" else 1):
         tau_s, tau_p = 2 * math.pi * r_g / Q, 2 * math.pi * r_g / P

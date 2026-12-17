@@ -35,6 +35,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
     `datasheet`.
   - `design_spm`: search over slot/pole, magnet thickness, tooth depth (and split ratio for an inner rotor), with
     the stack length and turns solved per candidate. Worked example for the AK70-9 motor duty.
+- `motors.spm.verify` (phase 1c-ii): `mec_check` checks a design with `mec.SPMMotorMEC` (flux linkage,
+  incremental Ld/Lq, peak torque with cross-saturation) and returns correction factors and a trusted flag;
+  `design_spm_verified` runs the analytical search, checks the shortlist and feeds the median corrections back
+  until the shortlist is trusted (`VerifiedSearch`, `TOL`). `Lamination.bh` / `permeability` give the MEC its
+  B–H curve; `evaluate_spm`, `size_candidate` and `design_spm` take `corrections`.
+- `actuator.MotorCharacteristic.from_spm` (phase 1c-ii): DC-equivalent of a designed motor. `design_actuator`
+  takes a fixed `MotorCharacteristic` or `SPMDesign`, or an `SPMRequirements` template to search the motor and
+  the gearbox together (`motor_candidates`, optional MEC verification).
 ### Changed
 - `actuator.GearboxCharacteristic` uses `stage_efficiency` and `input_inertia` (was the tooth-count estimate and an
   annulus approximation) and gains `efficiency_at`, `lubricant` and `drag_torque_in`.

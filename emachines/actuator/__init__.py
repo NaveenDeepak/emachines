@@ -23,6 +23,7 @@ from emachines.actuator.system import (
 from emachines.actuator.design import (
     RANK_KEYS,
     gearbox_candidates,
+    motor_candidates,
     design_actuator,
     od_sweep,
     report_markdown,
@@ -43,6 +44,7 @@ __all__ = [
     'evaluate_actuator',
     'RANK_KEYS',
     'gearbox_candidates',
+    'motor_candidates',
     'design_actuator',
     'od_sweep',
     'report_markdown',
