@@ -9,7 +9,8 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from ..gears.design import PlanetaryDesign
-from ..gears.housing import HousingDesign, design_housing, part_mass
+from ..gears.housing import HousingDesign, design_housing, part_mass, input_inertia
+from ..gears.efficiency import stage_efficiency
 from ..gears.rating import RatingInputs, PlanetaryRating, rate_planetary
 from ..gears.components import rim_thicknesses
 
@@ -151,13 +152,15 @@ class GearboxCharacteristic:
 
     ratio                  : input speed / output speed
     T_rated, T_peak        : output torque capacity [N·m] for the rated life and for short peaks (static)
-    eta, eta_back          : forward (motor drives) and backward (output drives) efficiency
-    inertia_in             : gearbox inertia referred to the input (sun) [kg·m²]
+    eta, eta_back          : forward (motor drives) and backward (output drives) efficiency at the rated
+                             point (`gears.stage_efficiency`); `efficiency_at` gives any other point
+    inertia_in             : gearbox inertia referred to the input (sun) [kg·m²] (`gears.input_inertia`)
     mass                   : mass of gears, carrier, pins, housing and cover [kg] (bought parts excluded)
     backlash               : carrier angular backlash, maximum [rad]
     od, length             : housing OD and axial length from the motor-side face to the output face [m]
     shaft_d                : input shaft diameter at the sun [m]
     planetary, housing     : the underlying gears objects
+    lubricant, drag_torque_in : lubricant key of `gears.LUBRICANTS` and load-independent drag at the sun [N·m]
     """
     ratio: float
     T_rated: float
@@ -172,17 +175,21 @@ class GearboxCharacteristic:
     shaft_d: float
     planetary: PlanetaryDesign = field(repr=False)
     housing: HousingDesign = field(repr=False)
+    lubricant: str = "grease"
+    drag_torque_in: float = 0.0
 
     @classmethod
     def from_planetary(cls, d: PlanetaryDesign, h: HousingDesign | None = None, T_peak: float | None = None,
-                       mu: float = 0.06) -> "GearboxCharacteristic":
+                       lubricant: str = "grease", drag_torque_in: float = 0.0) -> "GearboxCharacteristic":
         """
         Characterise a design. `T_peak` is the output peak torque used for the static rating
         (default: the rated torque); the capacities are scaled from the ratings at those torques.
+        The efficiencies are those at the rated torque and input speed of the design's requirement.
         """
         h = design_housing(d) if h is None else h
         g, c, req = d.gears, d.components, d.req
-        eta, eta_b = planetary_efficiency(g.sun.z, g.planet.z, g.ring.z, mu)
+        e = stage_efficiency(g, req.torque_out, req.n_in, lubricant, drag_torque_in=drag_torque_in)
+        eta, eta_b = e.eta, e.eta_back
         T_rated = _capacity(req.torque_out, d.rating)
         Tp = req.torque_out if T_peak is None else T_peak
         rims = rim_thicknesses(g, req.component_inputs(), planet_bore=c.bearing["Ew"])
@@ -195,17 +202,18 @@ class GearboxCharacteristic:
         m = {p: part_mass(d, h, p) for p in ("sun", "planet", "ring", "pin", "carrier", "housing", "cover")}
         N = g.n_planets
         mass = m["sun"] + m["ring"] + m["carrier"] + m["housing"] + m["cover"] + N * (m["planet"] + m["pin"])
-        ann = lambda mass_, ro, ri: 0.5 * mass_ * ((ro * mm) ** 2 + (ri * mm) ** 2)
-        hub = c.sun_hub
-        J_sun = ann(m["sun"], g.sun.d / 2, 0.0 if hub["joint"] == "integral" else hub["shaft_d"] / 2)
-        J_pl = ann(m["planet"], g.planet.d / 2, c.bearing["Ew"] / 2)
-        J_c = ann(m["carrier"], c.carrier["plate_d"] / 2, 0.0) + N * (m["planet"] + m["pin"]) * (g.a_w * mm) ** 2
-        sp = g.speeds(1.0)
-        J_in = J_sun + N * J_pl * sp["planet_abs"] ** 2 + J_c * sp["carrier"] ** 2
+        J_in = input_inertia(d, h)
         length = (h.x["hub_end"] - h.x["cover_x0"]) * mm
         return cls(ratio=g.ratio, T_rated=T_rated, T_peak=T_peak_cap, eta=eta, eta_back=eta_b, inertia_in=J_in,
                    mass=mass, backlash=carrier_backlash(d), od=h.housing["D"] * mm, length=length,
-                   shaft_d=hub["shaft_d"] * mm, planetary=d, housing=h)
+                   shaft_d=c.sun_hub["shaft_d"] * mm, planetary=d, housing=h, lubricant=lubricant,
+                   drag_torque_in=drag_torque_in)
+
+    def efficiency_at(self, torque_out: float, n_out: float) -> tuple[float, float]:
+        "(forward, backward) efficiency at an output torque [N·m] and output speed [rpm]."
+        e = stage_efficiency(self.planetary.gears, torque_out, n_out * self.ratio, self.lubricant,
+                             drag_torque_in=self.drag_torque_in)
+        return e.eta, e.eta_back
 
     def label(self) -> str:
         return (f"i = {self.ratio:.3f}, {self.T_rated:.1f}/{self.T_peak:.1f} N·m, η {self.eta:.3f}, "

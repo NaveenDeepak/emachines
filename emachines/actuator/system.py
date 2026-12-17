@@ -70,7 +70,8 @@ class ActuatorRequirements:
     layout           : StackedLayout
     gear_options     : further `gears.PlanetaryRequirements` fields; by default the sun is cut on the motor
                        shaft, the pins are cantilevered from one carrier plate and the housing is aluminium
-    mu               : flank friction coefficient for the efficiency estimate
+    lubricant        : key of `gears.LUBRICANTS` for the gearbox efficiency
+    gearbox_drag     : load-independent gearbox drag (bearings, seals, churning) at the sun [N·m]
     rank_by          : 'mass', 'length', 'inertia', 'backlash' or 'efficiency'
     """
     T_rated: float
@@ -83,7 +84,8 @@ class ActuatorRequirements:
     ratios: tuple[float, ...] = (4, 5, 6, 7, 8, 9, 10)
     layout: StackedLayout = field(default_factory=StackedLayout)
     gear_options: dict = field(default_factory=lambda: dict(ACTUATOR_GEAR_OPTIONS))
-    mu: float = 0.06
+    lubricant: str = "grease"
+    gearbox_drag: float = 0.0
     rank_by: str = "mass"
 
     def __post_init__(self):

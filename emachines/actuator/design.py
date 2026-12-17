@@ -56,7 +56,8 @@ def gearbox_candidates(req: ActuatorRequirements, motor: MotorCharacteristic, ra
             continue
         if not h.ok:
             continue
-        gb = GearboxCharacteristic.from_planetary(d, h, T_peak=req.peak_torque, mu=req.mu)
+        gb = GearboxCharacteristic.from_planetary(d, h, T_peak=req.peak_torque, lubricant=req.lubricant,
+                                                  drag_torque_in=req.gearbox_drag)
         a = evaluate_actuator(motor, gb, req)
         if a.ok:
             out.append(a)

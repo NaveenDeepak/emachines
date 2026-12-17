@@ -124,6 +124,16 @@ from emachines.gears.release import (
     planet_phasing,
     inspection_notes,
 )
+from emachines.gears.efficiency import (
+    Lubricant,
+    LUBRICANTS,
+    addendum_contact_ratios,
+    mesh_loss_factor,
+    mean_friction,
+    StageEfficiency,
+    stage_efficiency,
+    efficiency_map,
+)
 from emachines.gears.housing import (
     BALL_BEARINGS,
     DIN471,
@@ -134,6 +144,8 @@ from emachines.gears.housing import (
     design_housing,
     segments,
     part_mass,
+    part_inertia,
+    input_inertia,
     assembly_parts,
 )
 from emachines.gears.cad import (
@@ -178,7 +190,9 @@ __all__ = [
     'SHEET_ORDER', 'C_GAMMA', 'Revision', 'DrawingInfo', 'FlankModification', 'flank_modifications', 'planet_phasing',
     'inspection_notes',
     'BALL_BEARINGS', 'DIN471', 'DIN472', 'SHAFT_SEALS', 'ISO4762_LENGTHS', 'HousingDesign', 'design_housing', 'segments',
-    'part_mass', 'assembly_parts',
+    'part_mass', 'part_inertia', 'input_inertia', 'assembly_parts',
+    'Lubricant', 'LUBRICANTS', 'addendum_contact_ratios', 'mesh_loss_factor', 'mean_friction',
+    'StageEfficiency', 'stage_efficiency', 'efficiency_map',
     'CAD_PARTS', 'has_cadquery', 'planet_poses', 'part_solid', 'bought_parts', 'assembly', 'save_step',
     'SUB_ASSEMBLIES', 'placed_parts', 'sub_assembly', 'cut_away', 'render_solids', 'render_parts', 'render_sub_assemblies',
     'render_unit', 'save_renders', 'verification_checks',
