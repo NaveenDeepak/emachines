@@ -40,10 +40,13 @@ def _rotor_inertia(G: SPMGeometry, masses: dict) -> float:
 
 # %% ../../../nbs/motors/spm_design/04_performance.ipynb #523a61bc
 def evaluate_spm(req: SPMRequirements, G: SPMGeometry, turns: int, parallel_paths: int = 1,
-                 i_rated: float | None = None, i_peak: float | None = None) -> SPMMotor:
+                 i_rated: float | None = None, i_peak: float | None = None,
+                 corrections: dict | None = None) -> SPMMotor:
     """
     Analytical model of one motor: geometry `G` with a tooth-coil winding of `turns` per coil.
-    The currents default to those at the requirement's current densities.
+    The currents default to those at the requirement's current densities. `corrections` scales the
+    analytical flux linkage ('psi') and inductance ('L') and sets the peak-torque factor ('peak'),
+    as found by the MEC (`motors.spm_design.verify`).
     """
     w = WindingPattern.concentrated(G.Q, G.P, turns=turns, parallel_paths=parallel_paths)
     kw1 = float(w.check()["kw1"])
@@ -61,6 +64,8 @@ def evaluate_spm(req: SPMRequirements, G: SPMGeometry, turns: int, parallel_path
     assert si.resistance is not None
     R = float(si.resistance[0])
     Ls = float(si.positive())
+    c = dict(corrections or {})
+    psi_m, Ls = psi_m * c.get("psi", 1.0), Ls * c.get("L", 1.0)
     mlt = float(mean_turn_length(w, sta, end)[0])
     l_end = req.l_ext + A / (G.h_t - G.h_tip) / 2                 # straight leg + half the coil bundle
     a_cu = req.fill * A / 2 / turns                               # copper area of one conductor
@@ -68,7 +73,8 @@ def evaluate_spm(req: SPMRequirements, G: SPMGeometry, turns: int, parallel_path
     i_p = math.sqrt(2) * req.J_peak * a_cu * parallel_paths if i_peak is None else i_peak
     m = _masses(G, req, A, mlt)
     d = SPMMotor(req=req, geometry=G, winding=w, turns=turns, kw1=kw1, B_g=B_g, psi_m=psi_m, R=R, Ls=Ls,
-                  A_slot=A, l_end=l_end, i_rated=i_r, i_peak=i_p, masses=m, inertia=_rotor_inertia(G, m))
+                  A_slot=A, l_end=l_end, i_rated=i_r, i_peak=i_p, masses=m, inertia=_rotor_inertia(G, m),
+                  model="analytical, MEC-corrected" if c else "analytical", corrections=c)
     d.checks = spm_checks(d)
     return d
 
@@ -77,7 +83,7 @@ def spm_checks(d: SPMMotor) -> list:
     "(name, ok, text) for every requirement."
     req = d.req
     T_r = d.max_torque(req.n_rated, d.i_rated)
-    T_p = req.peak_linearity * d.max_torque(req.n_peak, d.i_peak)
+    T_p = d.peak_factor * d.max_torque(req.n_peak, d.i_peak)
     out = [("rated torque at n_rated", T_r >= req.T_rated * (1 - 1e-9), f"{T_r:.3f} N·m at {req.n_rated:.0f} rpm (need ≥ {req.T_rated:g})"),
            ("peak torque", T_p >= req.T_peak * (1 - 1e-9), f"{T_p:.3f} N·m (need ≥ {req.T_peak:g})"),
            ("outside diameter", d.od <= req.od + 1e-9, f"{d.od * 1e3:.2f} mm (need ≤ {req.od * 1e3:g})"),

@@ -13,6 +13,7 @@ from ..gears.housing import HousingDesign, design_housing, part_mass, input_iner
 from ..gears.efficiency import stage_efficiency
 from ..gears.rating import RatingInputs, PlanetaryRating, rate_planetary
 from ..gears.components import rim_thicknesses
+from ..motors.spm_design.motor import SPMMotor
 
 ARCMIN = math.pi / (180 * 60)   # rad per arcminute
 
@@ -98,6 +99,27 @@ class MotorCharacteristic:
             return 0.0
         drop = 0.0 if self.resistance is None else torque / self.kt * self.resistance
         return max(self.kv * (self.v_dc - drop), 0.0)
+
+    @classmethod
+    def from_spm(cls, d: SPMMotor, shaft_d: float = 0.008, end_length: float = 0.004, structure_mass: float = 0.0,
+                 structure_inertia: float = 0.0, drag_torque: float = 0.0, name: str | None = None) -> "MotorCharacteristic":
+        """
+        The DC-equivalent of a designed surface-magnet motor (see the theory above). `shaft_d` is the shaft that
+        drives the sun; `end_length` [m], `structure_mass` [kg] and `structure_inertia` [kg·m²] add the parts the
+        motor template does not model.
+        """
+        req, G = d.req, d.geometry
+        kv = d.n_no_load / req.v_dc
+        i, R, L, psi, V = d.i_rated, d.R, d.Ls, d.psi_m, req.v_phase
+        a, b, c = psi ** 2 + (L * i) ** 2, 2 * R * psi * i, (R * i) ** 2 - V ** 2
+        w = (-b + math.sqrt(b * b - 4 * a * c)) / (2 * a)
+        n_rated = w / d.p * 60 / (2 * math.pi)
+        R_eq = max((req.v_dc - n_rated / kv) / i, 0.0)
+        return cls(name=name or f"SPM {G.Q}s/{G.P}p, {d.turns} turns/coil ({d.model})", kv=kv, i_rated=i,
+                   i_peak=max(d.i_peak * d.peak_factor, i), v_dc=req.v_dc, od=d.od, length=d.length + end_length,
+                   shaft_d=shaft_d, mass=d.mass + structure_mass, inertia=d.inertia + structure_inertia, kt=d.kt,
+                   resistance=R_eq, drag_torque=drag_torque, pole_pairs=d.p,
+                   source=f"emachines.motors.spm_design, {d.model}; active parts only unless structure given")
 
     def copper_loss(self, torque: float) -> float:
         "I²R loss [W] at a shaft torque (0 when the resistance is not known)."

@@ -46,6 +46,11 @@ class SPMMotor:
         return self.geometry.P // 2
 
     @property
+    def peak_factor(self) -> float:
+        "Share of the linear torque reached at peak current: the MEC value if corrected, else `req.peak_linearity`."
+        return self.corrections.get("peak", self.req.peak_linearity)
+
+    @property
     def kt(self) -> float:
         "Torque per ampere of peak phase current, 3/2 · p · ψm [N·m/A]."
         return 1.5 * self.p * self.psi_m
@@ -164,7 +169,7 @@ class SPMMotor:
                 ("Synchronous inductance", f"{self.Ls * 1e6:.1f}", "µH"),
                 ("Rated / peak current", f"{self.i_rated:.2f} / {self.i_peak:.2f}", "A peak"),
                 ("Rated / peak torque", f"{self.max_torque(req.n_rated, self.i_rated):.3f} / "
-                                        f"{req.peak_linearity * self.max_torque(req.n_peak, self.i_peak):.3f}", "N·m"),
+                                        f"{self.peak_factor * self.max_torque(req.n_peak, self.i_peak):.3f}", "N·m"),
                 ("No-load speed", f"{self.n_no_load:.0f}", f"rpm at {req.v_dc:g} V"),
                 ("Air-gap flux density", f"{self.B_g:.3f}", "T"),
                 ("Active mass", f"{self.mass * 1e3:.0f}", "g"),

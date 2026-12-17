@@ -20,24 +20,26 @@ RANK = {"mass": lambda d: d.mass, "length": lambda d: d.length, "inertia": lambd
         "loss": lambda d: (d.losses(d.req.T_rated, d.req.n_rated) or {"total": math.inf})["total"]}
 
 # %% ../../../nbs/motors/spm_design/05_design.ipynb #80cbe22b
-def size_candidate(req: SPMRequirements, Q: int, P: int, t_m: float, split: float, depth: float) -> SPMMotor | None:
+def size_candidate(req: SPMRequirements, Q: int, P: int, t_m: float, split: float | None, depth: float,
+                   corrections: dict | None = None) -> SPMMotor | None:
     """
     One candidate: radial build, stack length for the torque at the current-density limits, then the most
     turns per coil that still reach T_rated at n_rated with i_d = 0. None if it cannot be built or fails.
+    `corrections` as in `evaluate_spm`.
     """
     try:
         G1 = radial_build(req, Q, P, t_m, split, depth, L=1.0)
-        unit = evaluate_spm(req, G1, turns=1)
+        unit = evaluate_spm(req, G1, turns=1, corrections=corrections)
     except ValueError:
         return None                       # per metre of stack, one turn per coil
     T_r1 = unit.kt * unit.i_rated                               # torque per metre at J_rated (turn-free)
-    T_p1 = req.peak_linearity * unit.kt * unit.i_peak
+    T_p1 = unit.peak_factor * unit.kt * unit.i_peak
     L = max(req.T_rated / T_r1, req.T_peak / T_p1)
     L = math.ceil(L / 0.5e-3) * 0.5e-3
     if req.length is not None and L + 2 * unit.l_end > req.length:
         return None
     G = replace(G1, L=L)
-    d1 = evaluate_spm(req, G, turns=1)
+    d1 = evaluate_spm(req, G, turns=1, corrections=corrections)
     # voltage at the rated point scales with the turns: V(N) = N · V(1) with i_d = 0
     w = d1.p * req.n_rated * 2 * math.pi / 60
     i1 = req.T_rated / d1.kt
@@ -45,14 +47,15 @@ def size_candidate(req: SPMRequirements, Q: int, P: int, t_m: float, split: floa
     N = int(req.v_phase / V1)
     if N < 1:
         return None
-    d = evaluate_spm(req, G, turns=N)
+    d = evaluate_spm(req, G, turns=N, corrections=corrections)
     return d if d.ok else None
 
 # %% ../../../nbs/motors/spm_design/05_design.ipynb #043bcf89
-def design_spm(req: SPMRequirements, max_results: int = 10) -> list[SPMMotor]:
+def design_spm(req: SPMRequirements, max_results: int = 10, corrections: dict | None = None) -> list[SPMMotor]:
     """
     Enumerative search over slot/pole combination, magnet thickness, split ratio and tooth depth; each
     candidate gets its stack length and turns from `size_candidate`. Passing designs ranked by `req.rank_by`.
+    `corrections` (from `motors.spm_design.verify`) recalibrates the analytical model for the whole search.
     """
     out = []
     for Q, P in req.slot_poles:
@@ -63,7 +66,7 @@ def design_spm(req: SPMRequirements, max_results: int = 10) -> list[SPMMotor]:
         for t_m in req.t_m:
             for s in (req.split if req.rotor == "inner" else (None,)):
                 for dep in req.depth:
-                    d = size_candidate(req, Q, P, t_m, s, dep)
+                    d = size_candidate(req, Q, P, t_m, s, dep, corrections)
                     if d is not None:
                         out.append(d)
     out.sort(key=lambda d: (RANK[req.rank_by](d), d.mass))
