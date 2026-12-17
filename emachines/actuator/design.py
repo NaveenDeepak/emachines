@@ -11,10 +11,10 @@ from ..gears.housing import design_housing
 
 from .interface import MotorCharacteristic, GearboxCharacteristic, ARCMIN
 from .system import ActuatorRequirements, ActuatorDesign, evaluate_actuator
-from ..motors.spm.requirements import SPMRequirements
-from ..motors.spm.performance import SPMDesign
-from ..motors.spm.design import design_spm
-from ..motors.spm.verify import design_spm_verified
+from ..motors.spm_design.requirements import SPMRequirements
+from ..motors.spm_design.performance import SPMDesign
+from ..motors.spm_design.design import design_spm
+from ..motors.spm_design.verify import design_spm_verified
 
 # %% auto #0
 __all__ = ['RANK_KEYS', 'gearbox_candidates', 'motor_candidates', 'design_actuator', 'od_sweep', 'report_markdown']
@@ -83,7 +83,7 @@ def motor_candidates(req: ActuatorRequirements, template: SPMRequirements, ratio
                      verify: bool = False, eta: float = 0.97, **from_spm) -> list[MotorCharacteristic]:
     """
     The best `n_motors` motors for one ratio: the motor duty from the actuator duty (see the theory above),
-    `motors.spm.design_spm` (or `design_spm_verified`), each turned into a `MotorCharacteristic` with
+    `motors.spm_design.design_spm` (or `design_spm_verified`), each turned into a `MotorCharacteristic` with
     `from_spm` (`from_spm` keyword arguments: shaft_d, end_length, structure_mass, ...).
     """
     od = req.envelope_od - 2 * (req.layout.housing_wall + req.layout.rotor_clearance)

@@ -23,7 +23,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   torque at the sun; `efficiency_map` on a torque × speed grid; `Lubricant` and `LUBRICANTS`.
 - `gears.part_inertia` and `gears.input_inertia` (phase 1b): polar inertia of each part from its true outline or
   turned segments, and the stage inertia referred to the sun.
-- `emachines.motors.spm` (phase 1c-i): analytical design template for surface-magnet motors with tooth-coil
+- `emachines.motors.spm_design` (phase 1c-i): analytical design template for surface-magnet motors with tooth-coil
   windings, outer or inner rotor, SI units.
   - `SPMRequirements` (torque, speed, DC voltage, envelope, magnet, lamination, current and flux-density limits),
     `Lamination` and `LAMINATIONS` (typical NO20 and M270-35A Bertotti coefficients).
@@ -35,7 +35,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
     `datasheet`.
   - `design_spm`: search over slot/pole, magnet thickness, tooth depth (and split ratio for an inner rotor), with
     the stack length and turns solved per candidate. Worked example for the AK70-9 motor duty.
-- `motors.spm.verify` (phase 1c-ii): `mec_check` checks a design with `mec.SPMMotorMEC` (flux linkage,
+- `motors.spm_design.verify` (phase 1c-ii): `mec_check` checks a design with `mec.SPMMotorMEC` (flux linkage,
   incremental Ld/Lq, peak torque with cross-saturation) and returns correction factors and a trusted flag;
   `design_spm_verified` runs the analytical search, checks the shortlist and feeds the median corrections back
   until the shortlist is trusted (`VerifiedSearch`, `TOL`). `Lamination.bh` / `permeability` give the MEC its

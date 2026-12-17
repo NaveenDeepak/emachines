@@ -13,7 +13,7 @@ from ..gears.housing import HousingDesign, design_housing, part_mass, input_iner
 from ..gears.efficiency import stage_efficiency
 from ..gears.rating import RatingInputs, PlanetaryRating, rate_planetary
 from ..gears.components import rim_thicknesses
-from ..motors.spm.performance import SPMDesign
+from ..motors.spm_design.performance import SPMDesign
 
 ARCMIN = math.pi / (180 * 60)   # rad per arcminute
 
@@ -119,7 +119,7 @@ class MotorCharacteristic:
                    i_peak=max(d.i_peak * d.peak_factor, i), v_dc=req.v_dc, od=d.od, length=d.length + end_length,
                    shaft_d=shaft_d, mass=d.mass + structure_mass, inertia=d.inertia + structure_inertia, kt=d.kt,
                    resistance=R_eq, drag_torque=drag_torque, pole_pairs=d.p,
-                   source=f"emachines.motors.spm, {d.model}; active parts only unless structure given")
+                   source=f"emachines.motors.spm_design, {d.model}; active parts only unless structure given")
 
     def copper_loss(self, torque: float) -> float:
         "I²R loss [W] at a shaft torque (0 when the resistance is not known)."
