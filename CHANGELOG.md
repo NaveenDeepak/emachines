@@ -23,7 +23,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   torque at the sun; `efficiency_map` on a torque × speed grid; `Lubricant` and `LUBRICANTS`.
 - `gears.part_inertia` and `gears.input_inertia` (phase 1b): polar inertia of each part from its true outline or
   turned segments, and the stage inertia referred to the sun.
-- `emachines.motors.spm` (phase 1c-i): analytical design template for surface-magnet motors with tooth-coil
+- `emachines.motors.spm_design` (phase 1c-i): analytical design template for surface-magnet motors with tooth-coil
   windings, outer or inner rotor, SI units.
   - `SPMRequirements` (torque, speed, DC voltage, envelope, magnet, lamination, current and flux-density limits),
     `Lamination` and `LAMINATIONS` (typical NO20 and M270-35A Bertotti coefficients).
