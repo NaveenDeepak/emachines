@@ -15,7 +15,7 @@ from .design import PlanetaryDesign, parts_list
 
 # %% auto #0
 __all__ = ['BALL_BEARINGS', 'DIN471', 'DIN472', 'SHAFT_SEALS', 'ISO4762_LENGTHS', 'HousingDesign', 'design_housing', 'segments',
-           'part_mass', 'assembly_parts']
+           'part_mass', 'assembly_parts', 'part_inertia', 'input_inertia']
 
 # %% ../../nbs/gears/10_housing.ipynb #3edd5f41
 BALL_BEARINGS = [   # (designation, d, D, B, C_r [kN])
@@ -413,3 +413,74 @@ def assembly_parts(d: PlanetaryDesign, h: HousingDesign) -> list[tuple[int, str,
     if h.output["type"] == "shaft" and h.output.get("key") not in (None, "none"):
         rows.append(["Output key", 1, h.output["key"], "C45+C (1.0503), DIN 6885-1"])
     return [(i + 1, str(r[0]), int(r[1]), str(r[2]), str(r[3])) for i, r in enumerate(rows)]
+
+# %% ../../nbs/gears/10_housing.ipynb #inr00002
+def _polar(P: np.ndarray) -> float:
+    "Polar second moment of area ∫ r² dA of a closed polygon about the origin [mm⁴]."
+    x, y = P[:, 0], P[:, 1]
+    x1, y1 = np.roll(x, -1), np.roll(y, -1)
+    cr = x * y1 - x1 * y
+    return abs(float(np.sum(cr * (x ** 2 + x * x1 + x1 ** 2 + y ** 2 + y * y1 + y1 ** 2)))) / 12
+
+
+def _disc_polar(r_out: float, r_in: float = 0.0) -> float:
+    "∫ r² dA of an annulus [mm⁴]."
+    return math.pi / 2 * (r_out ** 4 - r_in ** 4)
+
+
+def _seg_polar(segs) -> float:
+    "∫ r² dV of annular segments about the axis [mm⁵]."
+    return sum(_disc_polar(ro, ri) * (x1 - x0) for x0, x1, ri, ro in segs)
+
+
+def part_inertia(d: PlanetaryDesign, h: HousingDesign, part: str) -> float:
+    """
+    Mass moment of inertia [kg·m²] of a part about its own axis: 'sun', 'planet', 'ring', 'pin', 'carrier'
+    (about the stage axis, plates, posts and hub, without the planets and pins), 'housing' or 'cover'.
+    Same volumes as `part_mass`.
+    """
+    g, c, al = d.gears, d.components, d.allowances["allowances"]
+    ds = lambda k: (al[k].A_sne + al[k].A_sni) / 2
+    rho = d.req.part_material({"housing": "housing", "cover": "cover", "pin": "pin", "carrier": "carrier"}.get(part, part)).density
+    if part == "sun":
+        Jr = _polar(gear_outline(g.sun, ds("sun"))) * g.sun.b
+        if c.sun_hub["joint"] == "integral":
+            dj = c.sun_hub["journal_d"]
+            Jr += _disc_polar(dj / 2) * max(3.0 * dj, 15.0)
+        else:
+            Jr -= _disc_polar(c.sun_hub["shaft_d"] / 2) * g.sun.b
+    elif part == "planet":
+        Jr = (_polar(gear_outline(g.planet, ds("planet"))) - _disc_polar(c.bearing["Ew"] / 2)) * g.planet.b
+    elif part == "ring":
+        Jr = (_disc_polar(c.ring_mount["ring_od"] / 2) - _polar(gear_outline(g.ring, ds("ring")))) * g.ring.b
+    elif part == "pin":
+        Jr = _disc_polar(c.pin["d"] / 2) * c.pin["length"]
+    elif part == "carrier":
+        Dc, t, N = c.carrier["plate_d"], c.carrier["plate_t"], g.n_planets
+        n_pl = 1 if d.req.carrier == "single" else 2
+        r_hole, a = c.pin["d"] / 2, g.a_w
+        hole = math.pi * r_hole ** 2
+        plate = (_disc_polar(Dc / 2, math.ceil(c.carrier["sun_clearance_bore"]) / 2)
+                 - N * (_disc_polar(r_hole) + hole * a ** 2)) * t
+        posts = (N * c.carrier["post_width"] * c.carrier["post_height"] * c.carrier["post_length"] * a ** 2
+                 if "post_width" in c.carrier else 0.0)
+        Jr = n_pl * plate + posts + _seg_polar(segments(d, h, "hub"))
+    elif part in ("housing", "cover"):
+        Jr = _seg_polar(segments(d, h, part))
+    else:
+        raise ValueError(f"no inertia for part {part!r}")
+    return Jr * rho * 1e-6 * 1e-6          # ρ [kg/dm³] = 1e-6 kg/mm³; mm² → m²
+
+
+def input_inertia(d: PlanetaryDesign, h: HousingDesign) -> float:
+    """
+    Inertia of the moving parts referred to the sun [kg·m²]: the sun, each planet spinning at its absolute
+    speed and orbiting with the carrier, the pins and the carrier.
+    """
+    g = d.gears
+    N, mm = g.n_planets, 1e-3
+    w = g.speeds(1.0)                      # speeds per unit sun speed
+    m_p, m_pin = part_mass(d, h, "planet"), part_mass(d, h, "pin")
+    J_orbit = (part_inertia(d, h, "carrier") + N * (part_inertia(d, h, "pin") + (m_p + m_pin) * (g.a_w * mm) ** 2))
+    return (part_inertia(d, h, "sun") + N * part_inertia(d, h, "planet") * w["planet_abs"] ** 2
+            + J_orbit * w["carrier"] ** 2)

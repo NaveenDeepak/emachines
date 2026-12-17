@@ -17,6 +17,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   - `StackedLayout`, `ActuatorRequirements`, `evaluate_actuator` → `ActuatorDesign` with the actuator datasheet and checks.
   - `design_actuator`: transmission search for a fixed motor with the envelope OD as a hard limit; `od_sweep`;
     `report_markdown`. Worked example against the CubeMars AK70-9 V3.0 KV60 output (motor envelope estimated).
+- `gears.efficiency` (phase 1b): load-dependent efficiency of a ring-fixed planetary stage.
+  `stage_efficiency` uses Ohlendorf's loss factor from the real addendum contact ratios and Schlenk's mean flank
+  friction (ISO/TR 14179-2) from load, sum velocity, curvature, lubricant and roughness, plus an optional drag
+  torque at the sun; `efficiency_map` on a torque × speed grid; `Lubricant` and `LUBRICANTS`.
+- `gears.part_inertia` and `gears.input_inertia` (phase 1b): polar inertia of each part from its true outline or
+  turned segments, and the stage inertia referred to the sun.
+### Changed
+- `actuator.GearboxCharacteristic` uses `stage_efficiency` and `input_inertia` (was the tooth-count estimate and an
+  annulus approximation) and gains `efficiency_at`, `lubricant` and `drag_torque_in`.
+  `ActuatorRequirements.mu` is replaced by `lubricant` and `gearbox_drag`.
 
 ## [0.7.0] — 2026-12-13
 ### Upgrading from 0.6.0 (breaking)
