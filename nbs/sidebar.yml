@@ -100,6 +100,13 @@ website:
           - motors/01_pmsm.ipynb
           - motors/02_dc_motors.ipynb
           - motors/03_api.ipynb
+          - section: spm
+            contents:
+              - motors/spm/01_requirements.ipynb
+              - motors/spm/02_sizing.ipynb
+              - motors/spm/03_performance.ipynb
+              - motors/spm/04_design.ipynb
+              - motors/spm/05_api.ipynb
       - section: transformer
         contents:
           - transformer/01_single_phase.ipynb
