@@ -5,6 +5,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- `emachines.actuator` (phase 1a of the motor + planetary actuator work): couples a fixed motor and a single-stage
+  planetary into an actuator, stacked layout, SI units at the interface.
+  - `MotorCharacteristic`: a motor from datasheet numbers (kv, kt, currents, voltage, envelope, mass, inertia), with
+    the estimated fields listed.
+  - `GearboxCharacteristic.from_planetary`: ratio, rated and static peak torque capacity, forward and backward
+    efficiency (`mesh_efficiency`, `planetary_efficiency`), inertia at the sun, mass, carrier backlash
+    (`carrier_backlash`) and envelope from a `gears.PlanetaryDesign` and its housing.
+  - `DutyCycle`: RMS, peak and Miner-equivalent torque of an output duty cycle.
+  - `StackedLayout`, `ActuatorRequirements`, `evaluate_actuator` → `ActuatorDesign` with the actuator datasheet and checks.
+  - `design_actuator`: transmission search for a fixed motor with the envelope OD as a hard limit; `od_sweep`;
+    `report_markdown`. Worked example against the CubeMars AK70-9 V3.0 KV60 output (motor envelope estimated).
 
 ## [0.7.0] — 2026-12-13
 ### Upgrading from 0.6.0 (breaking)
