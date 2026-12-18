@@ -10,6 +10,7 @@ from typing import Any
 
 import numpy as np
 from matplotlib.figure import Figure
+from matplotlib.patches import Polygon
 from matplotlib.backends.backend_pdf import PdfPages
 
 from ...drafting.sheet import (SCALES, Sheet, DrawingInfo, INK, THIN, scale_for, scale_text, table, notes, title_block,
@@ -21,9 +22,9 @@ from .requirements import RHO_MAGNET, RHO_CU
 from .cad import lamination_outline, magnet_outline, end_overhang, RotorCup, rotor_cup
 
 # %% auto #0
-__all__ = ['MOTOR_SHEETS', 'WIRE_D', 'LEAD_MM2', 'motor_info', 'coil_letters', 'motor_parts', 'motor_drawing', 'stator_fits',
-           'stator_drawing', 'magnet_max_temp', 'magnet_drawing', 'rotor_drawing', 'lamination_drawing', 'Wire',
-           'select_wire', 'lead_size', 'coil_chain', 'winding_drawing', 'lamination_dxf', 'save_drawings']
+__all__ = ['MOTOR_SHEETS', 'PHASE_COLOURS', 'WIRE_D', 'LEAD_MM2', 'motor_info', 'coil_letters', 'motor_parts', 'motor_drawing',
+           'stator_fits', 'stator_drawing', 'magnet_max_temp', 'magnet_drawing', 'rotor_drawing', 'lamination_drawing',
+           'Wire', 'select_wire', 'lead_size', 'coil_chain', 'winding_drawing', 'lamination_dxf', 'save_drawings']
 
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #29087f69
 MOTOR_SHEETS = ("motor", "stator", "lamination", "magnet", "rotor", "winding")
@@ -699,6 +700,7 @@ def lamination_drawing(m: SPMMotor, info: DrawingInfo | None = None) -> Figure:
     return sh.fig
 
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #2b26bf52
+PHASE_COLOURS = ("#d62728", "#e0a800", "#1f5fbf")   # U, V, W: red, yellow, blue
 WIRE_D = (0.10, 0.112, 0.125, 0.14, 0.16, 0.18, 0.20, 0.224, 0.25, 0.28, 0.315, 0.355, 0.40, 0.45, 0.50, 0.56, 0.63,
           0.71, 0.80, 0.90, 1.00, 1.12, 1.25, 1.40, 1.60)       # IEC 60317-0-1 nominal bare diameters (R20) [mm]
 LEAD_MM2 = (0.14, 0.25, 0.34, 0.5, 0.75, 1.0, 1.5, 2.5, 4.0, 6.0)  # stranded lead cross-sections [mm²]
@@ -800,38 +802,49 @@ def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | N
     y_t = 262.0                                                 # tooth bottom
     xs = lambda q: x_l + (q + 0.5) * p                          # tooth q centre (0-based)
     lead = {}
+    tw, y_hi = 0.42 * p, y_t + 15.0                            # tooth width on the diagram, top end-turn level
     for q in range(G.Q):
         x = xs(q)
-        sh.poly([[x - 0.22 * p, y_t], [x + 0.22 * p, y_t], [x + 0.22 * p, y_t + 12], [x - 0.22 * p, y_t + 12]], lw=THIN)
-        sh.poly([[x - 0.38 * p, y_t + 2], [x + 0.38 * p, y_t + 2], [x + 0.38 * p, y_t + 10], [x - 0.38 * p, y_t + 10]])
-        sh.ax.annotate("", xy=(x + 0.38 * p, y_t + 7), xytext=(x + 0.38 * p, y_t + 4),
-                       arrowprops=dict(arrowstyle="-|>", lw=THIN, color="k", mutation_scale=3, shrinkA=0, shrinkB=0))
-        sh.text(x, y_t + 14, letters[q], size=2.2, ha="center")
-        sh.text(x, y_t + 18.5, f"{q + 1}", size=1.5, ha="center")
+        col = PHASE_COLOURS["abc".index(letters[q].lower())]
+        sh.ax.add_patch(Polygon([[x - tw / 2, y_t + 2], [x + tw / 2, y_t + 2], [x + tw / 2, y_t + 13],
+                                 [x - tw / 2, y_t + 13]], closed=True, fc="#e6e6e6", ec="k", lw=THIN))
+        xl, xr = x - tw / 2 - 0.13 * p, x + tw / 2 + 0.13 * p   # coil sides in the two slots next to the tooth
+        sh.line([[xl, y_t], [xl, y_hi], [xr, y_hi], [xr, y_t]], lw=INK * 1.6, color=col)
         up = letters[q].isupper()
-        xs_, xe_ = (x - 0.3 * p, x + 0.3 * p) if up else (x + 0.3 * p, x - 0.3 * p)   # start, end lead
-        lead[q + 1] = (xs_, xe_)
-        sh.line([[x - 0.3 * p, y_t + 2], [x - 0.3 * p, y_t]], lw=THIN); sh.line([[x + 0.3 * p, y_t + 2], [x + 0.3 * p, y_t]], lw=THIN)
+        ya, yb = (y_t + 5.5, y_t + 9.5) if up else (y_t + 9.5, y_t + 5.5)   # current into the start lead
+        for xa, (y0_, y1_) in ((xl, (ya, yb)), (xr, (yb, ya))):
+            sh.ax.annotate("", xy=(xa, y1_), xytext=(xa, y0_), arrowprops=dict(
+                arrowstyle="-|>", lw=THIN, color=col, mutation_scale=7, shrinkA=0, shrinkB=0))
+        sh.text(x, y_t + 6.5, letters[q], size=2.0, ha="center")
+        sh.text(x, y_hi + 2.0, f"{q + 1}", size=1.6, ha="center")
+        lead[q + 1] = (xl, xr) if up else (xr, xl)               # start, end lead
+    for q in range(G.Q + 1):                                    # slot numbers between the teeth
+        sh.text(x_l + q * p, y_t + 1.2, f"{(q % G.Q) + 1}" if q < G.Q else "", size=1.5, ha="center")
     rows = {0: y_t - 8.0, 1: y_t - 16.0, 2: y_t - 24.0}
     for ph in range(3):
-        y = rows[ph]
-        sh.text(x_l - 3, y, "UVW"[ph], size=2.4, ha="right", va="center", weight="bold")
+        y, col = rows[ph], PHASE_COLOURS[ph]
+        sh.ax.text(x_l - 3, y, "UVW"[ph], fontsize=2.4 / 0.3528, ha="right", va="center", weight="bold", color=col,
+                   family="DejaVu Sans")
         for path in chain[ph]:
             qs = [abs(c) for c in path]
             for j, q in enumerate(qs):
                 x_s, x_e = lead[q]
                 if j == 0:                                      # start of the path: terminal
-                    sh.line([[x_s, y_t], [x_s, y - 4]], lw=THIN)
+                    sh.line([[x_s, y_t], [x_s, y - 4]], lw=THIN * 1.6, color=col)
                     sh.text(x_s, y - 6.5, "UVW"[ph], size=1.6, ha="center")
                 if j < len(qs) - 1:                             # end of this coil to the start of the next
                     x_n = lead[qs[j + 1]][0]
-                    sh.line([[x_e, y_t], [x_e, y], [x_n, y], [x_n, y_t]], lw=THIN)
+                    sh.line([[x_e, y_t], [x_e, y], [x_n, y], [x_n, y_t]], lw=THIN * 1.6, color=col)
                 else:                                           # end of the path: star point
-                    sh.line([[x_e, y_t], [x_e, y - 4]], lw=THIN)
+                    sh.line([[x_e, y_t], [x_e, y - 4]], lw=THIN * 1.6, color=col)
                     sh.text(x_e, y - 6.5, "N", size=1.6, ha="center")
-    sh.text((x_l + x_r) / 2, y_t - 38, "Developed winding diagram, seen from the connection side; tooth 1 as in section B–B "
-            "(MOT-100). All coils wound in the same sense (arrow); upper case: start lead left, lower case: connected "
-            "end first.", size=1.9, ha="center")
+    for ph, nm in enumerate(("U  red (R)", "V  yellow (Y)", "W  blue (B)")):
+        x_k = x_l + 40 + ph * 40
+        sh.line([[x_k, y_t - 31], [x_k + 8, y_t - 31]], lw=INK * 1.6, color=PHASE_COLOURS[ph])
+        sh.text(x_k + 10, y_t - 31.6, nm, size=1.9)
+    sh.text((x_l + x_r) / 2, y_t - 38, "Developed winding diagram, seen from the air gap with the connection side down; tooth 1 as "
+            "in section B–B (MOT-100). Each coil is one loop around its tooth; arrows: current from the start lead; "
+            "upper case: start lead left, lower case: start lead right.", size=1.9, ha="center")
     # ---- slot section: one slot pitch around tooth 1 with the coil sides
     lin, sep = (0.15 if m.A_slot * 1e6 > 25 else 0.125), 0.10
     span = abs(G.r_stator_gap - G.r_stator_back) * k
@@ -851,8 +864,9 @@ def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | N
                 lo = [hp + sep / 2 / r for r in rr]; hi = [2 * hp - phi_f(r) - lin / r for r in rr]
             P = np.r_[[to(r * math.cos(side * a), r * math.sin(side * a))[0] for r, a in zip(rr, lo)],
                       [to(r * math.cos(side * a), r * math.sin(side * a))[0] for r, a in zip(rr[::-1], hi[::-1])]]
-            sh.poly(P, lw=THIN); sh.hatch(P, "xxxx")
             q = 0 if near else (1 if side > 0 else G.Q - 1)
+            sh.ax.add_patch(Polygon(P, closed=True, fc=PHASE_COLOURS["abc".index(letters[q].lower())], alpha=0.45, lw=0))
+            sh.poly(P, lw=THIN); sh.hatch(P, "xxxx")
             wid = [(h_ - l_) * r * sz for r, l_, h_ in zip(rr, lo, hi)]
             i_m = min(max(int(np.argmax(wid)), 2), len(rr) - 3)
             a_m = side * (lo[i_m] + hi[i_m]) / 2
