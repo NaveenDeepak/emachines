@@ -810,23 +810,25 @@ def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | N
     xs = lambda q: x_l + (q + 0.5) * p                          # tooth q centre (0-based)
     lead = {}
     layers = slot_layers(m)
-    tw, y_lo, y_hi = 0.42 * p, y_t + 1.2, y_t + 15.0           # tooth width, bottom and top of each coil loop
+    tw, y_hi = 0.42 * p, y_t + 17.0                             # tooth width on the diagram, top apex of the loops
+    y_lo, y_up = y_t + 4.0, y_t + 13.0                          # straight coil sides in the slots
     for q in range(G.Q):
         x = xs(q)
         col = PHASE_COLOURS["abc".index(letters[q].lower())]
-        sh.ax.add_patch(Polygon([[x - tw / 2, y_t + 2.5], [x + tw / 2, y_t + 2.5], [x + tw / 2, y_t + 13.5],
-                                 [x - tw / 2, y_t + 13.5]], closed=True, fc="#e6e6e6", ec="k", lw=THIN))
-        sh.text(x, y_t + 7.2, f"{q + 1}", size=1.6, ha="center")
+        sh.ax.add_patch(Polygon([[x - tw / 2, y_lo + 0.5], [x + tw / 2, y_lo + 0.5], [x + tw / 2, y_up - 0.5],
+                                 [x - tw / 2, y_up - 0.5]], closed=True, fc="#e6e6e6", ec="k", lw=THIN))
+        sh.text(x, y_t + 7.8, f"{q + 1}", size=1.6, ha="center")
         xl, xr = x - tw / 2 - 0.13 * p, x + tw / 2 + 0.13 * p   # coil sides in the two slots next to the tooth
         up = letters[q].isupper()
         x0_, x1_ = (xl, xr) if up else (xr, xl)                 # start side, far side
-        x_end = x0_ + (0.2 if up else -0.2) * p                 # end lead beside the start lead, inside the loop
-        sh.line([[x0_, y_t], [x0_, y_hi], [x1_, y_hi], [x1_, y_lo], [x_end, y_lo], [x_end, y_t]],
-                lw=INK * 1.6, color=col)
-        for xa, (y0_, y1_) in ((x0_, (y_t + 5.5, y_t + 9.5)), (x1_, (y_t + 9.5, y_t + 5.5))):
+        d = 0.06 * p * (1 if up else -1)
+        # hexagon around the tooth: lead, end turn, coil side, end turn to the apex, back down the other side
+        sh.line([[x - d, y_t], [x - d, y_t + 1.0], [x0_, y_lo], [x0_, y_up], [x, y_hi], [x1_, y_up], [x1_, y_lo],
+                 [x + d, y_t + 1.0], [x + d, y_t]], lw=INK * 1.6, color=col)
+        for xa, (y0_, y1_) in ((x0_, (y_lo + 2.0, y_up - 2.0)), (x1_, (y_up - 2.0, y_lo + 2.0))):
             sh.ax.annotate("", xy=(xa, y1_), xytext=(xa, y0_), arrowprops=dict(
                 arrowstyle="-|>", lw=THIN, color=col, mutation_scale=7, shrinkA=0, shrinkB=0))
-        lead[q + 1] = (x0_, x_end)                              # start, end lead
+        lead[q + 1] = (x - d, x + d)                            # start, end lead
     for q in range(G.Q):                                        # slot number and coil sides above each slot
         x_s = x_l + q * p
         for xx in ((x_s, x_r) if q == 0 else (x_s,)):
@@ -862,8 +864,9 @@ def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | N
         sh.line([[x_k, y_t - 27], [x_k + 8, y_t - 27]], lw=INK * 1.6, color=PHASE_COLOURS[ph])
         sh.text(x_k + 10, y_t - 27.6, nm, size=1.9)
     sh.text((x_l + x_r) / 2, y_t - 33, "Developed winding diagram, seen from the air gap with the connection side down; tooth 1 as "
-            "in section B–B (MOT-100). Each coil is one closed loop around its tooth, both leads at the connection side; "
-            "arrows: current from the start lead. Coil sides per slot: + current away from the connection side.", size=1.9, ha="center")
+            "in section B–B (MOT-100).", size=1.9, ha="center")
+    sh.text((x_l + x_r) / 2, y_t - 36.5, "Each coil is one closed loop around its tooth with both leads at the connection side; "
+            "arrows: current from the start lead; coil sides per slot: + away from the connection side.", size=1.9, ha="center")
     # ---- slot section: one slot pitch around tooth 1 with the coil sides
     lin, sep = (0.15 if m.A_slot * 1e6 > 25 else 0.125), 0.10
     span = abs(G.r_stator_gap - G.r_stator_back) * k
