@@ -15,14 +15,16 @@ from ...drafting.sheet import (SCALES, Sheet, DrawingInfo, INK, THIN, scale_for,
                                       revolved)
 from ...drafting.export import sheet_to_dxf, write_fai
 from .motor import SPMMotor
-from .cad import lamination_outline, magnet_outline, end_overhang
+from .requirements import RHO_MAGNET
+from .cad import lamination_outline, magnet_outline, end_overhang, RotorCup, rotor_cup
 
 # %% auto #0
-__all__ = ['MOTOR_SHEETS', 'motor_info', 'coil_letters', 'motor_parts', 'motor_drawing', 'lamination_drawing', 'lamination_dxf',
+__all__ = ['MOTOR_SHEETS', 'motor_info', 'coil_letters', 'motor_parts', 'motor_drawing', 'stator_fits', 'stator_drawing',
+           'magnet_max_temp', 'magnet_drawing', 'rotor_drawing', 'lamination_drawing', 'lamination_dxf',
            'save_drawings']
 
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #29087f69
-MOTOR_SHEETS = ("motor", "lamination")
+MOTOR_SHEETS = ("motor", "stator", "lamination", "magnet", "rotor")
 
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #172f030f
 def motor_info(**kw) -> DrawingInfo:
@@ -152,8 +154,15 @@ def _tooth_dims(sh: Sheet, m: SPMMotor, to, f: dict, orient: str, s: float, roto
         sh.leader(pg, (pg + np.array([10.0, 10.0])) if orient == "vertical" else np.array([pg[0] + 8.0, f["y0"] + h + 5.0]),
                   f"air gap {G.g * k:.2f}", char=True)
 
+# %% ../../../nbs/motors/spm_design/10_drawing.ipynb #b8942c4c
+def _fcf(sh: Sheet, p, q, cells: list[str]) -> None:
+    "Feature control frame with its lower-left corner at q and a leader from its left edge to the feature point p."
+    sh.ax.annotate("", xy=p, xytext=(q[0], q[1] + 2.25), arrowprops=dict(arrowstyle="-|>", lw=THIN, color="k",
+                                                                         mutation_scale=3.5, shrinkA=0, shrinkB=0))
+    sh.frame(q[0], q[1], cells)
+
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #cfe420d5
-def _axial_segments(m: SPMMotor) -> dict:
+def _axial_segments(m: SPMMotor, cup: RotorCup | None = None) -> dict:
     "Annular segments (x0, x1, r_in, r_out) [mm] of the axial section, stack from x = 0 to L."
     G = m.geometry
     k, L, e = 1e3, G.L * 1e3, end_overhang(m)
@@ -161,35 +170,39 @@ def _axial_segments(m: SPMMotor) -> dict:
     st = srt(G.r_stator_back, G.r_stator_gap)
     cl = srt(G.r_slot_top, G.r_tooth_root)
     mg = srt(G.r_magnet_back, G.r_magnet_gap)
-    ro = srt(G.r_magnet_back, G.r_rotor_back)
+    cup = cup or rotor_cup(m)
     return {"stator stack": [(0.0, L, *st)], "coil ends": [(-e, 0.0, *cl)], "coil ends ": [(L, L + e, *cl)],
-            "magnets": [(0.0, L, *mg)], "rotor back iron": [(0.0, L, *ro)]}
+            "magnets": [(0.0, L, *mg)], "rotor": cup.segments()}
 
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #460b9498
-def motor_parts(m: SPMMotor) -> list[tuple[int, str, int, str, str]]:
-    "(item, part, qty, description, material) of the active parts."
+def motor_parts(m: SPMMotor, info: DrawingInfo | None = None, cup: RotorCup | None = None) -> list[tuple[int, str, int, str, str]]:
+    "(item, part, qty, description, material) of the motor's parts, each with its drawing number."
+    info = info or motor_info()
+    cup = cup or rotor_cup(m)
     G, req = m.geometry, m.req
     st = req.steel
     n_sheets = int(round(G.L * st.stacking / st.thickness))
-    ri, ro = sorted((G.r_magnet_back, G.r_rotor_back))
     mi, mo = sorted((G.r_magnet_back, G.r_magnet_gap))
-    return [(1, "Stator stack", 1, f"{n_sheets} laminations × {st.thickness * 1e3:g} mm, L {G.L * 1e3:.1f}, see sheet "
-                                   f"lamination", f"{st.name}, insulated (C-5)"),
+    pn = info.part_number
+    return [(1, "Stator core", 1, f"{pn('stator')}: {n_sheets} × lamination {pn('lamination')}, L {G.L * 1e3:.2f}, bonded",
+             f"{st.name}, insulated (C-5)"),
             (2, "Tooth coil", G.Q, f"{m.turns} turns, {m.winding.parallel_paths} parallel path(s), fill {req.fill:g}",
              "enamelled copper wire, grade 2, class H (180 °C)"),
-            (3, "Magnet", G.P, f"arc {math.degrees(G.alpha_m * G.pole_pitch):.2f}°, R{mo * 1e3:.2f}/R{mi * 1e3:.2f} × "
-                               f"{G.L * 1e3:.1f}, magnetised radially, alternate N/S", f"NdFeB {req.magnet}, NiCuNi"),
-            (4, "Rotor back iron", 1, f"ring Ø{2 * ro * 1e3:.2f}/Ø{2 * ri * 1e3:.2f} × {G.L * 1e3:.1f}", "C15 / S235 steel")]
+            (3, "Magnet", G.P, f"{pn('magnet')}: arc {math.degrees(G.alpha_m * G.pole_pitch):.2f}°, R{mo * 1e3:.2f}/R{mi * 1e3:.2f} × "
+                               f"{G.L * 1e3:.2f}, {G.P // 2} + {G.P // 2} polarity", f"NdFeB {req.magnet}, NiCuNi"),
+            (4, "Rotor cup" if cup.rotor == "outer" else "Rotor sleeve", 1,
+             f"{pn('rotor')}: Ø{2 * max(cup.r_wall, cup.r_seat):.2f}, seat Ø{2 * cup.r_seat:.2f}", "C45E (1.0503), Zn-Ni")]
 
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #000709fc
-def motor_drawing(m: SPMMotor, info: DrawingInfo | None = None) -> Figure:
+def motor_drawing(m: SPMMotor, info: DrawingInfo | None = None, cup: RotorCup | None = None) -> Figure:
     """
-    A3 sheet of the motor's active parts: cross-section B–B with the winding, axial section A–A with the main
-    dimensions, detail Z of one slot pitch with the tooth, slot and magnet dimensions, the parts list and the
-    motor data.
+    A3 assembly sheet of the motor: cross-section B–B with the winding, axial section A–A with the rotor cup (or
+    sleeve) and the main dimensions, detail Z of one slot pitch with the tooth, slot and magnet dimensions, the
+    parts list with the drawing number of each part, and the motor data.
     """
     G, req = m.geometry, m.req
     info = info or motor_info()
+    cup = cup or rotor_cup(m)
     sh = Sheet(info)
     k = 1e3
     D, L, e = m.od * k, G.L * k, end_overhang(m)
@@ -220,28 +233,30 @@ def motor_drawing(m: SPMMotor, info: DrawingInfo | None = None) -> Figure:
         sh.line([[cx, y], [cx, y + sg * 5]], lw=INK * 1.6)
         sh.text(cx + 2, y + sg * 3, "A", size=3.0, va="center")
     # ---- axial section A–A (top right of the views)
-    s2 = min(s1, scale_for(L + 2 * e + 30, D + 14, 105, 120))
-    x0 = 196.0 + e * s2
+    z_lo = min(-e, cup.segments()[0][0])
+    z_hi = max(L + e, cup.segments()[-1][1])
+    s2 = min(s1, scale_for(z_hi - z_lo + 30, D + 14, 105, 120))
+    x0 = 196.0 - z_lo * s2
     cy2 = cy
     X = lambda x: x0 + x * s2
     Y = lambda r, sg: cy2 + sg * r * s2
-    segs = _axial_segments(m)
-    pats = {"stator stack": "////", "coil ends": "xxxx", "coil ends ": "xxxx", "magnets": "\\\\\\\\\\\\", "rotor back iron": "\\\\"}
+    segs = _axial_segments(m, cup)
+    pats = {"stator stack": "////", "coil ends": "xxxx", "coil ends ": "xxxx", "magnets": "\\\\\\\\\\\\", "rotor": "\\\\"}
     for name, sg in segs.items():
         revolved(sh, sg, X, Y, pats[name])
-    sh.chain([[X(-e) - 6, cy2], [X(L + e) + 6, cy2]])
+    sh.chain([[X(z_lo) - 6, cy2], [X(z_hi) + 6, cy2]])
     sh.dim([X(0), Y(D / 2, 1)], [X(L), Y(D / 2, 1)], f"{L:.1f} (stack)", (0, 6))
-    sh.dim([X(-e), Y(D / 2, -1)], [X(L + e), Y(D / 2, -1)], f"{L + 2 * e:.1f}", (0, -7))
-    sh.dim([X(L + e) + 6, Y(D / 2, -1)], [X(L + e) + 6, Y(D / 2, 1)], f"Ø{D:.2f}", (8, 0))
+    sh.dim([X(z_lo), Y(D / 2, -1)], [X(z_hi), Y(D / 2, -1)], f"{z_hi - z_lo:.1f}", (0, -7))
+    sh.dim([X(z_hi) + 6, Y(D / 2, -1)], [X(z_hi) + 6, Y(D / 2, 1)], f"Ø{D:.2f}", (8, 0))
     sh.dim([X(L / 2), Y(m.bore * k / 2, -1)], [X(L / 2), Y(m.bore * k / 2, 1)], f"Ø{m.bore * k:.2f}", (0, 0))
-    sh.dim([X(L + e) + 6, Y(G.r_g * k, -1)], [X(L + e) + 6, Y(G.r_g * k, 1)], f"Ø{2 * G.r_g * k:.2f} (air gap)", (16, 0))
+    sh.dim([X(z_hi) + 6, Y(G.r_g * k, -1)], [X(z_hi) + 6, Y(G.r_g * k, 1)], f"Ø{2 * G.r_g * k:.2f} (air gap)", (16, 0))
     sh.text(X(L / 2), cy2 - D / 2 * s2 - 16, f"Section A–A  {scale_text(s2)}", size=3.0, ha="center")
     # balloons
-    items = motor_parts(m)
+    items = motor_parts(m, info, cup)
     feats = {1: (X(L * 0.3), Y((G.r_stator_back + G.r_tooth_root) / 2 * k, 1)), 2: (X(-e / 2), Y((G.r_slot_top + G.r_tooth_root) / 2 * k, 1)),
              3: (X(L * 0.6), Y((G.r_magnet_back + G.r_magnet_gap) / 2 * k, 1)), 4: (X(L * 0.85), Y((G.r_magnet_back + G.r_rotor_back) / 2 * k, 1))}
     for j, (i, *_rest) in enumerate(items):
-        sh.balloon(feats[i], (X(-e) - 16 - (j % 2) * 9, cy2 + D / 2 * s2 + 4 - j * 8), i)
+        sh.balloon(feats[i], (X(z_lo) - 16 - (j % 2) * 9, cy2 + D / 2 * s2 + 4 - j * 8), i)
     # ---- detail Z: one slot pitch, tooth axis horizontal, below section B–B
     span = abs(G.r_rotor_back - G.r_stator_back) * k
     ext = min(G.slot_pitch, math.radians(22.5))
@@ -262,14 +277,17 @@ def motor_drawing(m: SPMMotor, info: DrawingInfo | None = None) -> Figure:
     table(sh, "PARTS LIST", items, (6.0, 22.0, 7.0, 50.0, 40.0), (3, 13, 3, 33, 26), y_top=146.0,
           header=("#", "Part", "Qty", "Description", "Material"), max_lh=3.6)
     seq = " ".join(letters)
-    lines = [f"Active parts only: shaft, hub, bearings, end caps and housing are not part of this sheet.",
+    lines = [f"Motor parts only: shaft, bearings and housing are on the actuator assembly. Part sheets: {', '.join(info.part_number(n) for n in MOTOR_SHEETS[1:])}.",
              f"Winding: {G.Q} tooth coils, double layer, {m.turns} turns each, {m.winding.parallel_paths} parallel path(s), "
              f"star connection; coils from tooth 1 (B–B, first tooth counter-clockwise of the +x axis): {seq}.",
-             f"Magnets: {G.P} × {req.magnet}, radially magnetised, alternate poles, bonded to the back iron "
+             f"Magnets: {G.P} × {req.magnet}, radially magnetised, alternate poles, bonded in the rotor {'cup' if cup.rotor == 'outer' else 'sleeve'} "
              f"(epoxy, ≥ 150 °C); magnet arc {G.alpha_m:g} of the pole pitch; Br {req.Br:.3f} T at {req.T_magnet:g} °C.",
              f"Air gap {G.g * 1e3:g} mm radial; concentricity of stator and rotor ≤ {0.1 * G.g * 1e3:.2f} mm.",
              f"Coil ends shown as envelopes, {e:.1f} mm beyond the stack (straight leg {req.l_ext * 1e3:g} mm + half the bundle).",
-             f"Analytical design ({m.model}): {m.label()}."]
+             f"Analytical design ({m.model}): {m.label()}. The motor data count magnets and back iron only; with the "
+             f"rotor {'cup' if cup.rotor == 'outer' else 'sleeve'} ({info.part_number('rotor')}) the rotor is "
+             f"{(cup.mass() + m.masses['magnets']) * 1e3:.0f} g and "
+             f"{(cup.inertia() + m.masses['magnets'] * (G.r_magnet_gap ** 2 + G.r_magnet_back ** 2) / 2) * 1e7:.0f} g·cm²."]
     notes(sh, lines, info)
     title_block(sh, f"SPM motor {G.Q}s/{G.P}p", s2, info, "motor", "see parts list", m.mass,
                 (f"{G.rotor.capitalize()}-rotor SPM {G.Q}/{G.P}, Ø{D:.1f} × L {L:.1f}, {m.turns} turns/coil, kt {m.kt:.4f} N·m/A",
@@ -277,11 +295,315 @@ def motor_drawing(m: SPMMotor, info: DrawingInfo | None = None) -> Figure:
     setattr(sh.fig, "fai", sh.chars)
     return sh.fig
 
+# %% ../../../nbs/motors/spm_design/10_drawing.ipynb #4bed2323
+def stator_fits(G) -> dict[str, str]:
+    """
+    Tolerances of the stator diameters, lamination and core level. The air-gap diameter is toleranced toward a larger
+    gap; the core's is wider than the lamination's because the laminations are not perfectly aligned. The mounting
+    diameter (the bore of an outer-rotor stator, the outside of an inner-rotor one) carries a fit.
+    """
+    if G.rotor == "outer":
+        return {"gap_lam": "−0.02/−0.06", "gap_core": "−0.02/−0.08", "back": "H7", "back_core": "H8"}
+    return {"gap_lam": "+0.06/+0.02", "gap_core": "+0.08/+0.02", "back": "h7", "back_core": "h8"}
+
+# %% ../../../nbs/motors/spm_design/10_drawing.ipynb #8e47c05f
+def stator_drawing(m: SPMMotor, info: DrawingInfo | None = None) -> Figure:
+    """
+    A3 drawing of the stator core (the bonded stack of laminations): front view with the toleranced diameters and
+    datum, section B–B along the core length with the stack length, face perpendicularity and parallelism and the
+    runout of the air-gap diameter, the core data (laminations, stacking, bonding, slot alignment, insulation, core
+    loss) and notes. The single lamination is on sheet 'lamination'.
+    """
+    G, req = m.geometry, m.req
+    st = req.steel
+    info = info or motor_info()
+    sh = Sheet(info)
+    k = 1e3
+    L = G.L * k
+    r_gap, r_back, r_root = G.r_stator_gap * k, G.r_stator_back * k, G.r_tooth_root * k
+    Ds = 2 * max(r_gap, r_back)
+    fits = stator_fits(G)
+    s = scale_for(Ds + 4, Ds + 4, 172, 200)
+    cx, cy = 26.0 + Ds / 2 * s, 287.0 - 18.0 - Ds / 2 * s
+    T = lamination_outline(G) * s + [cx, cy]
+    sh.poly(T); sh.circle((cx, cy), r_back * s)
+    sh.cross((cx, cy), (Ds / 2 + 4) * s)
+    # cutting plane B–B through the tooth nearest the top and the tooth (or slot) opposite
+    q_top = int(round((math.pi / 2) / G.slot_pitch - 0.5)) % G.Q
+    a_c = (q_top + 0.5) * G.slot_pitch
+    u = np.array([math.cos(a_c), math.sin(a_c)])
+    for sg in (1, -1):
+        p = np.array([cx, cy]) + sg * u * (Ds / 2 * s + 3)
+        sh.line([p, p + sg * u * 5], lw=INK * 1.6)
+        pt_ = p + sg * u * 7
+        sh.text(pt_[0], pt_[1], "B", size=3.0, ha="center", va="center")
+    gap_d, back_d = 2 * r_gap, 2 * r_back
+    a = math.radians(-35)
+    sh.dim([cx - r_gap * s * math.cos(a), cy - r_gap * s * math.sin(a)], [cx + r_gap * s * math.cos(a), cy + r_gap * s * math.sin(a)],
+           f"Ø{gap_d:.2f} {fits['gap_core']}", (0, 0))
+    sh.dim([cx - r_back * s, cy], [cx + r_back * s, cy], f"Ø{back_d:.2f} {fits['back_core']}", (0, 0))
+    sh.datum((cx, cy - r_back * s), "A", direction=(0.35, 1) if G.rotor == "outer" else (0.35, -1), length=6)
+    sh.text(cx, cy - (Ds / 2 + 4) * s - 8, f"Stator core, front view  {scale_text(s)}", size=3.0, ha="center")
+    # ---- section B–B along the core length, right of the front view
+    x0 = cx + (Ds / 2 + 4) * s + 28
+    X = lambda z: x0 + z * s
+    Y = lambda r, sg: cy + sg * r * s
+    rin, rout = sorted((r_gap, r_back))
+    opposite = (rin, rout) if G.Q % 2 == 0 else tuple(sorted((r_root, r_back)))
+    for sg, (ri, ro) in ((1, (rin, rout)), (-1, opposite)):
+        P = [[X(0), Y(ri, sg)], [X(L), Y(ri, sg)], [X(L), Y(ro, sg)], [X(0), Y(ro, sg)]]
+        sh.poly(P); sh.hatch(P, "////")
+        for zz in np.linspace(0, L, 6)[1:-1]:                    # lamination direction (schematic)
+            sh.line([[X(zz), Y(ri, sg)], [X(zz), Y(ro, sg)]], lw=THIN * 0.6)
+    sh.chain([[X(0) - 5, cy], [X(L) + 5, cy]])
+    if G.rotor == "outer":
+        sh.line([[X(0), Y(r_back, 1)], [X(0), Y(r_back, -1)]], lw=THIN); sh.line([[X(L), Y(r_back, 1)], [X(L), Y(r_back, -1)]], lw=THIN)
+    sh.dim([X(0), Y(rout, 1)], [X(L), Y(rout, 1)], f"{L:.2f} ±0.10", (0, 8))
+    sh.dim([X(L), Y(r_gap, -1)], [X(L), Y(r_gap, 1)], f"Ø{gap_d:.2f} {fits['gap_core']}", (14 if G.rotor == "outer" else 22, 0))
+    sh.dim([X(L), Y(r_back, -1)], [X(L), Y(r_back, 1)], f"Ø{back_d:.2f} {fits['back_core']}", (22 if G.rotor == "outer" else 14, 0))
+    sh.datum((X(0), Y(rout, -1) + (rout - rin) * s * 0.3), "B", direction=(-1, 0), length=5)
+    sh.text(X(L / 2), Y(rout, -1) - 12, f"Section B–B  {scale_text(s)}", size=3.0, ha="center")
+    yf = Y(rout, -1) - 24
+    _fcf(sh, (X(L), Y((rin + rout) / 2, -1)), (X(L) + 8, yf), ["perpendicularity", "0.05", "A"])
+    _fcf(sh, (X(L), Y(rin + 0.25 * (rout - rin), -1)), (X(L) + 8, yf - 7), ["parallelism", "0.05", "B"])
+    _fcf(sh, (X(L * 0.5), Y(r_gap, -1)), (X(L) + 8, yf - 14), ["runout", f"{max(0.02, round(0.06 * G.g * k, 2)):g}", "A"])
+    # ---- data, notes, title
+    n_sheets = int(round(G.L * st.stacking / st.thickness))
+    m_core = m.masses["stator teeth"] + m.masses["stator yoke"]
+    f_e = req.n_rated / 60 * G.P / 2
+    p_test = float(st.loss_density(f_e, 1.0)) * m_core * 1.2
+    rows = [("Lamination", f"{info.part_number('lamination')}, {st.name}, {st.thickness * 1e3:g} mm"),
+            ("Laminations per core", f"{n_sheets} (adjust ±2 to reach the length)"),
+            ("Stack length", f"{L:.2f} ±0.10 mm, measured under 1 MPa"),
+            ("Stacking factor", f"≥ {st.stacking:g}"),
+            ("Air-gap diameter", f"Ø{gap_d:.2f} {fits['gap_core']} (core level)"),
+            ("Mounting diameter", f"Ø{back_d:.2f} {fits['back_core']}, datum A"),
+            ("Bonding", "self-bonding varnish cured under pressure, or laser welds on the back"),
+            ("Slot alignment", f"no skew; slot width over the length within 0.05 mm (pin gauge Ø{max(0.5, G.b_0 * k - 0.1):.1f})"),
+            ("Interlaminar insulation", "≥ 10 Ω·cm² per surface (IEC 60404-11)"),
+            ("Core loss acceptance", f"≤ {p_test:.1f} W at 1.0 T, {f_e:.0f} Hz (ring test)"),
+            ("Core mass", f"{m_core * 1e3:.0f} g")]
+    table(sh, "STATOR CORE DATA", rows, (42.0, 83.0), (24, 50), y_top=287.0, y_bot=180.0, max_lh=4.0)
+    lines = [f"Stack {n_sheets} laminations {info.part_number('lamination')} aligned on datum A and on one slot (key or pin "
+             f"in a slot), all burrs on the same side; turn every {max(1, n_sheets // 4)} laminations by 180° to even out the "
+             "thickness tolerance (rotational stacking).",
+             "Bond under 1 MPa: self-bonding varnish cured to the supplier's cycle, or laser welds on the back in "
+             f"{min(6, G.Q // 6 or 1)} seams (no weld across tooth roots, weld depth ≤ 0.5 mm).",
+             "End faces flat within 0.05 mm, no loose or protruding laminations, no burr into the slots.",
+             "After bonding: slot insulation by epoxy powder coat 0.2–0.3 mm on slots and end faces, or slot liners "
+             "0.15 mm Nomex-Mylar-Nomex. Air-gap face and datum A free of coating.",
+             "Check per core: length, Ø air gap and Ø mounting, runout to A, insulation resistance > 100 MΩ at 500 V DC "
+             "between core and a test winding, core loss on the first articles."]
+    notes(sh, lines, info)
+    title_block(sh, "Stator core", s, info, "stator", f"{st.name}, bonded stack", m_core,
+                (f"{G.Q}-slot stator core, Ø{Ds:.2f} × {L:.2f}, for SPM {G.Q}/{G.P} ({G.rotor} rotor)",
+                 "Designed with emachines.motors.spm_design"))
+    setattr(sh.fig, "fai", sh.chars)
+    return sh.fig
+
+# %% ../../../nbs/motors/spm_design/10_drawing.ipynb #b1c52c3b
+def magnet_max_temp(grade: str) -> float:
+    "Maximum working temperature [°C] of a sintered NdFeB grade from its suffix (none, M, H, SH, UH, EH, AH)."
+    for suffix, T in (("AH", 230.0), ("EH", 200.0), ("UH", 180.0), ("SH", 150.0), ("H", 120.0), ("M", 100.0)):
+        if grade.upper().endswith(suffix):
+            return T
+    return 80.0
+
+# %% ../../../nbs/motors/spm_design/10_drawing.ipynb #f0623f0f
+def magnet_drawing(m: SPMMotor, info: DrawingInfo | None = None) -> Figure:
+    """
+    A3 drawing of one magnet (all are identical; half are supplied magnetised each way): front view of the arc
+    segment with its radii, chord width and thickness, side view with the length, edge chamfers, magnetisation
+    and polarity marking, and the magnet data: grade, magnetic properties, coating, quantity and mass.
+    """
+    G, req = m.geometry, m.req
+    info = info or motor_info()
+    sh = Sheet(info)
+    k = 1e3
+    L = G.L * k
+    r_lo, r_hi = sorted((G.r_magnet_back * k, G.r_magnet_gap * k))
+    r_gap = G.r_magnet_gap * k
+    half = G.alpha_m * G.pole_pitch / 2
+    t = r_hi - r_lo
+    w_hi = 2 * r_hi * math.sin(half)
+    h = r_hi - r_lo * math.cos(half)
+    s = scale_for(w_hi, h, 90, 70)
+    cx, y_base = 100.0, 190.0 - h * s / 2
+    O = np.array([cx, y_base - r_lo * math.cos(half) * s])
+    P = lambda r, a: O + s * r * np.array([math.sin(a), math.cos(a)])
+    aa = np.linspace(-half, half, 60)
+    outline = np.r_[[P(r_hi, x) for x in aa], [P(r_lo, x) for x in aa[::-1]]]
+    sh.poly(outline)
+    sh.chain([P(r_lo, 0) - [0, 6], P(r_hi, 0) + [0, 6]])
+    sh.dim(P(r_hi, -half), P(r_hi, half), f"{w_hi:.2f} ±0.05", (0, (r_hi * (1 - math.cos(half))) * s + 8))
+    sh.dim(P(r_lo, 0), P(r_hi, 0), f"{t:.2f} ±0.03", (w_hi / 2 * s + 12, 0))
+    sh.leader(P(r_hi, half * 0.55), P(r_hi, half * 0.55) + [-22, 14], f"R{r_hi:.2f} ±0.05", ha="right", char=True)
+    sh.leader(P(r_lo, -half * 0.55), P(r_lo, -half * 0.55) + [-16, -12], f"R{r_lo:.2f} ±0.05", ha="right", char=True)
+    sh.leader(P(r_hi, half), P(r_hi, half) + [14, 10], "C0.2 (C0.1…C0.3), all edges", char=True)
+    # magnetisation: radial, toward the gap face for type N
+    sgn = 1.0 if r_gap > r_lo + 1e-9 else -1.0
+    pa, pb = (P(r_lo + 0.2 * t, 0), P(r_hi - 0.2 * t, 0)) if sgn > 0 else (P(r_hi - 0.2 * t, 0), P(r_lo + 0.2 * t, 0))
+    sh.ax.annotate("", xy=pb, xytext=pa, arrowprops=dict(arrowstyle="-|>", lw=INK, color="k", mutation_scale=6,
+                                                         shrinkA=0, shrinkB=0))
+    sh.text(pb[0] + 2.0, pb[1], "M", size=2.6, va="center", weight="bold")
+    face = "concave" if sgn < 0 else "convex"
+    y_cap = P(r_lo, half)[1] - 24
+    sh.text(cx, y_cap, f"Front view  {scale_text(s)}", size=3.0, ha="center")
+    sh.text(cx, y_cap - 5, f"M: magnetisation of type N, N pole on the {face} face (air gap)",
+            size=2.0, ha="center")
+    # side view: length × thickness, right of the front view
+    sv = scale_for(L, t, 95, 70)
+    xs = 168.0
+    y_mid = (P(r_lo, 0)[1] + P(r_hi, 0)[1]) / 2
+    y_lo, y_hi = y_mid - t * sv / 2, y_mid + t * sv / 2
+    R = [[xs, y_lo], [xs + L * sv, y_lo], [xs + L * sv, y_hi], [xs, y_hi]]
+    sh.poly(R)
+    sh.dim([xs, y_lo], [xs + L * sv, y_lo], f"{L:.2f} ±0.05", (0, -10))
+    sh.dim([xs + L * sv, y_lo], [xs + L * sv, y_hi], f"{t:.2f}", (8, 0))
+    sh.datum((xs, (y_lo + y_hi) / 2), "A", direction=(-1, 0), length=5)
+    _fcf(sh, (xs + L * sv, (y_lo + y_hi) / 2), (xs + L * sv - 32, y_hi + 12), ["parallelism", "0.03", "A"])
+    sh.text(xs + L * sv / 2, y_cap, f"Side view  {scale_text(sv)}", size=3.0, ha="center")
+    # ---- data, notes, title
+    g = req.grade
+    V = half * (r_hi ** 2 - r_lo ** 2) * L                                   # mm³
+    m_mag = V * 1e-9 * RHO_MAGNET
+    Tmax = magnet_max_temp(req.magnet)
+    gap_side = "concave" if face == "concave" else "convex"
+    rows = [("Material", f"sintered NdFeB {req.magnet} (IEC 60404-8-1)"),
+            ("Remanence Br", f"{g.br:.3f} T at 20 °C ({req.Br:.3f} T at {req.T_magnet:g} °C)"),
+            ("Coercivity Hcb / Hcj", f"≥ {g.hcb:.0f} / ≥ {g.hcj:.0f} kA/m at 20 °C"),
+            ("Temperature coefficients", f"Br {g.alpha_br:g} %/K, Hcj {g.alpha_hcj:g} %/K"),
+            ("Max. working temperature", f"{Tmax:.0f} °C"),
+            ("Coating", "NiCuNi electroplated, 10–20 µm; 48 h neutral salt spray (ISO 9227) without red rust"),
+            ("Magnetisation", "radial, through the thickness, saturated"),
+            ("Polarity", f"type N: N on the {gap_side} face, qty {G.P // 2}; type S: S on the {gap_side} face, qty {G.P // 2}"),
+            ("Marking", "N face marked with a dot (paint, not engraved)"),
+            ("Arc angle (ref.)", f"{math.degrees(2 * half):.2f}°"),
+            ("Quantity per motor", f"{G.P} ({G.P // 2} + {G.P // 2})"),
+            ("Mass", f"{m_mag * 1e3:.2f} g each")]
+    table(sh, "MAGNET DATA", rows, (42.0, 83.0), (24, 50), y_top=287.0, y_bot=170.0, max_lh=4.0)
+    lines = ["Dimensions after coating. Radii and chord width checked with a profile gauge; thickness at the centre line.",
+             "All edges chamfered C0.2 (C0.1…C0.3) before coating. Chips allowed only on edges, ≤ 0.3 mm deep and "
+             "≤ 1 mm long, at most 2 per magnet; no cracks, no coating damage.",
+             "Flux check per batch: Helmholtz moment within ±3 % of the batch mean; reject magnets outside ±5 %.",
+             f"Supplied magnetised and marked; packed with spacers in alternating polarity. Magnetisation field ≥ 3 × Hcj.",
+             f"Bonded to the rotor (sheet {info.part_number('rotor')}) with structural epoxy, stop against the shoulder; "
+             "observe the polarity sequence N, S, N, …"]
+    notes(sh, lines, info)
+    title_block(sh, "Magnet", s, info, "magnet", f"NdFeB {req.magnet}, NiCuNi", m_mag,
+                (f"Arc magnet R{r_hi:.2f}/R{r_lo:.2f} × {L:.2f}, {math.degrees(2 * half):.2f}°, for SPM {G.Q}/{G.P}",
+                 "Designed with emachines.motors.spm_design"))
+    setattr(sh.fig, "fai", sh.chars)
+    return sh.fig
+
+# %% ../../../nbs/motors/spm_design/10_drawing.ipynb #0a05e52c
+def rotor_drawing(m: SPMMotor, info: DrawingInfo | None = None, cup: RotorCup | None = None) -> Figure:
+    """
+    A3 drawing of the rotor carrier (`cad.rotor_cup`): the cup of an outer rotor or the sleeve of an inner rotor.
+    Half section with the magnet seat and its fit, the magnet stop shoulder, the hub (datum A) and the axial
+    dimensions from the shoulder (datum B), the runouts and perpendicularity, an end view with the bolt circle, and
+    the material, coating, balancing and mass data.
+    """
+    G, req = m.geometry, m.req
+    info = info or motor_info()
+    cup = cup or rotor_cup(m)
+    sh = Sheet(info)
+    segs = cup.segments()
+    outer = cup.rotor == "outer"
+    z_lo, z_hi = segs[0][0], segs[-1][1]
+    R = max(sg[3] for sg in segs)
+    s = scale_for(z_hi - z_lo, 2 * R, 110, 180)
+    xa = 70.0
+    X = lambda z: xa + (z - z_lo) * s
+    cy = 287.0 - 36.0 - R * s
+    Y = lambda r, sg: cy + sg * r * s
+    revolved(sh, segs, X, Y, "////")
+    sh.chain([[X(z_lo) - 6, cy], [X(z_hi) + 6, cy]])
+    d_bore = cup.d_hub if outer else 2 * cup.r_wall
+    # diameters
+    if outer:
+        sh.dim([X(cup.z_open * 0.6), Y(cup.r_seat, -1)], [X(cup.z_open * 0.6), Y(cup.r_seat, 1)], f"Ø{2 * cup.r_seat:.2f} H8", (0, 0))
+        sh.dim([X(z_hi), Y(R, -1)], [X(z_hi), Y(R, 1)], f"Ø{2 * R:.2f} h9", (12, 0))
+        sh.dim([X(cup.z_closed * 0.5), Y(cup.r_stop, -1)], [X(cup.z_closed * 0.5), Y(cup.r_stop, 1)],
+               f"Ø{2 * cup.r_stop:.2f} ±0.10", (-22 - (cup.z_closed * 0.5 - z_lo) * s, 0))
+        sh.dim([X(z_lo), Y(d_bore / 2, -1)], [X(z_lo), Y(d_bore / 2, 1)], f"Ø{d_bore:.2f} H7", (-10, 0))
+        sh.datum((X(z_lo + cup.t_end * 0.5), Y(d_bore / 2, -1)), "A", direction=(0, 1), length=4)
+    else:
+        sh.dim([X(z_hi), Y(cup.r_seat, -1)], [X(z_hi), Y(cup.r_seat, 1)], f"Ø{2 * cup.r_seat:.2f} h8", (12, 0))
+        sh.dim([X(z_lo), Y(cup.r_stop, -1)], [X(z_lo), Y(cup.r_stop, 1)], f"Ø{2 * cup.r_stop:.2f} ±0.10", (-12, 0))
+        sh.dim([X(z_hi * 0.5), Y(d_bore / 2, -1)], [X(z_hi * 0.5), Y(d_bore / 2, 1)], f"Ø{d_bore:.2f} H7", (0, 0))
+        sh.datum((X(z_hi * 0.7), Y(d_bore / 2, -1)), "A", direction=(0, 1), length=4)
+    # axial dimensions from the shoulder face (datum B, z = 0)
+    y_ax = Y(R, 1) + 6
+    sh.dim([X(0), Y(R, 1)], [X(z_hi), Y(R, 1)], f"{z_hi:.2f} ±0.10", (0, 6))
+    sh.dim([X(z_lo), Y(R, 1)], [X(z_hi), Y(R, 1)], f"{z_hi - z_lo:.2f}", (0, 14))
+    if outer:
+        sh.dim([X(cup.z_closed), Y(R, 1)], [X(0), Y(R, 1)], f"{-cup.z_closed:.2f} ±0.05", (0, 22))
+        sh.dim([X(z_lo), Y(R, -1)], [X(cup.z_closed), Y(R, -1)], f"{cup.t_end:.2f} ±0.05", (0, -8))
+    else:
+        sh.dim([X(z_lo), Y(cup.r_stop, -1)], [X(0), Y(cup.r_stop, -1)], f"{-z_lo:.2f} ±0.05", (0, -6))
+    sh.datum((X(0), Y((cup.r_seat + cup.r_stop) / 2, -1)), "B", direction=(1, -0.6), length=6)
+    # GD&T and surfaces
+    xf = X(z_hi) + 30
+    _fcf(sh, (X(z_hi * 0.8), Y(cup.r_seat, 1)), (xf, cy + R * s * 0.55), ["runout", "0.03", "A"])
+    _fcf(sh, (X(0), Y((cup.r_seat + cup.r_stop) / 2, 1)), (xf, cy + R * s * 0.55 - 8), ["perpendicularity", "0.02", "A"])
+    _fcf(sh, (X(z_hi * 0.4), Y(R if outer else cup.r_seat, -1)), (xf, cy - R * s * 0.55), ["runout", "0.05", "A"])
+    sh.surf((X(z_hi * 0.3), Y(cup.r_seat, 1)), (X(z_hi * 0.3) + 4, Y(cup.r_seat, 1) - 10 if outer else Y(cup.r_seat, 1) + 4), "Ra 1.6")
+    sh.text(X((z_lo + z_hi) / 2), Y(R, -1) - 18, f"Half section  {scale_text(s)}", size=3.0, ha="center")
+    # end view from the closed end, right of the section
+    se = s
+    while se > SCALES[-1] and X(z_hi) + 75 + 2 * R * se > 282:
+        se = SCALES[SCALES.index(se) + 1]
+    xe = X(z_hi) + 75 + R * se
+    sh.circle((xe, cy), R * se)
+    sh.circle((xe, cy), d_bore / 2 * se)
+    if outer:
+        sh.circle((xe, cy), cup.r_seat * se, ls="--", lw=THIN)
+        sh.chain_circle((xe, cy), cup.pcd / 2 * se)
+        for j in range(cup.n_bolts):
+            a = 2 * math.pi * j / cup.n_bolts + math.pi / 2
+            sh.circle((xe + cup.pcd / 2 * se * math.cos(a), cy + cup.pcd / 2 * se * math.sin(a)), cup.d_bolt / 2 * se)
+        if cup.n_bolts:
+            a = math.pi / 2 + 2 * math.pi / cup.n_bolts
+            ph = np.array([xe + cup.pcd / 2 * se * math.cos(a), cy + cup.pcd / 2 * se * math.sin(a)])
+            q = np.array([xe + R * se * 0.3, cy + R * se + 14])
+            sh.leader(ph, q, f"{cup.n_bolts}× Ø{cup.d_bolt:.2f} on PCD {cup.pcd:.2f}", char=True)
+            sh.frame(q[0] + 2, q[1] - 9, ["position", "Ø0.10", "A", "B"])
+    else:
+        sh.circle((xe, cy), cup.r_seat * se, lw=THIN)
+    sh.cross((xe, cy), R * se + 4)
+    sh.text(xe, cy - R * se - 10, f"View from the {'closed end' if outer else 'collar end'}  {scale_text(se)}", size=3.0, ha="center")
+    # ---- data, notes, title
+    n_max = req.n_rated * 1.5
+    J_mag = m.masses["magnets"] * (G.r_magnet_gap ** 2 + G.r_magnet_back ** 2) / 2
+    rows = [("Material", "C45E (1.0503), normalised: carries the magnet flux (back iron)"),
+            ("Hardness", "170–210 HB"),
+            ("Coating", "Zn-Ni 8–12 µm (ISO 19598), transparent passivation"),
+            ("Uncoated", "magnet seat and shoulder: masked, degreased before bonding"),
+            ("Magnet seat", f"Ø{2 * cup.r_seat:.2f} {'H8' if outer else 'h8'}, Ra 1.6; bond line 0.05–0.10 mm"),
+            ("Balance quality", f"G2.5 (ISO 21940-11) at {n_max:.0f} rpm, with magnets, by removal on the {'end disc' if outer else 'collar'}"),
+            ("Mass", f"{cup.mass() * 1e3:.0f} g (magnets {m.masses['magnets'] * 1e3:.0f} g)"),
+            ("Inertia", f"{cup.inertia() * 1e7:.0f} g·cm², with magnets {(cup.inertia() + J_mag) * 1e7:.0f} g·cm²")]
+    table(sh, "ROTOR DATA", rows, (36.0, 89.0), (20, 54), y_top=287.0, y_bot=200.0, max_lh=4.0)
+    lines = [f"Datum A: hub bore Ø{d_bore:.2f} H7. Datum B: magnet stop shoulder face; magnets bonded against it.",
+             "Turn the seat, shoulder and hub in one clamping; runouts as framed.",
+             f"Magnets ({info.part_number('magnet')}): {G.P} pieces, alternate polarity, equally spaced "
+             f"{360 / G.P:.3f}° ±0.2°, bonded with structural epoxy (≥ 150 °C), cured before balancing.",
+             "Coat after machining; mask the seat and the shoulder. No coating in the hub bore if it is a press fit.",
+             f"{'End disc and hub interface sized by default (cad.rotor_cup); the actuator assembly sets them.' if outer else 'Shaft fit per the actuator assembly.'}"]
+    notes(sh, lines, info)
+    title_block(sh, "Rotor cup" if outer else "Rotor sleeve", s, info, "rotor", "C45E (1.0503), Zn-Ni", cup.mass(),
+                (f"{'Cup' if outer else 'Sleeve'} Ø{2 * R:.2f} × {z_hi - z_lo:.2f}, seat Ø{2 * cup.r_seat:.2f}, for SPM {G.Q}/{G.P}",
+                 "Designed with emachines.motors.spm_design"))
+    setattr(sh.fig, "fai", sh.chars)
+    return sh.fig
+
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #78f9b39d
 def lamination_drawing(m: SPMMotor, info: DrawingInfo | None = None) -> Figure:
     """
-    A3 part drawing of the stator lamination: the full profile with the toleranced diameters, detail Y of one
-    tooth with its dimensions, the lamination data and the cutting and insulation notes.
+    A3 part drawing of one stator lamination: the full profile with the toleranced diameters, detail Y of one tooth
+    with its dimensions, the laminate-level tolerances (thickness, flatness, burr, contour), the grade and coating,
+    and the cutting notes. The stack of laminations is the stator core (sheet 'stator').
     """
     G, req = m.geometry, m.req
     st = req.steel
@@ -295,10 +617,8 @@ def lamination_drawing(m: SPMMotor, info: DrawingInfo | None = None) -> Figure:
     sh.poly(T); sh.circle((cx, cy), G.r_stator_back * k * s)
     sh.cross((cx, cy), (Ds / 2 + 5) * s)
     gap_d, back_d = 2 * G.r_stator_gap * k, 2 * G.r_stator_back * k
-    if G.rotor == "outer":
-        gap_txt, back_txt = f"Ø{gap_d:.2f} −0.02/−0.06", f"Ø{back_d:.2f} H7"
-    else:
-        gap_txt, back_txt = f"Ø{gap_d:.2f} +0.06/+0.02", f"Ø{back_d:.2f} h7"
+    fits = stator_fits(G)
+    gap_txt, back_txt = f"Ø{gap_d:.2f} {fits['gap_lam']}", f"Ø{back_d:.2f} {fits['back']}"
     a = math.radians(-40)
     sh.dim([cx - gap_d / 2 * s * math.cos(a), cy - gap_d / 2 * s * math.sin(a)],
            [cx + gap_d / 2 * s * math.cos(a), cy + gap_d / 2 * s * math.sin(a)], gap_txt, (0, 0))
@@ -317,20 +637,27 @@ def lamination_drawing(m: SPMMotor, info: DrawingInfo | None = None) -> Figure:
     sag = G.r_stator_back * k * (1 - math.cos(min(G.slot_pitch, math.radians(22.5)))) * sz if G.rotor == "outer" else 0.0
     sh.text(x_d, 105.0 - sag - 9.0, f"Detail Y  {scale_text(sz)}", size=2.6, ha="center", weight="bold")
     n_sheets = int(round(G.L * st.stacking / st.thickness))
-    m_sheet = m.masses["stator teeth"] + m.masses["stator yoke"]
-    rows = [("Material", st.name), ("Sheet thickness", f"{st.thickness * 1e3:g} mm"),
-            ("Insulation", "both sides, IEC 60404-1-1 type C-5"), ("Stacking factor", f"≥ {st.stacking:g}"),
-            ("Stack length", f"{G.L * 1e3:.2f} ±0.1 mm"), ("Laminations per stack", f"{n_sheets} (adjust to length)"),
-            ("Teeth", f"{G.Q}"), ("Tooth width", f"{G.w_t * 1e3:.2f} mm ({G.slot_shape.replace('_', ' ')})"),
-            ("Slot opening", f"{G.b_0 * 1e3:.2f} mm"), ("Slot area (net)", f"{m.A_slot * 1e6:.2f} mm²"),
-            ("Stack mass", f"{m_sheet * 1e3:.0f} g"),
-            ("Design flux density", f"tooth ≤ {st.B_tooth_max:g} T, yoke ≤ {st.B_yoke_max:g} T")]
-    table(sh, "LAMINATION DATA", rows, (45.0, 80.0), (26, 48), y_top=287.0, y_bot=190.0, max_lh=4.0)
-    lines = ["Cut by laser or fine blanking; burr height ≤ 0.02 mm, no burr into the slots; no heat tint beyond 0.2 mm from the edge.",
-             "Stack: aligned on the bore (datum A) and one slot, bonded (backlack) or welded on the back face in "
-             f"{min(6, G.Q // 6 or 1)} seams; no weld across the tooth roots.",
-             "Slot liner after stacking: 0.15 mm Nomex-Mylar-Nomex; edges of the slot openings rounded R0.1.",
-             "Stress-relief anneal after cutting if the grade requires it (supplier's specification).",
+    m_sheet = (m.masses["stator teeth"] + m.masses["stator yoke"]) / max(n_sheets, 1)
+    p10 = float(st.loss_density(400.0, 1.0))
+    rows = [("Material", f"{st.name}, non-oriented electrical steel (IEC 60404-8-8)"),
+            ("Specific loss", f"P1.0/400 ≈ {p10:.1f} W/kg"),
+            ("Sheet thickness", f"{st.thickness * 1e3:g} mm ±8 %"),
+            ("Insulation coating", "both sides, IEC 60404-1-1 type C-5, 0.5–1.5 µm per side, self-bonding if the core is bonded"),
+            ("Contour tolerance", "±0.02 mm to the profile (laser); ±0.01 mm (fine blanking)"),
+            ("Flatness (single sheet)", "≤ 0.10 mm over the diameter"),
+            ("Burr height", "≤ 0.02 mm, all on one side"),
+            ("Heat-affected zone", "no tint beyond 0.2 mm from the cut edge"),
+            ("Teeth", f"{G.Q}, tooth width {G.w_t * 1e3:.2f} mm ({G.slot_shape.replace('_', ' ')})"),
+            ("Slot area (net)", f"{m.A_slot * 1e6:.2f} mm²"),
+            ("Used in", f"stator core {info.part_number('stator')}, {n_sheets} per core"),
+            ("Mass", f"{m_sheet * 1e3:.2f} g per lamination")]
+    table(sh, "LAMINATION DATA", rows, (42.0, 83.0), (24, 50), y_top=287.0, y_bot=190.0, max_lh=4.0)
+    lines = ["Cut by laser or fine blanking from coil in the rolling direction marked; burr ≤ 0.02 mm, all on one side, "
+             "none into the slots; coating not damaged beyond 0.2 mm from the edge.",
+             "Tolerances on this sheet are for one lamination; the stack tolerances (length, alignment, runout) are on "
+             f"the stator core {info.part_number('stator')}.",
+             "Stress-relief anneal after cutting if the grade requires it (supplier's specification); flatness after anneal.",
+             "First articles: contour checked against the DXF on an optical comparator, thickness at 5 points.",
              f"Profile as `motors.spm_design.cad.lamination_outline`; DXF of the profile: lamination_dxf."]
     notes(sh, lines, info)
     title_block(sh, "Stator lamination", s, info, "lamination", f"{st.name}, {st.thickness * 1e3:g} mm, C-5", m_sheet,
@@ -352,15 +679,19 @@ def lamination_dxf(m: SPMMotor, path: str) -> str:
 
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #be5cf2b5
 def save_drawings(m: SPMMotor, folder: str, formats: tuple[str, ...] = ("pdf",), info: DrawingInfo | None = None,
-                  fai: bool = True) -> list[str]:
+                  fai: bool = True, cup: RotorCup | None = None) -> list[str]:
     """
-    Write the motor and lamination sheets into `folder` as `<sheet>_drawing.<fmt>` ('pdf', 'svg', 'png', 'dxf'),
-    both in `motor_drawings.pdf`, the lamination profile `lamination_profile.dxf` (if ezdxf is installed) and, if
+    Write the motor set (`MOTOR_SHEETS`: assembly, stator core, lamination, magnet, rotor) into `folder` as `<sheet>_drawing.<fmt>` ('pdf', 'svg', 'png', 'dxf'),
+    all in `motor_drawings.pdf`, the lamination profile `lamination_profile.dxf` (if ezdxf is installed) and, if
     `fai`, the inspection templates `fai_<sheet>.csv`. Returns the paths.
     """
     os.makedirs(folder, exist_ok=True)
     info = info or motor_info()
-    figs = [("motor", motor_drawing(m, info)), ("lamination", lamination_drawing(m, info))]
+    cup = cup or rotor_cup(m)
+    make = {"motor": lambda: motor_drawing(m, info, cup), "stator": lambda: stator_drawing(m, info),
+            "lamination": lambda: lamination_drawing(m, info), "magnet": lambda: magnet_drawing(m, info),
+            "rotor": lambda: rotor_drawing(m, info, cup)}
+    figs = [(name, make[name]()) for name in MOTOR_SHEETS]
     out = []
     for name, fig in figs:
         for fmt in formats:

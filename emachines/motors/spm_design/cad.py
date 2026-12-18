@@ -4,19 +4,20 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from ...drafting.cad import require_cadquery, prism, cyl, turned, render_solids, cut_away
+from ...drafting.cad import require_cadquery, prism, cyl, turned, ring_of_holes, render_solids, cut_away
 from ...drafting.sheet import DrawingInfo
 from ...mec.motor import SPMGeometry
 from .motor import SPMMotor
 
 # %% auto #0
-__all__ = ['lamination_outline', 'magnet_outline', 'end_overhang', 'coil_solid', 'motor_solids', 'motor_assembly', 'save_step',
-           'render_motor']
+__all__ = ['lamination_outline', 'magnet_outline', 'end_overhang', 'coil_solid', 'RotorCup', 'rotor_cup', 'cup_solid',
+           'motor_solids', 'motor_assembly', 'save_step', 'render_motor']
 
 # %% ../../../nbs/motors/spm_design/09_cad.ipynb #0b9d0b21
 def _xy(r, a) -> np.ndarray:
@@ -81,11 +82,94 @@ def coil_solid(m: SPMMotor, tooth: int = 0, fill: float = 0.92) -> Any:
     body = np.r_[np.c_[rr, -w], np.c_[rr, w][::-1]] @ np.array([[math.cos(c), math.sin(c)], [-math.sin(c), math.cos(c)]])
     return prism(sector, -e, L + e).cut(prism(body, 0.0, L))
 
+# %% ../../../nbs/motors/spm_design/09_cad.ipynb #e719f0e0
+@dataclass
+class RotorCup:
+    """
+    The rotor carrier [mm]: a cup around the magnets for an outer rotor, a sleeve inside them for an inner rotor.
+    Axis z, stack from z = 0 to L as in `motor_solids`; the closed end (end disc, or the sleeve's collar) is at z < 0.
+
+    rotor      : 'outer' (cup) or 'inner' (sleeve)
+    r_seat     : radius of the magnet seat (the magnets' back face)
+    r_wall     : other radius of the magnetic wall (outside of the cup, bore of the sleeve)
+    r_stop     : radius of the magnet stop shoulder at z = 0
+    z_closed   : inner face of the end disc (cup) or start of the collar (sleeve)
+    z_open     : open end
+    t_end      : end disc thickness (cup)
+    d_hub      : hub bore of the end disc (cup) or the sleeve's shaft bore
+    pcd, n_bolts, d_bolt : bolt circle of the end disc (cup; n_bolts = 0 for none)
+    """
+    rotor: str
+    r_seat: float
+    r_wall: float
+    r_stop: float
+    z_closed: float
+    z_open: float
+    t_end: float
+    d_hub: float
+    pcd: float = 0.0
+    n_bolts: int = 0
+    d_bolt: float = 3.4
+
+    def segments(self) -> list[tuple[float, float, float, float]]:
+        "Annular segments (z0, z1, r_in, r_out) of the turned body, closed end first."
+        if self.rotor == "outer":
+            return [(self.z_closed - self.t_end, self.z_closed, self.d_hub / 2, self.r_wall),
+                    (self.z_closed, 0.0, self.r_stop, self.r_wall),
+                    (0.0, self.z_open, self.r_seat, self.r_wall)]
+        return [(self.z_closed, 0.0, self.r_wall, self.r_stop), (0.0, self.z_open, self.r_wall, self.r_seat)]
+
+    @property
+    def volume(self) -> float:
+        "Volume [mm³], bolt holes deducted."
+        V = sum(math.pi * (ro ** 2 - ri ** 2) * (z1 - z0) for z0, z1, ri, ro in self.segments())
+        return V - self.n_bolts * math.pi * self.d_bolt ** 2 / 4 * self.t_end
+
+    def mass(self, density: float = 7850.0) -> float:
+        "Mass [kg] at `density` [kg/m³]."
+        return self.volume * 1e-9 * density
+
+    def inertia(self, density: float = 7850.0) -> float:
+        "Moment of inertia about the axis [kg·m²] (bolt holes neglected)."
+        rho = density * 1e-9
+        return sum(math.pi * rho * (z1 - z0) * (ro ** 4 - ri ** 4) / 2 for z0, z1, ri, ro in self.segments()) * 1e-6
+
+# %% ../../../nbs/motors/spm_design/09_cad.ipynb #a738cddb
+def rotor_cup(m: SPMMotor, t_end: float | None = None, d_hub: float | None = None, n_bolts: int = 6,
+              d_bolt: float = 3.4, clearance: float = 1.0, stop: float = 0.5) -> RotorCup:
+    """
+    Default rotor carrier for the motor `m` [mm] (see the theory above). Outer rotor: the cup wall is the rotor back
+    iron, it reaches `clearance` past the coil ends on both sides, the end disc is `t_end` thick (default the larger of
+    2.5 mm and 1.5 back-iron thicknesses) with a hub bore `d_hub` (default half the stator bore) and `n_bolts`
+    holes of `d_bolt` on a circle 8 mm outside the hub bore. Inner rotor: a sleeve from the shaft bore to the magnet
+    seat over the stack, with a collar of `clearance` + 1 mm at the closed end. Both: a magnet stop shoulder of
+    `stop` × magnet thickness at z = 0.
+    """
+    G = m.geometry
+    k, L, e = 1e3, G.L * 1e3, end_overhang(m)
+    r_seat, r_back, t_m = G.r_magnet_back * k, G.r_rotor_back * k, G.t_m * k
+    if G.rotor == "outer":
+        t = t_end if t_end is not None else max(2.5, round(1.5 * G.h_ry * k, 1))
+        dh = d_hub if d_hub is not None else round(G.r_stator_back * k)          # half the stator bore diameter
+        return RotorCup("outer", r_seat, r_back, r_seat - stop * t_m, -(e + clearance), L + e + clearance, t, dh,
+                        dh + 8.0 if n_bolts else 0.0, n_bolts, d_bolt)
+    return RotorCup("inner", r_seat, r_back, r_seat + stop * t_m, -(clearance + 1.0), L, 0.0, 2 * r_back)
+
+# %% ../../../nbs/motors/spm_design/09_cad.ipynb #e5e20f45
+def cup_solid(cup: RotorCup) -> Any:
+    "Solid of the rotor carrier [mm]: the turned body minus the bolt holes of the end disc."
+    body = turned(cup.segments())
+    if cup.n_bolts:
+        z0 = cup.z_closed - cup.t_end
+        body = body.cut(ring_of_holes(cup.d_bolt / 2, cup.pcd, cup.n_bolts, z0 - 1, cup.z_closed + 1))
+    return body
+
 # %% ../../../nbs/motors/spm_design/09_cad.ipynb #9d74c1ff
-def motor_solids(m: SPMMotor) -> list[tuple[str, str, Any]]:
+def motor_solids(m: SPMMotor, cup: RotorCup | None = None) -> list[tuple[str, str, Any]]:
     """
     (name, colour key, solid) of the active parts in mm, axis z, stack from z = 0 to L: the stator stack, every
-    tooth coil (envelope, `coil_solid`), every magnet and the rotor back iron.
+    tooth coil (envelope, `coil_solid`), every magnet and the rotor carrier (`cup`, default `rotor_cup(m)`): the cup of an outer rotor or the sleeve of
+    an inner rotor.
     """
     G = m.geometry
     L, k = G.L * 1e3, 1e3
@@ -101,40 +185,40 @@ def motor_solids(m: SPMMotor) -> list[tuple[str, str, Any]]:
     mag = prism(magnet_outline(G, 0), 0.0, L)
     for j in range(G.P):
         parts.append((f"magnet {j + 1}", "magnet", mag.rotate((0, 0, 0), (0, 0, 1), math.degrees(j * G.pole_pitch))))
-    ri, ro = sorted((G.r_magnet_back, G.r_rotor_back))
-    parts.append(("rotor back iron", "rotor", turned([(0.0, L, ri * k, ro * k)])))
+    cup = cup or rotor_cup(m)
+    parts.append(("rotor cup" if cup.rotor == "outer" else "rotor sleeve", "rotor", cup_solid(cup)))
     return parts
 
 # %% ../../../nbs/motors/spm_design/09_cad.ipynb #d1b8aa81
-def motor_assembly(m: SPMMotor, info: DrawingInfo | None = None) -> Any:
+def motor_assembly(m: SPMMotor, info: DrawingInfo | None = None, cup: RotorCup | None = None) -> Any:
     "cadquery.Assembly of the active parts of the motor (see `motor_solids`)."
     cq = require_cadquery()
     from emachines.drafting.cad import COLOURS
     assy = cq.Assembly(name=(info.part_number("motor") if info else "motor") + "_motor")
-    for name, key, solid in motor_solids(m):
+    for name, key, solid in motor_solids(m, cup):
         assy.add(solid, name=name.replace(" ", "_").replace(",", ""), color=cq.Color(*COLOURS[key]))
     return assy
 
 # %% ../../../nbs/motors/spm_design/09_cad.ipynb #48223493
-def save_step(m: SPMMotor, folder: str | Path, info: DrawingInfo | None = None) -> list[Path]:
+def save_step(m: SPMMotor, folder: str | Path, info: DrawingInfo | None = None, cup: RotorCup | None = None) -> list[Path]:
     "Write motor.step (assembly) and lamination.step (one stator stack) into folder; return the paths."
     cq = require_cadquery()
     from emachines.drafting.cad import COLOURS
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     p1, p2 = folder / "motor.step", folder / "stator_stack.step"
-    motor_assembly(m, info).export(str(p1), exportType="STEP")
-    stack = next(s for n, _, s in motor_solids(m) if n == "stator stack")
+    motor_assembly(m, info, cup).export(str(p1), exportType="STEP")
+    stack = next(s for n, _, s in motor_solids(m, cup) if n == "stator stack")
     cq.Assembly(stack, name="stator_stack", color=cq.Color(*COLOURS["stator"])).export(str(p2), exportType="STEP")
     return [p1, p2]
 
 # %% ../../../nbs/motors/spm_design/09_cad.ipynb #fe21d740
-def render_motor(m: SPMMotor) -> Any:
+def render_motor(m: SPMMotor, cup: RotorCup | None = None) -> Any:
     "Review picture of the motor: whole, and cut away. Returns the figure."
     from matplotlib.figure import Figure
-    parts = motor_solids(m)
+    parts = motor_solids(m, cup)
     fig = Figure(figsize=(11, 5.5))
-    render_solids(parts, fig.add_subplot(1, 2, 1, projection="3d"), 25, -60, "motor, active parts")
+    render_solids(parts, fig.add_subplot(1, 2, 1, projection="3d"), 25, -60, "motor")
     render_solids(cut_away(parts), fig.add_subplot(1, 2, 2, projection="3d"), 20, -50, "cut away")
     fig.subplots_adjust(0, 0, 1, 0.93, 0.02, 0.0)
     return fig
