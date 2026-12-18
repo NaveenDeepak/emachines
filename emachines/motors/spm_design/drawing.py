@@ -844,31 +844,45 @@ def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | N
     sh.text(x_l - 3, y_hi + 2.0, "slot", size=1.5, ha="right")
     sh.text(x_l - 3, y_hi + 8.8, "left", size=1.5, ha="right")
     sh.text(x_l - 3, y_hi + 5.4, "right", size=1.5, ha="right")
-    rows = {0: y_t - 7.0, 1: y_t - 13.0, 2: y_t - 19.0}
+    # jumpers: each on its own track, so no two connections share a line (tracks grouped by phase)
+    sp, y_track = 2.6, y_t - 4.0
     for ph in range(3):
-        y, col = rows[ph], PHASE_COLOURS[ph]
-        sh.ax.text(x_l - 3, y, "UVW"[ph], fontsize=2.4 / 0.3528, ha="right", va="center", weight="bold", color=col,
-                   family="DejaVu Sans")
+        col = PHASE_COLOURS[ph]
+        jumps, ends = [], []
         for path in chain[ph]:
             qs = [abs(c) for c in path]
-            for j, q in enumerate(qs):
-                x_s, x_e = lead[q]
-                if j == 0:                                      # start of the path: terminal
-                    sh.line([[x_s, y_t], [x_s, y - 4]], lw=THIN * 1.6, color=col)
-                    sh.text(x_s, y - 6.5, "UVW"[ph], size=1.6, ha="center")
-                if j < len(qs) - 1:                             # end of this coil to the start of the next
-                    x_n = lead[qs[j + 1]][0]
-                    sh.line([[x_e, y_t], [x_e, y], [x_n, y], [x_n, y_t]], lw=THIN * 1.6, color=col)
-                else:                                           # end of the path: star point
-                    sh.line([[x_e, y_t], [x_e, y - 4]], lw=THIN * 1.6, color=col)
-                    sh.text(x_e, y - 6.5, "N", size=1.6, ha="center")
+            jumps += [(lead[a_][1], lead[b_][0]) for a_, b_ in zip(qs, qs[1:])]
+        lane = []
+        for xa, xb in sorted(jumps, key=lambda j: min(j)):
+            lo, hi = min(xa, xb), max(xa, xb)
+            kk = next((j_ for j_, e in enumerate(ends) if e < lo - 0.25 * p), None)
+            if kk is None:
+                ends.append(hi); kk = len(ends) - 1
+            else:
+                ends[kk] = hi
+            lane.append((xa, xb, kk))
+        sh.ax.text(x_l - 3, y_track - (len(ends) - 1) * sp / 2, "UVW"[ph], fontsize=2.4 / 0.3528, ha="right",
+                   va="center", weight="bold", color=col, family="DejaVu Sans")
+        for xa, xb, kk in lane:
+            y = y_track - kk * sp
+            sh.line([[xa, y_t], [xa, y], [xb, y], [xb, y_t]], lw=THIN * 1.6, color=col)
+        y_track -= max(len(ends), 1) * sp + 1.6
+    y_term = y_track - 1.0                                      # phase terminals and star point below the tracks
+    for ph in range(3):
+        col = PHASE_COLOURS[ph]
+        for path in chain[ph]:
+            x_s, x_e = lead[abs(path[0])][0], lead[abs(path[-1])][1]
+            for xx, lab in ((x_s, "UVW"[ph]), (x_e, "N")):
+                sh.line([[xx, y_t], [xx, y_term]], lw=THIN * 1.6, color=col)
+                sh.text(xx, y_term - 2.5, lab, size=1.6, ha="center")
+    y_leg = y_term - 6.5
     for ph, nm in enumerate(("U  red (R)", "V  yellow (Y)", "W  blue (B)")):
         x_k = x_l + 40 + ph * 40
-        sh.line([[x_k, y_t - 27], [x_k + 8, y_t - 27]], lw=INK * 1.6, color=PHASE_COLOURS[ph])
-        sh.text(x_k + 10, y_t - 27.6, nm, size=1.9)
-    sh.text((x_l + x_r) / 2, y_t - 33, "Developed winding diagram, seen from the air gap with the connection side down; tooth 1 as "
+        sh.line([[x_k, y_leg], [x_k + 8, y_leg]], lw=INK * 1.6, color=PHASE_COLOURS[ph])
+        sh.text(x_k + 10, y_leg - 0.6, nm, size=1.9)
+    sh.text((x_l + x_r) / 2, y_leg - 5, "Developed winding diagram, seen from the air gap with the connection side down; tooth 1 as "
             "in section B–B (MOT-100).", size=1.9, ha="center")
-    sh.text((x_l + x_r) / 2, y_t - 36.5, "Each coil is one closed loop around its tooth with both leads at the connection side; "
+    sh.text((x_l + x_r) / 2, y_leg - 8.5, "Each coil is one closed loop around its tooth with both leads at the connection side; "
             "arrows: current from the start lead; coil sides per slot: + away from the connection side.", size=1.9, ha="center")
     # ---- slot section: one slot pitch around tooth 1 with the coil sides
     lin, sep = (0.15 if m.A_slot * 1e6 > 25 else 0.125), 0.10
@@ -917,7 +931,7 @@ def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | N
             conn.append(("UVW"[ph] + (f" path {j + 1}" if len(chain[ph]) > 1 else ""),
                          " ".join(f"{c:+d}" for c in path), f"{'UVW'[ph]} → N"))
     table(sh, "COIL CONNECTION (series, + start first, − end first)", conn, (18.0, 80.0, 20.0), (9, 50, 9),
-          x0=162.0, x1=280.0, y_top=212.0, y_bot=170.0, header=("Phase", "Coils (tooth no.)", "Ends"), max_lh=4.0)
+          x0=162.0, x1=280.0, y_top=204.0, y_bot=170.0, header=("Phase", "Coils (tooth no.)", "Ends"), max_lh=4.0)
     # ---- data tables, right column
     rho_T = RHO_CU_20 * (1 + ALPHA_CU * (req.T_winding - 20))
     n_ph = m.turns * G.Q // 3 // W.parallel_paths
