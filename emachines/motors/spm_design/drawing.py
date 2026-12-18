@@ -811,24 +811,27 @@ def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | N
     lead = {}
     layers = slot_layers(m)
     tw, y_hi = 0.42 * p, y_t + 17.0                             # tooth width on the diagram, top apex of the loops
-    y_lo, y_up = y_t + 4.0, y_t + 13.0                          # straight coil sides in the slots
+    y_lo, y_up = y_t + 6.0, y_t + 13.0                          # straight coil sides in the slots
     for q in range(G.Q):
         x = xs(q)
         col = PHASE_COLOURS["abc".index(letters[q].lower())]
         sh.ax.add_patch(Polygon([[x - tw / 2, y_lo + 0.5], [x + tw / 2, y_lo + 0.5], [x + tw / 2, y_up - 0.5],
                                  [x - tw / 2, y_up - 0.5]], closed=True, fc="#e6e6e6", ec="k", lw=THIN))
-        sh.text(x, y_t + 7.8, f"{q + 1}", size=1.6, ha="center")
+        sh.text(x, y_t + 9.0, f"{q + 1}", size=1.6, ha="center")
         xl, xr = x - tw / 2 - 0.13 * p, x + tw / 2 + 0.13 * p   # coil sides in the two slots next to the tooth
         up = letters[q].isupper()
         x0_, x1_ = (xl, xr) if up else (xr, xl)                 # start side, far side
-        d = 0.06 * p * (1 if up else -1)
-        # hexagon around the tooth: lead, end turn, coil side, end turn to the apex, back down the other side
-        sh.line([[x - d, y_t], [x - d, y_t + 1.0], [x0_, y_lo], [x0_, y_up], [x, y_hi], [x1_, y_up], [x1_, y_lo],
-                 [x + d, y_t + 1.0], [x + d, y_t]], lw=INK * 1.6, color=col)
+        y_bot = y_lo - (y_hi - y_up)                            # lower apex, symmetric to the top
+        # closed hexagon around the tooth; the leads leave the two coil sides in the slots
+        sh.line([[x0_, y_lo], [x0_, y_up], [x, y_hi], [x1_, y_up], [x1_, y_lo], [x, y_bot], [x0_, y_lo]],
+                lw=INK * 1.6, color=col)
+        for xa in (x0_, x1_):
+            sh.line([[xa, y_lo], [xa, y_t]], lw=INK * 1.6, color=col)
+            sh.ax.plot([xa], [y_lo], marker="o", ms=1.6, color=col)
         for xa, (y0_, y1_) in ((x0_, (y_lo + 2.0, y_up - 2.0)), (x1_, (y_up - 2.0, y_lo + 2.0))):
             sh.ax.annotate("", xy=(xa, y1_), xytext=(xa, y0_), arrowprops=dict(
                 arrowstyle="-|>", lw=THIN, color=col, mutation_scale=7, shrinkA=0, shrinkB=0))
-        lead[q + 1] = (x - d, x + d)                            # start, end lead
+        lead[q + 1] = (x0_, x1_)                                # start, end lead
     for q in range(G.Q):                                        # slot number and coil sides above each slot
         x_s = x_l + q * p
         for xx in ((x_s, x_r) if q == 0 else (x_s,)):
