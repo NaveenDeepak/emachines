@@ -10,7 +10,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   coil connection table, a slot section with coil sides, slot liner and phase separator, winding data (wire, fill,
   wire length, phase resistance, current density) and insulation, leads, temperature sensor and test requirements.
   `select_wire` picks an IEC 60317 enamelled wire (strands in hand, grade 2 overall diameter) that matches the
-  model's copper area within 5 % and the skin depth at the no-load frequency; `coil_chain` lists the coils of each
+  model's copper area within 5 % and the skin depth at the no-load frequency; `slot_layers` gives the coil sides in each slot (phase and current direction); `coil_chain` lists the coils of each
   phase and parallel path in series order; `lead_size` sizes the phase leads. `save_drawings` writes six sheets.
 - `motors.spm_design.cad` and `motors.spm_design.drawing`: CAD and the drawing set of a motor design, for outer and
   inner rotors. `lamination_outline` (true stator lamination contour) and `magnet_outline` need only numpy;
