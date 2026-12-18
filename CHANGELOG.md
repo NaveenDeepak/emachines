@@ -6,6 +6,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- `motors.spm_design.drawing`: the winding sheet `winding_drawing` (MOT-150) with a developed winding diagram,
+  coil connection table, a slot section with coil sides, slot liner and phase separator, winding data (wire, fill,
+  wire length, phase resistance, current density) and insulation, leads, temperature sensor and test requirements.
+  `select_wire` picks an IEC 60317 enamelled wire (strands in hand, grade 2 overall diameter) that matches the
+  model's copper area within 5 % and the skin depth at the no-load frequency; `coil_chain` lists the coils of each
+  phase and parallel path in series order; `lead_size` sizes the phase leads. `save_drawings` writes six sheets.
 - `motors.spm_design.cad` and `motors.spm_design.drawing`: CAD and the drawing set of a motor design, for outer and
   inner rotors. `lamination_outline` (true stator lamination contour) and `magnet_outline` need only numpy;
   `RotorCup` / `rotor_cup` size the rotor carrier (cup with magnet stop shoulder, end disc, hub and bolt circle; or a

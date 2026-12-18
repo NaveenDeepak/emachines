@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import math
 import os
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -15,16 +16,17 @@ from ...drafting.sheet import (SCALES, Sheet, DrawingInfo, INK, THIN, scale_for,
                                       revolved)
 from ...drafting.export import sheet_to_dxf, write_fai
 from .motor import SPMMotor
-from .requirements import RHO_MAGNET
+from ...inductance.endwinding import RHO_CU_20, ALPHA_CU
+from .requirements import RHO_MAGNET, RHO_CU
 from .cad import lamination_outline, magnet_outline, end_overhang, RotorCup, rotor_cup
 
 # %% auto #0
-__all__ = ['MOTOR_SHEETS', 'motor_info', 'coil_letters', 'motor_parts', 'motor_drawing', 'stator_fits', 'stator_drawing',
-           'magnet_max_temp', 'magnet_drawing', 'rotor_drawing', 'lamination_drawing', 'lamination_dxf',
-           'save_drawings']
+__all__ = ['MOTOR_SHEETS', 'WIRE_D', 'LEAD_MM2', 'motor_info', 'coil_letters', 'motor_parts', 'motor_drawing', 'stator_fits',
+           'stator_drawing', 'magnet_max_temp', 'magnet_drawing', 'rotor_drawing', 'lamination_drawing', 'Wire',
+           'select_wire', 'lead_size', 'coil_chain', 'winding_drawing', 'lamination_dxf', 'save_drawings']
 
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #29087f69
-MOTOR_SHEETS = ("motor", "stator", "lamination", "magnet", "rotor")
+MOTOR_SHEETS = ("motor", "stator", "lamination", "magnet", "rotor", "winding")
 
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #172f030f
 def motor_info(**kw) -> DrawingInfo:
@@ -186,7 +188,7 @@ def motor_parts(m: SPMMotor, info: DrawingInfo | None = None, cup: RotorCup | No
     pn = info.part_number
     return [(1, "Stator core", 1, f"{pn('stator')}: {n_sheets} × lamination {pn('lamination')}, L {G.L * 1e3:.2f}, bonded",
              f"{st.name}, insulated (C-5)"),
-            (2, "Tooth coil", G.Q, f"{m.turns} turns, {m.winding.parallel_paths} parallel path(s), fill {req.fill:g}",
+            (2, "Tooth coil", G.Q, f"{pn('winding')}: {m.turns} turns, {m.winding.parallel_paths} parallel path(s), fill {req.fill:g}",
              "enamelled copper wire, grade 2, class H (180 °C)"),
             (3, "Magnet", G.P, f"{pn('magnet')}: arc {math.degrees(G.alpha_m * G.pole_pitch):.2f}°, R{mo * 1e3:.2f}/R{mi * 1e3:.2f} × "
                                f"{G.L * 1e3:.2f}, {G.P // 2} + {G.P // 2} polarity", f"NdFeB {req.magnet}, NiCuNi"),
@@ -696,6 +698,230 @@ def lamination_drawing(m: SPMMotor, info: DrawingInfo | None = None) -> Figure:
     setattr(sh.fig, "fai", sh.chars)
     return sh.fig
 
+# %% ../../../nbs/motors/spm_design/10_drawing.ipynb #2b26bf52
+WIRE_D = (0.10, 0.112, 0.125, 0.14, 0.16, 0.18, 0.20, 0.224, 0.25, 0.28, 0.315, 0.355, 0.40, 0.45, 0.50, 0.56, 0.63,
+          0.71, 0.80, 0.90, 1.00, 1.12, 1.25, 1.40, 1.60)       # IEC 60317-0-1 nominal bare diameters (R20) [mm]
+LEAD_MM2 = (0.14, 0.25, 0.34, 0.5, 0.75, 1.0, 1.5, 2.5, 4.0, 6.0)  # stranded lead cross-sections [mm²]
+
+
+@dataclass
+class Wire:
+    """
+    Conductor of the tooth coils: `strands` enamelled round wires of bare diameter `d` [mm] in hand.
+
+    d, d_over   : bare and grade 2 overall diameter [mm] (overall: IEC 60317-0-1 grade 2, approximated)
+    strands     : wires in hand
+    area        : copper area of the conductor [mm²]
+    area_model  : copper area the performance model assumed [mm²]
+    fill_cu     : copper area of both coil sides / net slot area
+    fill_gross  : overall wire area (with enamel) of both coil sides / net slot area
+    d_max       : the largest bare diameter allowed (winding nozzle through the slot opening, bending, skin effect)
+    """
+    d: float
+    d_over: float
+    strands: int
+    area: float
+    area_model: float
+    fill_cu: float
+    fill_gross: float
+    d_max: float
+
+
+def select_wire(m: SPMMotor, d_max: float | None = None, tol: float = 0.05) -> Wire:
+    """
+    Standard round wire for the coils of `m` (see the theory above): the fewest strands of the largest IEC 60317
+    diameter not above `d_max` whose copper area is within −5 % / +`tol` of the model's
+    conductor area `fill · A_slot / (2 N)` (the closest one found if none is). Default `d_max`: 1.0 mm, the slot opening less 0.5 mm for the needle, and twice the
+    skin depth at the no-load electrical frequency, whichever is smallest.
+    """
+    G, req = m.geometry, m.req
+    a_model = req.fill * m.A_slot / 2 / m.turns * 1e6                       # mm²
+    f_max = m.n_no_load / 60 * G.P / 2
+    delta = math.sqrt(2 * RHO_CU_20 / (2 * math.pi * f_max * 4e-7 * math.pi)) * 1e3 if f_max > 0 else 10.0
+    dm = d_max if d_max is not None else min(1.0, max(0.2, G.b_0 * 1e3 - 0.5), 2 * delta)
+    over = lambda d: d + 0.035 + 0.045 * d
+    A = m.A_slot * 1e6
+    make = lambda n, d: Wire(d, over(d), n, n * math.pi * d ** 2 / 4, a_model, 2 * m.turns * n * math.pi * d ** 2 / 4 / A,
+                             2 * m.turns * n * math.pi * over(d) ** 2 / 4 / A, dm)
+    best = None
+    for n in range(1, 61):
+        d_need = math.sqrt(4 * a_model / (n * math.pi))
+        below = [d for d in WIRE_D if d <= d_need and d <= dm][-1:]
+        above = [d for d in WIRE_D if d > d_need and d <= dm][:1]
+        for d in below + above:
+            err = n * math.pi * d ** 2 / 4 / a_model - 1
+            if -0.05 <= err <= tol:                              # within −5 % / +tol of the model's area
+                return make(n, d)
+            if best is None or abs(err) < abs(best[2]):
+                best = (n, d, err)
+    if best is None:
+        raise ValueError("no standard wire fits the slot opening")
+    return make(best[0], best[1])
+
+
+def lead_size(i_rms: float, J: float = 6.0) -> float:
+    "Smallest standard lead cross-section [mm²] for `i_rms` [A] at current density `J` [A/mm²]."
+    return next((a for a in LEAD_MM2 if i_rms / a <= J), LEAD_MM2[-1])
+
+# %% ../../../nbs/motors/spm_design/10_drawing.ipynb #34f76a47
+def coil_chain(m: SPMMotor) -> list[list[list[int]]]:
+    """
+    Series connection of the tooth coils: for each phase, for each parallel path, the coils in order as signed tooth
+    numbers (1-based, from tooth 1 of section B–B): +q for a coil connected start-to-end (upper-case letter),
+    -q for one connected end-to-start (lower case). All coils are wound in the same sense.
+    """
+    G, W = m.geometry, m.winding
+    letters = coil_letters(m)
+    a = W.parallel_paths
+    out = []
+    for ph in range(3):
+        coils = [(q + 1) * (1 if letters[q] == "ABC"[ph] else -1) for q in range(G.Q) if letters[q].upper() == "ABC"[ph]]
+        k = len(coils) // a
+        out.append([coils[j * k:(j + 1) * k] for j in range(a)])
+    return out
+
+# %% ../../../nbs/motors/spm_design/10_drawing.ipynb #5c86fe34
+def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | None = None) -> Figure:
+    """
+    A3 winding sheet: developed winding diagram (every tooth coil with its phase and connection), the series and
+    parallel connection of each phase, a slot section with the coil sides, liner and phase separator, the wire and
+    coil data, the insulation system, leads, temperature sensor and the electrical tests.
+    """
+    G, req, W = m.geometry, m.req, m.winding
+    info = info or motor_info()
+    wire = wire or select_wire(m)
+    sh = Sheet(info)
+    k = 1e3
+    letters = coil_letters(m)
+    chain = coil_chain(m)
+    # ---- developed winding diagram, full width at the top
+    x_l, x_r = 30.0, 276.0
+    p = (x_r - x_l) / G.Q
+    y_t = 262.0                                                 # tooth bottom
+    xs = lambda q: x_l + (q + 0.5) * p                          # tooth q centre (0-based)
+    lead = {}
+    for q in range(G.Q):
+        x = xs(q)
+        sh.poly([[x - 0.22 * p, y_t], [x + 0.22 * p, y_t], [x + 0.22 * p, y_t + 12], [x - 0.22 * p, y_t + 12]], lw=THIN)
+        sh.poly([[x - 0.38 * p, y_t + 2], [x + 0.38 * p, y_t + 2], [x + 0.38 * p, y_t + 10], [x - 0.38 * p, y_t + 10]])
+        sh.ax.annotate("", xy=(x + 0.38 * p, y_t + 7), xytext=(x + 0.38 * p, y_t + 4),
+                       arrowprops=dict(arrowstyle="-|>", lw=THIN, color="k", mutation_scale=3, shrinkA=0, shrinkB=0))
+        sh.text(x, y_t + 14, letters[q], size=2.2, ha="center")
+        sh.text(x, y_t + 18.5, f"{q + 1}", size=1.5, ha="center")
+        up = letters[q].isupper()
+        xs_, xe_ = (x - 0.3 * p, x + 0.3 * p) if up else (x + 0.3 * p, x - 0.3 * p)   # start, end lead
+        lead[q + 1] = (xs_, xe_)
+        sh.line([[x - 0.3 * p, y_t + 2], [x - 0.3 * p, y_t]], lw=THIN); sh.line([[x + 0.3 * p, y_t + 2], [x + 0.3 * p, y_t]], lw=THIN)
+    rows = {0: y_t - 8.0, 1: y_t - 16.0, 2: y_t - 24.0}
+    for ph in range(3):
+        y = rows[ph]
+        sh.text(x_l - 3, y, "UVW"[ph], size=2.4, ha="right", va="center", weight="bold")
+        for path in chain[ph]:
+            qs = [abs(c) for c in path]
+            for j, q in enumerate(qs):
+                x_s, x_e = lead[q]
+                if j == 0:                                      # start of the path: terminal
+                    sh.line([[x_s, y_t], [x_s, y - 4]], lw=THIN)
+                    sh.text(x_s, y - 6.5, "UVW"[ph], size=1.6, ha="center")
+                if j < len(qs) - 1:                             # end of this coil to the start of the next
+                    x_n = lead[qs[j + 1]][0]
+                    sh.line([[x_e, y_t], [x_e, y], [x_n, y], [x_n, y_t]], lw=THIN)
+                else:                                           # end of the path: star point
+                    sh.line([[x_e, y_t], [x_e, y - 4]], lw=THIN)
+                    sh.text(x_e, y - 6.5, "N", size=1.6, ha="center")
+    sh.text((x_l + x_r) / 2, y_t - 38, "Developed winding diagram, seen from the connection side; tooth 1 as in section B–B "
+            "(MOT-100). All coils wound in the same sense (arrow); upper case: start lead left, lower case: connected "
+            "end first.", size=1.9, ha="center")
+    # ---- slot section: one slot pitch around tooth 1 with the coil sides
+    lin, sep = (0.15 if m.A_slot * 1e6 > 25 else 0.125), 0.10
+    span = abs(G.r_stator_gap - G.r_stator_back) * k
+    width = 2 * max(G.r_stator_back, G.r_stator_gap) * k * math.sin(min(G.slot_pitch, math.radians(22.5)))
+    sz = scale_for(width + 4, span + 4, 120, 125)
+    x0, y0 = 90.0, 88.0
+    to, f = _tooth_view(sh, m, x0, y0, sz, "vertical", rotor=False)
+    hp = G.slot_pitch / 2
+    r_a, r_b = sorted((G.r_slot_top * k, G.r_tooth_root * k))
+    rr = np.linspace(r_a + lin, r_b - lin, 14)
+    phi_f = lambda r: math.asin(min(1.0, float(G.tooth_width(r / k)) * k / 2 / r))
+    for side in (-1, 1):
+        for near in (True, False):
+            if near:
+                lo = [phi_f(r) + lin / r for r in rr]; hi = [hp - sep / 2 / r for r in rr]
+            else:
+                lo = [hp + sep / 2 / r for r in rr]; hi = [2 * hp - phi_f(r) - lin / r for r in rr]
+            P = np.r_[[to(r * math.cos(side * a), r * math.sin(side * a))[0] for r, a in zip(rr, lo)],
+                      [to(r * math.cos(side * a), r * math.sin(side * a))[0] for r, a in zip(rr[::-1], hi[::-1])]]
+            sh.poly(P, lw=THIN); sh.hatch(P, "xxxx")
+            q = 0 if near else (1 if side > 0 else G.Q - 1)
+            wid = [(h_ - l_) * r * sz for r, l_, h_ in zip(rr, lo, hi)]
+            i_m = min(max(int(np.argmax(wid)), 2), len(rr) - 3)
+            a_m = side * (lo[i_m] + hi[i_m]) / 2
+            c = to(rr[i_m] * math.cos(a_m), rr[i_m] * math.sin(a_m))[0]
+            dx = 6.0 if (c[0] > x0) != near else -6.0  # letter beside the slot on a leader, clear of the hatch
+            sh.line([c, c + [dx, 0]], lw=THIN)
+            sh.text(c[0] + dx * 1.3, c[1], letters[q], size=2.2, ha="center", va="center", weight="bold")
+        rs = np.array([r_a, r_b])
+        sh.line([to(r * math.cos(side * hp), r * math.sin(side * hp))[0] for r in rs], lw=INK * 1.4)
+    pm = to((r_a + r_b) / 2 * math.cos(hp), (r_a + r_b) / 2 * math.sin(hp))[0]
+    pl = to((r_a + r_b) / 2 * math.cos(-phi_f((r_a + r_b) / 2)), -(r_a + r_b) / 2 * math.sin(phi_f((r_a + r_b) / 2)))[0]
+    sh.leader(pm, pm + [16, 10], f"phase separator {sep:.2f} (Mylar)", char=True)
+    sh.leader(pl, pl + [-16, -10], f"slot liner {lin:.3g} (NMN)", ha="right", char=True)
+    sh.text(x0, y0 - 9, f"Slot section  {scale_text(sz)}", size=3.0, ha="center")
+    sh.text(x0, y0 - 13, "letters: phase of each coil side", size=1.8, ha="center")
+    # ---- connection table, middle
+    conn = []
+    for ph in range(3):
+        for j, path in enumerate(chain[ph]):
+            conn.append(("UVW"[ph] + (f" path {j + 1}" if len(chain[ph]) > 1 else ""),
+                         " ".join(f"{c:+d}" for c in path), f"{'UVW'[ph]} → N"))
+    table(sh, "COIL CONNECTION (series, + start first, − end first)", conn, (18.0, 80.0, 20.0), (9, 50, 9),
+          x0=162.0, x1=280.0, y_top=212.0, y_bot=170.0, header=("Phase", "Coils (tooth no.)", "Ends"), max_lh=4.0)
+    # ---- data tables, right column
+    rho_T = RHO_CU_20 * (1 + ALPHA_CU * (req.T_winding - 20))
+    n_ph = m.turns * G.Q // 3 // W.parallel_paths
+    mlt = 2 * m.masses["copper"] / (RHO_CU * req.fill * m.A_slot * G.Q)
+    R20 = RHO_CU_20 * n_ph * mlt / (wire.area * 1e-6 * W.parallel_paths)
+    i_rms = m.i_rated / math.sqrt(2)
+    a_lead = lead_size(i_rms)
+    coil_len = m.turns * mlt * 1e3 + 60
+    rows_w = [("Winding", f"{G.Q} tooth coils, double layer, star, {W.parallel_paths} parallel path(s)"),
+              ("Turns per coil", f"{m.turns}"),
+              ("Coils per phase", f"{G.Q // 3} ({n_ph} turns in series per path)"),
+              ("Wire", f"{wire.strands} × Ø{wire.d:.3g} mm in hand, IEC 60317-13 grade 2 (class 200)"),
+              ("Overall diameter", f"Ø{wire.d_over:.3f} mm max (grade 2)"),
+              ("Copper area", f"{wire.area:.3f} mm² (model {wire.area_model:.3f} mm²)"),
+              ("Slot fill", f"copper {wire.fill_cu:.2f}, with enamel {wire.fill_gross:.2f} of the net slot"),
+              ("Wire per coil", f"≈ {coil_len:.0f} mm incl. 2 × 30 mm leads"),
+              ("Phase resistance", f"{R20 * 1e3:.1f} mΩ at 20 °C ±5 %, balance ±2 %"),
+              ("Current density", f"{i_rms / (wire.area * W.parallel_paths):.1f} A/mm² rated"),
+              ("Winding method", "needle (or flyer) winding on the insulated core, tooth by tooth")]
+    table(sh, "WINDING DATA", rows_w, (38.0, 87.0), (22, 52), y_top=287.0, y_bot=172.0, max_lh=4.0)
+    U_test = math.ceil((500 + 2 * req.v_dc) / 50) * 50
+    rows_i = [("Insulation class", "H (180 °C)"),
+              ("Slot liner", f"Nomex-Mylar-Nomex {lin:.3g} mm, cuffed 1 mm beyond the core"),
+              ("Phase separator", f"Mylar {sep:.2f} mm between coil sides of different phases"),
+              ("Impregnation", "class H resin (IEC 60464-3), trickle or dip, cured"),
+              ("Phase leads", f"{a_lead:g} mm² stranded, PTFE or silicone, 300 mm, U brown, V black, W grey"),
+              ("Temperature sensor", "PT1000 class B (IEC 60751) in the end winding, PTFE leads 300 mm, white"),
+              ("Hipot", f"{U_test:.0f} V AC 1 min, winding to core and sensor (IEC 60034-1); production 1.2 × for 1 s"),
+              ("Surge test", f"{math.ceil(2 * math.sqrt(2) * U_test / 100) * 100:.0f} V peak, phase to phase, EAR ≤ 10 %"),
+              ("Insulation resistance", "≥ 100 MΩ at 500 V DC")]
+    table(sh, "INSULATION, LEADS, TESTS", rows_i, (38.0, 87.0), (22, 52), y_top=168.0, y_bot=70.0, max_lh=4.0)
+    lines = [f"Wind on the bonded and insulated core {info.part_number('stator')}; slot liners fitted first, phase separators "
+             "after the first coil side of each slot.",
+             "All coils wound in the same sense, start lead on the left of the tooth seen from the connection side; "
+             "connect per the table (− : end first).",
+             "Joints crimped or brazed, sleeved; star point insulated and tied to the end winding; leads strain-relieved.",
+             f"Temperature sensor bonded into the end winding between coils of one phase, before impregnation.",
+             "Impregnate after the tests on the green winding; repeat resistance, hipot and surge after curing."]
+    notes(sh, lines, info)
+    title_block(sh, "Winding", sz, info, "winding", f"Cu wire IEC 60317-13, {wire.strands} × Ø{wire.d:.3g}",
+                m.masses["copper"],
+                (f"{G.Q} coils × {m.turns} turns, {wire.strands} × Ø{wire.d:.3g}, star, for SPM {G.Q}/{G.P}",
+                 "Designed with emachines.motors.spm_design"))
+    setattr(sh.fig, "fai", sh.chars)
+    return sh.fig
+
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #c2d88d11
 def lamination_dxf(m: SPMMotor, path: str) -> str:
     "Write the stator lamination profile as a true-size DXF [mm] for cutting: the toothed contour and the plain circle. Needs `ezdxf`."
@@ -712,7 +938,7 @@ def lamination_dxf(m: SPMMotor, path: str) -> str:
 def save_drawings(m: SPMMotor, folder: str, formats: tuple[str, ...] = ("pdf",), info: DrawingInfo | None = None,
                   fai: bool = True, cup: RotorCup | None = None) -> list[str]:
     """
-    Write the motor set (`MOTOR_SHEETS`: assembly, stator core, lamination, magnet, rotor) into `folder` as `<sheet>_drawing.<fmt>` ('pdf', 'svg', 'png', 'dxf'),
+    Write the motor set (`MOTOR_SHEETS`: assembly, stator core, lamination, magnet, rotor, winding) into `folder` as `<sheet>_drawing.<fmt>` ('pdf', 'svg', 'png', 'dxf'),
     all in `motor_drawings.pdf`, the lamination profile `lamination_profile.dxf` (if ezdxf is installed) and, if
     `fai`, the inspection templates `fai_<sheet>.csv`. Returns the paths.
     """
@@ -721,7 +947,7 @@ def save_drawings(m: SPMMotor, folder: str, formats: tuple[str, ...] = ("pdf",),
     cup = cup or rotor_cup(m)
     make = {"motor": lambda: motor_drawing(m, info, cup), "stator": lambda: stator_drawing(m, info),
             "lamination": lambda: lamination_drawing(m, info), "magnet": lambda: magnet_drawing(m, info),
-            "rotor": lambda: rotor_drawing(m, info, cup)}
+            "rotor": lambda: rotor_drawing(m, info, cup), "winding": lambda: winding_drawing(m, info)}
     figs = [(name, make[name]()) for name in MOTOR_SHEETS]
     out = []
     for name, fig in figs:
