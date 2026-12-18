@@ -7,6 +7,12 @@ website:
       - nbdev.yml
       - sidebar.yml
       - styles.css
+      - section: drafting
+        contents:
+          - drafting/01_sheet.ipynb
+          - drafting/02_export.ipynb
+          - drafting/03_cad.ipynb
+          - drafting/04_api.ipynb
       - section: gears
         contents:
           - gears/00_overview.ipynb
