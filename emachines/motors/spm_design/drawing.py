@@ -427,8 +427,9 @@ def magnet_drawing(m: SPMMotor, info: DrawingInfo | None = None) -> Figure:
     t = r_hi - r_lo
     w_hi = 2 * r_hi * math.sin(half)
     h = r_hi - r_lo * math.cos(half)
-    s = scale_for(w_hi, h, 90, 70)
-    cx, y_base = 100.0, 190.0 - h * s / 2
+    s = scale_for(w_hi + L + 40 / 5, max(h, t), 225, 70)          # one scale for both views (ISO 5455)
+    cx = 80.0 + w_hi * s / 2
+    y_base = 128.0 - h * s / 2
     O = np.array([cx, y_base - r_lo * math.cos(half) * s])
     P = lambda r, a: O + s * r * np.array([math.sin(a), math.cos(a)])
     aa = np.linspace(-half, half, 60)
@@ -448,21 +449,28 @@ def magnet_drawing(m: SPMMotor, info: DrawingInfo | None = None) -> Figure:
     sh.text(pb[0] + 2.0, pb[1], "M", size=2.6, va="center", weight="bold")
     face = "concave" if sgn < 0 else "convex"
     y_cap = P(r_lo, half)[1] - 24
-    sh.text(cx, y_cap, f"Front view  {scale_text(s)}", size=3.0, ha="center")
+    sh.text(cx, y_cap, "Front view", size=3.0, ha="center")
     sh.text(cx, y_cap - 5, f"M: magnetisation of type N, N pole on the {face} face (air gap)",
             size=2.0, ha="center")
-    # side view: length × thickness, right of the front view
-    sv = scale_for(L, t, 95, 70)
-    xs = 168.0
-    y_mid = (P(r_lo, 0)[1] + P(r_hi, 0)[1]) / 2
-    y_lo, y_hi = y_mid - t * sv / 2, y_mid + t * sv / 2
+    # side view (first-angle projection: the view from the left is drawn on the right), same scale
+    sv = s
+    xs = cx + w_hi * s / 2 + 40.0
+    # projected heights: silhouette from the inner corners to the top of the outer arc, the outer-corner edges
+    # visible, the middle of the inner arc hidden (dashed)
+    y_lo, y_hi = min(P(r_lo, half)[1], P(r_lo, 0)[1]), max(P(r_hi, 0)[1], P(r_hi, half)[1])
     R = [[xs, y_lo], [xs + L * sv, y_lo], [xs + L * sv, y_hi], [xs, y_hi]]
     sh.poly(R)
+    for r_, a_ in ((r_hi, half), (r_lo, 0.0), (r_lo, half), (r_hi, 0.0)):
+        y_ = P(r_, a_)[1]
+        if y_lo + 1e-6 < y_ < y_hi - 1e-6:
+            if (r_, a_) in ((r_hi, half), (r_lo, half)):
+                sh.line([[xs, y_], [xs + L * sv, y_]], lw=THIN)
+            else:
+                sh.hidden([[xs, y_], [xs + L * sv, y_]])
     sh.dim([xs, y_lo], [xs + L * sv, y_lo], f"{L:.2f} ±0.05", (0, -10))
-    sh.dim([xs + L * sv, y_lo], [xs + L * sv, y_hi], f"{t:.2f}", (8, 0))
     sh.datum((xs, (y_lo + y_hi) / 2), "A", direction=(-1, 0), length=5)
     _fcf(sh, (xs + L * sv, (y_lo + y_hi) / 2), (xs + L * sv - 32, y_hi + 12), ["parallelism", "0.03", "A"])
-    sh.text(xs + L * sv / 2, y_cap, f"Side view  {scale_text(sv)}", size=3.0, ha="center")
+    sh.text(xs + L * sv / 2, y_cap, "Side view", size=3.0, ha="center")
     # ---- data, notes, title
     g = req.grade
     V = half * (r_hi ** 2 - r_lo ** 2) * L                                   # mm³
@@ -496,6 +504,16 @@ def magnet_drawing(m: SPMMotor, info: DrawingInfo | None = None) -> Figure:
     setattr(sh.fig, "fai", sh.chars)
     return sh.fig
 
+# %% ../../../nbs/motors/spm_design/10_drawing.ipynb #b1dffe3d
+def _revolved_half(sh: Sheet, segs, X, Y, sg: int, pattern: str = "////") -> None:
+    "One side (sg = +1 above, -1 below the axis) of `drafting.revolved`: the hatched section of the annular segments."
+    P = []
+    for x0, x1, ri, ro in segs:
+        P += [[X(x0), Y(ro, sg)], [X(x1), Y(ro, sg)]]
+    for x0, x1, ri, ro in reversed(segs):
+        P += [[X(x1), Y(ri, sg)], [X(x0), Y(ri, sg)]]
+    sh.poly(P); sh.hatch(P, pattern)
+
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #0a05e52c
 def rotor_drawing(m: SPMMotor, info: DrawingInfo | None = None, cup: RotorCup | None = None) -> Figure:
     """
@@ -517,7 +535,20 @@ def rotor_drawing(m: SPMMotor, info: DrawingInfo | None = None, cup: RotorCup | 
     X = lambda z: xa + (z - z_lo) * s
     cy = 287.0 - 36.0 - R * s
     Y = lambda r, sg: cy + sg * r * s
-    revolved(sh, segs, X, Y, "////")
+    if outer and cup.n_bolts:
+        # the bolt holes at 90° (and 270° for an even count) lie in the section plane: the disc is cut by them
+        r_h0, r_h1 = cup.pcd / 2 - cup.d_bolt / 2, cup.pcd / 2 + cup.d_bolt / 2
+        z_d0, z_d1 = cup.z_closed - cup.t_end, cup.z_closed
+        for sg in (1, -1):
+            cut = sg == 1 or cup.n_bolts % 2 == 0
+            outer_segs = [(z_d0, z_d1, r_h1 if cut else cup.d_hub / 2, R)] + segs[1:]
+            _revolved_half(sh, outer_segs, X, Y, sg, "////")
+            if cut:
+                P = [[X(z_d0), Y(cup.d_hub / 2, sg)], [X(z_d1), Y(cup.d_hub / 2, sg)], [X(z_d1), Y(r_h0, sg)], [X(z_d0), Y(r_h0, sg)]]
+                sh.poly(P); sh.hatch(P, "////")
+                sh.chain([[X(z_d0) - 3, Y(cup.pcd / 2, sg)], [X(z_d1) + 3, Y(cup.pcd / 2, sg)]])
+    else:
+        revolved(sh, segs, X, Y, "////")
     sh.chain([[X(z_lo) - 6, cy], [X(z_hi) + 6, cy]])
     d_bore = cup.d_hub if outer else 2 * cup.r_wall
     # diameters
