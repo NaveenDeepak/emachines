@@ -113,20 +113,40 @@ def _tooth_dims(sh: Sheet, m: SPMMotor, to, f: dict, orient: str, s: float, roto
         sh.dim(P(f["mag_gap"]), P(f["mag_back"]), f"{G.t_m * k:.2f}", off(1))
         sh.dim(P(f["mag_back"]), P(f["rotor_back"]), f"{G.h_ry * k:.2f}", off(2))
         sh.dim(P(f["back"]), P(f["rotor_back"]), f"{abs(f['rotor_back'] - f['back']):.2f}", off(3))
-    # small features by leaders: slot opening, tip, air gap
+    # small features: slot opening and air gap by leaders, tip by its own dimension
     hp = f["half_pitch"]
     po = to(f["tip_face"] * math.cos(hp), f["tip_face"] * math.sin(hp))[0]
     pt = to((f["tip_face"] + f["tip_under"]) / 2, -float(G.tooth_width(G.r_stator_gap)) * k / 2 + 0.2)[0]
     h = f["h"] * s
     if orient == "vertical":                                   # texts above the view, to the right
         y_top = float(to(f["tip_face"], 0.0)[0][1])
-        lead = lambda p, n: np.array([p[0] + 8.0, y_top + 5.0 + 6.0 * n])
+        lead = lambda p, n: np.array([p[0] + 8.0, y_top + (5.0 if rotor else 11.0) + 6.0 * n])
         ha = "left"
     else:                                                      # texts above the view, to the left
         lead = lambda p, n: np.array([p[0] - 6.0 - 10.0 * n, f["y0"] + h + 5.0 + 6.0 * n])
         ha = "right"
-    sh.leader(po, lead(po, 0), f"slot opening {G.b_0 * k:.2f}" + (" ±0.03" if tol else ""), ha=ha, char=True)
-    sh.leader(pt, lead(pt, 1), f"tip {G.h_tip * k:.2f}", ha=ha, char=True)
+    sh.leader(po, lead(po, 0 if orient == "vertical" else 1), f"slot opening {G.b_0 * k:.2f}" + (" ±0.03" if tol else ""), ha=ha, char=True)
+    # tip thickness: dimension line across the left overhang, from the gap face to the underside of the tip
+    r_tip = G.r_stator_gap + G.s * G.h_tip
+    t_end = r_tip * math.sin(G.tip_angle / 2)
+    t_mid = -(float(G.tooth_width(r_tip)) / 2 + t_end) / 2 * k
+    ug = math.sqrt(f["tip_face"] ** 2 - t_mid ** 2)
+    ut = math.sqrt(f["tip_under"] ** 2 - t_mid ** 2)
+    q0, q1 = to(ug, t_mid)[0], to(ut, t_mid)[0]
+    d = (q1 - q0) / np.linalg.norm(q1 - q0)                   # too short for arrows inside: arrows from outside
+    sh.line([q0 - 3.0 * d, q1 + 3.0 * d], lw=THIN)
+    for q, sg in ((q0, -1.0), (q1, 1.0)):
+        sh.ax.annotate("", xy=q, xytext=q + sg * 3.0 * d, arrowprops=dict(arrowstyle="-|>", lw=THIN, color="k",
+                                                                         mutation_scale=3.5, shrinkA=0, shrinkB=0))
+    q_txt = np.array([q0[0] - 8.0, y_top + 17.0]) if orient == "vertical" else lead(q0, 0)
+    sh.leader(q0 - 3.0 * d, q_txt, f"tip {G.h_tip * k:.2f}" + (" ±0.02" if tol else ""), ha="right", char=True)
+    if not rotor:                                              # tip face width, outside the gap face
+        a_t = G.tip_angle / 2
+        e0, e1 = to(f["tip_face"] * math.cos(a_t), -f["tip_face"] * math.sin(a_t))[0], \
+            to(f["tip_face"] * math.cos(a_t), f["tip_face"] * math.sin(a_t))[0]
+        out = to(f["tip_face"], 0.0)[0] - to(f["root"], 0.0)[0]          # from the root toward the gap
+        out = out / np.linalg.norm(out)
+        sh.dim(e0, e1, f"{2 * f['tip_face'] * math.sin(a_t):.2f}", out * 6.0)
     if rotor:
         pg = to((f["tip_face"] + f["mag_gap"]) / 2, 0.0)[0]
         sh.leader(pg, (pg + np.array([10.0, 10.0])) if orient == "vertical" else np.array([pg[0] + 8.0, f["y0"] + h + 5.0]),
