@@ -78,6 +78,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   takes a fixed `MotorCharacteristic` or `SPMMotor`, or an `SPMRequirements` template to search the motor and
   the gearbox together (`motor_candidates`, optional MEC verification).
 ### Changed
+- `WindingPattern` builders refuse a parallel path count that the winding symmetry can't balance (unequal path
+  EMFs), listing the valid counts; before, any count that divided the coils was accepted.
 - `actuator.GearboxCharacteristic` uses `stage_efficiency` and `input_inertia` (was the tooth-count estimate and an
   annulus approximation) and gains `efficiency_at`, `lubricant` and `drag_torque_in`.
   `ActuatorRequirements.mu` is replaced by `lubricant` and `gearbox_drag`.
