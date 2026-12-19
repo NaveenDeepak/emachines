@@ -143,8 +143,10 @@ Go to GitHub and open a PR from your branch into `main`. CI will run automatical
 | **Notebook Export Check** | Verifies your notebooks and `.py` files are in sync |
 | **Notebook Tests (3.10, 3.11)** | Runs all `#| hide` test cells |
 | **Type Check (mypy)** | Type-checks the generated `emachines/` package |
+| **Notebook Rules** | Fails if a code cell mixes imports with other code |
+| **Docs Build Check (3.10)** | Runs the notebook step of `nbdev-docs` (exported cells, import cells, every `show_doc`) |
 
-All three must be green before your PR can be reviewed.
+All of them must be green before your PR can be reviewed.
 
 ---
 
@@ -172,6 +174,15 @@ Every notebook must follow the template in `nbs/00_template.ipynb`. The required
 - **Every exported function** needs at least one `assert` in the Tests section
 - **File naming**: `XX_descriptive_name.ipynb` where `XX` is the next available number prefix
 - **Never edit `emachines/` directly** — always edit the notebook and re-run `nbdev-export`
+- **Imports get their own cell** — `nbdev-docs` executes every cell that contains an import, so a cell that
+  mixes imports with other code runs during the docs build without the cells it depends on and breaks the deploy.
+  A `try: import x / except ImportError: x = None` fallback may sit in an import cell; nothing else may.
+  `python .github/scripts/check_notebooks.py` checks this.
+- **Define names before any `show_doc` that uses them** — the docs build evaluates the annotations of the
+  documented object (with `from __future__ import annotations`) while the notebook runs top to bottom, so a type
+  used in a signature must be defined in an earlier cell.
+- **Check the docs build on Python 3.10** — `python .github/scripts/check_docs_build.py nbs` runs the same
+  notebook step as the deploy; newer Pythons accept forward references that 3.10 rejects.
 
 ### nbdev directives
 
@@ -198,6 +209,10 @@ git diff --exit-code emachines/
 
 # Type check
 mypy emachines/ --ignore-missing-imports
+
+# Notebook rules and the docs build (use Python 3.10, as CI does)
+python .github/scripts/check_notebooks.py nbs
+python .github/scripts/check_docs_build.py nbs
 ```
 
 ---

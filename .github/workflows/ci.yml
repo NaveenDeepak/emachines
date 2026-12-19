@@ -7,6 +7,8 @@
 #   2. nbtest    — nbdev-test; run all test cells inside notebooks
 #                  Matrix: Python 3.10, 3.11
 #   3. typecheck — mypy on the generated emachines/ package
+#   4. nblint    — notebook rules (imports in their own cells)
+#   5. docs      — the notebook step of nbdev-docs on Python 3.10
 #
 # There is no separate pytest job: tests live in the notebooks
 # alongside the code they test. The tests/ directory has been
@@ -121,3 +123,52 @@ jobs:
 
       - name: Run mypy
         run: mypy emachines/ --ignore-missing-imports
+
+  # ----------------------------------------------------------
+  # Job 4 — Notebook rules
+  # nbdev-docs executes every cell that contains an import. A cell
+  # that mixes imports with other code then runs during the docs
+  # build without the example cells it may need, and breaks the
+  # deploy. Imports go in their own cells.
+  # ----------------------------------------------------------
+  nblint:
+    name: Notebook Rules (imports in own cells)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Check notebook import cells
+        run: python .github/scripts/check_notebooks.py nbs
+
+  # ----------------------------------------------------------
+  # Job 5 — Docs build check
+  # Runs the notebook step of nbdev-docs (exported cells, import
+  # cells and every show_doc) on Python 3.10, as Deploy Docs does,
+  # so a PR that would break the docs deploy fails here first.
+  # ----------------------------------------------------------
+  docs:
+    name: Docs Build Check (Python 3.10)
+    runs-on: ubuntu-latest
+    needs: export
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: "pip"
+
+      - name: Install nbdev and project
+        run: |
+          pip install --upgrade pip
+          pip install -e ".[dev,cad]"
+          pip install "nbdev==3.3.2" "execnb<0.4" "jupyterlab>=4.0.0"
+
+      - name: Run the notebook step of nbdev-docs
+        run: python .github/scripts/check_docs_build.py nbs
