@@ -6,12 +6,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
-- `motors.spm_design.drawing`: the winding sheet `winding_drawing` (MOT-150) with a developed winding diagram,
-  coil connection table, a slot section with coil sides, slot liner and phase separator, winding data (wire, fill,
-  wire length, phase resistance, current density) and insulation, leads, temperature sensor and test requirements.
-  `select_wire` picks an IEC 60317 enamelled wire (strands in hand, grade 2 overall diameter) that matches the
-  model's copper area within 5 % and the skin depth at the no-load frequency; `slot_layers` gives the coil sides in each slot (phase and current direction); `coil_chain` lists the coils of each
-  phase and parallel path in series order; `lead_size` sizes the phase leads. `save_drawings` writes six sheets.
+- `winding.WindingPattern`: connections and parallel paths. `paths()` gives the series order of each parallel
+  path with identical path EMFs (neighbouring coils when that balances, otherwise coils of equal EMF phasor shared
+  out), `valid_parallel_paths()` lists the path counts that balance, `check()` reports `paths_ok` and
+  `valid_paths`, and the builders refuse a path count that would drive circulating currents. `slot_table()`,
+  `coil_span()` and `coil_emf()` describe the coil sides and coils. `draw_developed` / `plot_developed` draw the
+  developed winding diagram: closed hexagonal coil loops, phases red, yellow, blue (`PHASE_COLOURS`), every series
+  jumper on its own track, path starts on the phase bus and path ends on the star bus.
+- `motors.spm_design.drawing`: the winding sheet `winding_drawing` (MOT-150), built from the design's winding
+  pattern: developed diagram, coil connection table per parallel path, a slot section with the coil sides, slot
+  liner and phase separator, winding data (wire, fill, wire length, phase resistance, current density) and
+  insulation, leads, temperature sensor and test requirements. `select_wire` picks an IEC 60317 enamelled wire
+  (strands in hand, grade 2 overall diameter) that matches the model's copper area within 5 % and the skin depth at
+  the no-load frequency; `lead_size` sizes the phase leads. `save_drawings` writes six sheets. Section B–B of the
+  motor sheet no longer letters the coils; `coil_letters` is removed.
 - `motors.spm_design.cad` and `motors.spm_design.drawing`: CAD and the drawing set of a motor design, for outer and
   inner rotors. `lamination_outline` (true stator lamination contour) and `magnet_outline` need only numpy;
   `RotorCup` / `rotor_cup` size the rotor carrier (cup with magnet stop shoulder, end disc, hub and bolt circle; or a

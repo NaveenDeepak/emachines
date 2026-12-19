@@ -11,6 +11,7 @@ from typing import Any
 import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.patches import Polygon
+from ...winding.pattern import PHASE_COLOURS, draw_developed
 from matplotlib.backends.backend_pdf import PdfPages
 
 from ...drafting.sheet import (SCALES, Sheet, DrawingInfo, INK, THIN, scale_for, scale_text, table, notes, title_block,
@@ -22,10 +23,9 @@ from .requirements import RHO_MAGNET, RHO_CU
 from .cad import lamination_outline, magnet_outline, end_overhang, RotorCup, rotor_cup
 
 # %% auto #0
-__all__ = ['MOTOR_SHEETS', 'PHASE_COLOURS', 'WIRE_D', 'LEAD_MM2', 'motor_info', 'coil_letters', 'slot_layers', 'motor_parts',
-           'motor_drawing', 'stator_fits', 'stator_drawing', 'magnet_max_temp', 'magnet_drawing', 'rotor_drawing',
-           'lamination_drawing', 'Wire', 'select_wire', 'lead_size', 'coil_chain', 'winding_drawing', 'lamination_dxf',
-           'save_drawings']
+__all__ = ['MOTOR_SHEETS', 'WIRE_D', 'LEAD_MM2', 'motor_info', 'motor_parts', 'motor_drawing', 'stator_fits', 'stator_drawing',
+           'magnet_max_temp', 'magnet_drawing', 'rotor_drawing', 'lamination_drawing', 'Wire', 'select_wire',
+           'lead_size', 'winding_drawing', 'lamination_dxf', 'save_drawings']
 
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #29087f69
 MOTOR_SHEETS = ("motor", "stator", "lamination", "magnet", "rotor", "winding")
@@ -34,36 +34,6 @@ MOTOR_SHEETS = ("motor", "stator", "lamination", "magnet", "rotor", "winding")
 def motor_info(**kw) -> DrawingInfo:
     "`drafting.DrawingInfo` with the motor set's defaults (project 'SPM motor', prefix 'MOT', sheets `MOTOR_SHEETS`)."
     return DrawingInfo(**{"project": "SPM motor", "prefix": "MOT", "sheet_order": MOTOR_SHEETS, **kw})
-
-# %% ../../../nbs/motors/spm_design/10_drawing.ipynb #86bf5da4
-def coil_letters(m: SPMMotor) -> list[str]:
-    """
-    Phase letter of the coil on each tooth, tooth 1 first (counter-clockwise from +x in section B–B): upper case
-    when the coil's out side (current out of the page for a positive phase current) is in the slot clockwise of
-    the tooth, lower case when it is in the slot counter-clockwise of it; '-' for a tooth without a coil.
-    """
-    G, W = m.geometry, m.winding
-    out = ["-"] * G.Q
-    for cl in W.coils or ():
-        q = cl.out_slot if (cl.in_slot - cl.out_slot) % G.Q == 1 else cl.in_slot
-        out[q] = ("ABCDEF"[cl.phase] if (cl.in_slot - cl.out_slot) % G.Q == 1 else "abcdef"[cl.phase])
-    return out
-
-def slot_layers(m: SPMMotor) -> list[list[str]]:
-    """
-    Coil sides in each slot, slot 1 first (the slot clockwise of tooth 1 in section B–B, left of tooth 1 in the
-    developed diagram): `[left, right]` as phase and sign, e.g. `['W-', 'U+']`; '+' for current out of the page in
-    section B–B (away from the connection side, up in the developed diagram) at a positive phase current, '' for
-    an empty layer. Works for any winding layout the model holds, concentrated or distributed.
-    """
-    G, W = m.geometry, m.winding
-    out = [["", ""] for _ in range(G.Q)]
-    for cl in W.coils or ():
-        fwd = (cl.in_slot - cl.out_slot) % G.Q <= G.Q // 2    # coil spans forward from its out slot
-        for s_, sign in ((cl.out_slot, "+"), (cl.in_slot, "-")):
-            side = 1 if (s_ == cl.out_slot) == fwd else 0       # the leg sits on the side facing the coil's tooth
-            out[s_][side] = "UVWXYZ"[cl.phase] + sign
-    return out
 
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #650db9ca
 def _tooth_view(sh: Sheet, m: SPMMotor, x0: float, y0: float, s: float, orient: str = "vertical",
@@ -707,7 +677,6 @@ def lamination_drawing(m: SPMMotor, info: DrawingInfo | None = None) -> Figure:
     return sh.fig
 
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #2b26bf52
-PHASE_COLOURS = ("#d62728", "#e0a800", "#1f5fbf")   # U, V, W: red, yellow, blue
 WIRE_D = (0.10, 0.112, 0.125, 0.14, 0.16, 0.18, 0.20, 0.224, 0.25, 0.28, 0.315, 0.355, 0.40, 0.45, 0.50, 0.56, 0.63,
           0.71, 0.80, 0.90, 1.00, 1.12, 1.25, 1.40, 1.60)       # IEC 60317-0-1 nominal bare diameters (R20) [mm]
 LEAD_MM2 = (0.14, 0.25, 0.34, 0.5, 0.75, 1.0, 1.5, 2.5, 4.0, 6.0)  # stranded lead cross-sections [mm²]
@@ -772,23 +741,6 @@ def lead_size(i_rms: float, J: float = 6.0) -> float:
     "Smallest standard lead cross-section [mm²] for `i_rms` [A] at current density `J` [A/mm²]."
     return next((a for a in LEAD_MM2 if i_rms / a <= J), LEAD_MM2[-1])
 
-# %% ../../../nbs/motors/spm_design/10_drawing.ipynb #34f76a47
-def coil_chain(m: SPMMotor) -> list[list[list[int]]]:
-    """
-    Series connection of the tooth coils: for each phase, for each parallel path, the coils in order as signed tooth
-    numbers (1-based, from tooth 1 of section B–B): +q for a coil connected start-to-end (upper-case letter),
-    -q for one connected end-to-start (lower case). All coils are wound in the same sense.
-    """
-    G, W = m.geometry, m.winding
-    letters = coil_letters(m)
-    a = W.parallel_paths
-    out = []
-    for ph in range(3):
-        coils = [(q + 1) * (1 if letters[q] == "ABC"[ph] else -1) for q in range(G.Q) if letters[q].upper() == "ABC"[ph]]
-        k = len(coils) // a
-        out.append([coils[j * k:(j + 1) * k] for j in range(a)])
-    return out
-
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #5c86fe34
 def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | None = None) -> Figure:
     """
@@ -801,89 +753,21 @@ def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | N
     wire = wire or select_wire(m)
     sh = Sheet(info)
     k = 1e3
-    letters = coil_letters(m)
-    chain = coil_chain(m)
-    # ---- developed winding diagram, full width at the top
+    # ---- developed winding diagram from the winding pattern (emachines.winding), full width at the top
     x_l, x_r = 30.0, 276.0
     p = (x_r - x_l) / G.Q
-    y_t = 254.0                                                 # tooth bottom
-    xs = lambda q: x_l + (q + 0.5) * p                          # tooth q centre (0-based)
-    lead = {}
-    layers = slot_layers(m)
-    tw, y_hi = 0.42 * p, y_t + 17.0                             # tooth width on the diagram, top apex of the loops
-    y_lo, y_up = y_t + 6.0, y_t + 13.0                          # straight coil sides in the slots
-    for q in range(G.Q):
-        x = xs(q)
-        col = PHASE_COLOURS["abc".index(letters[q].lower())]
-        sh.ax.add_patch(Polygon([[x - tw / 2, y_lo + 0.5], [x + tw / 2, y_lo + 0.5], [x + tw / 2, y_up - 0.5],
-                                 [x - tw / 2, y_up - 0.5]], closed=True, fc="#e6e6e6", ec="k", lw=THIN))
-        sh.text(x, y_t + 9.0, f"{q + 1}", size=1.6, ha="center")
-        xl, xr = x - tw / 2 - 0.13 * p, x + tw / 2 + 0.13 * p   # coil sides in the two slots next to the tooth
-        up = letters[q].isupper()
-        x0_, x1_ = (xl, xr) if up else (xr, xl)                 # start side, far side
-        y_bot = y_lo - (y_hi - y_up)                            # lower apex, symmetric to the top
-        # closed hexagon around the tooth; the leads leave the two coil sides in the slots
-        sh.line([[x0_, y_lo], [x0_, y_up], [x, y_hi], [x1_, y_up], [x1_, y_lo], [x, y_bot], [x0_, y_lo]],
-                lw=INK * 1.6, color=col)
-        for xa in (x0_, x1_):
-            sh.line([[xa, y_lo], [xa, y_t]], lw=INK * 1.6, color=col)
-            sh.ax.plot([xa], [y_lo], marker="o", ms=1.6, color=col)
-        for xa, (y0_, y1_) in ((x0_, (y_lo + 2.0, y_up - 2.0)), (x1_, (y_up - 2.0, y_lo + 2.0))):
-            sh.ax.annotate("", xy=(xa, y1_), xytext=(xa, y0_), arrowprops=dict(
-                arrowstyle="-|>", lw=THIN, color=col, mutation_scale=7, shrinkA=0, shrinkB=0))
-        lead[q + 1] = (x0_, x1_)                                # start, end lead
-    for q in range(G.Q):                                        # slot number and coil sides above each slot
-        x_s = x_l + q * p
-        for xx in ((x_s, x_r) if q == 0 else (x_s,)):
-            sh.text(xx, y_hi + 2.0, f"{q + 1}", size=1.5, ha="center")
-            for j, (lab, y_) in enumerate(zip(layers[q], (y_hi + 8.8, y_hi + 5.4))):
-                if lab:
-                    sh.ax.text(xx, y_, lab.replace("-", "−"),
-                               fontsize=1.4 / 0.3528, ha="center", color=PHASE_COLOURS["UVW".index(lab[0])],
-                               family="DejaVu Sans", weight="bold")
-    sh.text(x_l - 3, y_hi + 2.0, "slot", size=1.5, ha="right")
-    sh.text(x_l - 3, y_hi + 8.8, "left", size=1.5, ha="right")
-    sh.text(x_l - 3, y_hi + 5.4, "right", size=1.5, ha="right")
-    # jumpers: each on its own track, so no two connections share a line (tracks grouped by phase)
-    sp, y_track = 2.6, y_t - 4.0
-    for ph in range(3):
-        col = PHASE_COLOURS[ph]
-        jumps, ends = [], []
-        for path in chain[ph]:
-            qs = [abs(c) for c in path]
-            jumps += [(lead[a_][1], lead[b_][0]) for a_, b_ in zip(qs, qs[1:])]
-        lane = []
-        for xa, xb in sorted(jumps, key=lambda j: min(j)):
-            lo, hi = min(xa, xb), max(xa, xb)
-            kk = next((j_ for j_, e in enumerate(ends) if e < lo - 0.25 * p), None)
-            if kk is None:
-                ends.append(hi); kk = len(ends) - 1
-            else:
-                ends[kk] = hi
-            lane.append((xa, xb, kk))
-        sh.ax.text(x_l - 3, y_track - (len(ends) - 1) * sp / 2, "UVW"[ph], fontsize=2.4 / 0.3528, ha="right",
-                   va="center", weight="bold", color=col, family="DejaVu Sans")
-        for xa, xb, kk in lane:
-            y = y_track - kk * sp
-            sh.line([[xa, y_t], [xa, y], [xb, y], [xb, y_t]], lw=THIN * 1.6, color=col)
-        y_track -= max(len(ends), 1) * sp + 1.6
-    y_term = y_track - 1.0                                      # phase terminals and star point below the tracks
-    for ph in range(3):
-        col = PHASE_COLOURS[ph]
-        for path in chain[ph]:
-            x_s, x_e = lead[abs(path[0])][0], lead[abs(path[-1])][1]
-            for xx, lab in ((x_s, "UVW"[ph]), (x_e, "N")):
-                sh.line([[xx, y_t], [xx, y_term]], lw=THIN * 1.6, color=col)
-                sh.text(xx, y_term - 2.5, lab, size=1.6, ha="center")
-    y_leg = y_term - 6.5
+    y_t = 254.0                                                 # connection side of the coils
+    y_low = draw_developed(W, sh.ax, x0=x_l, y0=y_t, pitch=p, unit=1.0, names="UVW", number_from=1,
+                           text=1.6 / 0.3528, lw=INK * 1.6)
+    y_leg = y_low - 1.0
     for ph, nm in enumerate(("U  red (R)", "V  yellow (Y)", "W  blue (B)")):
         x_k = x_l + 40 + ph * 40
         sh.line([[x_k, y_leg], [x_k + 8, y_leg]], lw=INK * 1.6, color=PHASE_COLOURS[ph])
         sh.text(x_k + 10, y_leg - 0.6, nm, size=1.9)
-    sh.text((x_l + x_r) / 2, y_leg - 5, "Developed winding diagram, seen from the air gap with the connection side down; tooth 1 as "
-            "in section B–B (MOT-100).", size=1.9, ha="center")
-    sh.text((x_l + x_r) / 2, y_leg - 8.5, "Each coil is one closed loop around its tooth with both leads at the connection side; "
-            "arrows: current from the start lead; coil sides per slot: + away from the connection side.", size=1.9, ha="center")
+    sh.text((x_l + x_r) / 2, y_leg - 5, "Developed winding diagram, seen from the air gap with the connection side down; "
+            "tooth 1 as in section B–B (MOT-100).", size=1.9, ha="center")
+    sh.text((x_l + x_r) / 2, y_leg - 8.5, "Each coil is one closed loop around its tooth, leads from its two slot sides; "
+            "arrows: current at a positive phase current; dots: joints on the phase and star buses.", size=1.9, ha="center")
     # ---- slot section: one slot pitch around tooth 1 with the coil sides
     lin, sep = (0.15 if m.A_slot * 1e6 > 25 else 0.125), 0.10
     span = abs(G.r_stator_gap - G.r_stator_back) * k
@@ -894,6 +778,7 @@ def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | N
     hp = G.slot_pitch / 2
     r_a, r_b = sorted((G.r_slot_top * k, G.r_tooth_root * k))
     rr = np.linspace(r_a + lin, r_b - lin, 14)
+    slots = W.slot_table()
     phi_f = lambda r: math.asin(min(1.0, float(G.tooth_width(r / k)) * k / 2 / r))
     for side in (-1, 1):
         for near in (True, False):
@@ -906,8 +791,9 @@ def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | N
             q = 0 if near else (1 if side > 0 else G.Q - 1)
             right = (near and side > 0) or (not near and side < 0)   # the coil's leg right of its tooth
             slot = (q + (1 if right else 0)) % G.Q
-            lab = layers[slot][0 if right else 1].replace("-", "−")
-            sh.ax.add_patch(Polygon(P, closed=True, fc=PHASE_COLOURS["abc".index(letters[q].lower())], alpha=0.45, lw=0))
+            k_, t_ = slots[slot]["left" if right else "right"]
+            lab = f"{'UVW'[k_]}{'+' if t_ > 0 else '−'}"
+            sh.ax.add_patch(Polygon(P, closed=True, fc=PHASE_COLOURS[k_], alpha=0.45, lw=0))
             sh.poly(P, lw=THIN); sh.hatch(P, "xxxx")
             wid = [(h_ - l_) * r * sz for r, l_, h_ in zip(rr, lo, hi)]
             i_m = min(max(int(np.argmax(wid)), 2), len(rr) - 3)
@@ -926,12 +812,13 @@ def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | N
     sh.text(x0, y0 - 13, "coil sides: phase and current direction, + away from the connection side", size=1.8, ha="center")
     # ---- connection table, middle
     conn = []
+    paths = W.paths()
     for ph in range(3):
-        for j, path in enumerate(chain[ph]):
-            conn.append(("UVW"[ph] + (f" path {j + 1}" if len(chain[ph]) > 1 else ""),
-                         " ".join(f"{c:+d}" for c in path), f"{'UVW'[ph]} → N"))
+        for j, path in enumerate(paths[ph]):
+            coils = " ".join(f"{'+' if W.coil_span(c)[0] == c.out_slot else '−'}{W.coil_span(c)[0] + 1}" for c in path)
+            conn.append(("UVW"[ph] + (f" path {j + 1}" if len(paths[ph]) > 1 else ""), coils, f"{'UVW'[ph]} → N"))
     table(sh, "COIL CONNECTION (series, + start first, − end first)", conn, (18.0, 80.0, 20.0), (9, 50, 9),
-          x0=162.0, x1=280.0, y_top=204.0, y_bot=170.0, header=("Phase", "Coils (tooth no.)", "Ends"), max_lh=4.0)
+          x0=162.0, x1=280.0, y_top=200.0, y_bot=170.0, header=("Phase", "Coils (tooth no.)", "Ends"), max_lh=4.0)
     # ---- data tables, right column
     rho_T = RHO_CU_20 * (1 + ALPHA_CU * (req.T_winding - 20))
     n_ph = m.turns * G.Q // 3 // W.parallel_paths
