@@ -6,6 +6,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- `winding.WindingPattern`: connections and parallel paths. `paths()` gives the series order of each parallel
+  path with identical path EMFs (neighbouring coils when that balances, otherwise coils of equal EMF phasor shared
+  out), `valid_parallel_paths()` lists the path counts that balance, `check()` reports `paths_ok` and
+  `valid_paths`, and the builders refuse a path count that would drive circulating currents. `slot_table()`,
+  `coil_span()` and `coil_emf()` describe the coil sides and coils. `draw_developed` / `plot_developed` draw the
+  developed winding diagram: closed hexagonal coil loops, phases red, yellow, blue (`PHASE_COLOURS`), every series
+  jumper on its own track, path starts on the phase bus and path ends on the star bus.
+- `motors.spm_design.drawing`: the winding sheet `winding_drawing` (MOT-150), built from the design's winding
+  pattern: developed diagram, coil connection table per parallel path, a slot section with the coil sides, slot
+  liner and phase separator, winding data (wire, fill, wire length, phase resistance, current density) and
+  insulation, leads, temperature sensor and test requirements. `select_wire` picks an IEC 60317 enamelled wire
+  (strands in hand, grade 2 overall diameter) that matches the model's copper area within 5 % and the skin depth at
+  the no-load frequency; `lead_size` sizes the phase leads. `save_drawings` writes six sheets. Section B–B of the
+  motor sheet no longer letters the coils; `coil_letters` is removed.
 - `motors.spm_design.cad` and `motors.spm_design.drawing`: CAD and the drawing set of a motor design, for outer and
   inner rotors. `lamination_outline` (true stator lamination contour) and `magnet_outline` need only numpy;
   `RotorCup` / `rotor_cup` size the rotor carrier (cup with magnet stop shoulder, end disc, hub and bolt circle; or a
@@ -64,6 +78,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   takes a fixed `MotorCharacteristic` or `SPMMotor`, or an `SPMRequirements` template to search the motor and
   the gearbox together (`motor_candidates`, optional MEC verification).
 ### Changed
+- `WindingPattern` builders refuse a parallel path count that the winding symmetry can't balance (unequal path
+  EMFs), listing the valid counts; before, any count that divided the coils was accepted.
 - `actuator.GearboxCharacteristic` uses `stage_efficiency` and `input_inertia` (was the tooth-count estimate and an
   annulus approximation) and gains `efficiency_at`, `lubricant` and `drag_torque_in`.
   `ActuatorRequirements.mu` is replaced by `lubricant` and `gearbox_drag`.

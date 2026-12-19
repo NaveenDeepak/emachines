@@ -11,7 +11,7 @@ from .sos import (_PHASE_NAMES, _assign_slot_to_phase, _resolve_layout,
                                    build_coil_matrix, build_star_of_slots, check_winding)
 
 # %% auto #0
-__all__ = ['LAYOUTS', 'slot_positions', 'Coil', 'WindingPattern']
+__all__ = ['LAYOUTS', 'PHASE_COLOURS', 'slot_positions', 'Coil', 'WindingPattern', 'draw_developed']
 
 # %% ../../nbs/winding/06_pattern.ipynb #pat-pos
 LAYOUTS = ("single", "over_under", "side_by_side")
@@ -146,6 +146,10 @@ class WindingPattern:
             sequence     : str    'positive' (A, B, C ... lag by 360°/m), 'negative', or ''
             phase_angles : list | None
                                   Angle of each phase EMF relative to phase A, degrees
+            paths_ok     : bool | None
+                                  The parallel paths of each phase have identical EMFs (None without a coil list)
+            valid_paths  : list | None
+                                  Parallel path counts that balance, from ``valid_parallel_paths``
             reason       : str    Why the check fails, or '' if it passes
         """
         n = self.slot_turns
@@ -176,8 +180,15 @@ class WindingPattern:
             if not balanced:
                 reason = reason or "phases are not equal in size and 360°/m apart"
         kw1 = float(mag[0] / total[0]) if total[0] else 0.0
+        paths_ok, valid_paths = None, None
+        if self.coils is not None and buildable:
+            valid_paths = self.valid_parallel_paths()
+            paths_ok = self.parallel_paths in valid_paths
+            if not paths_ok:
+                reason = reason or (f"{self.parallel_paths} parallel paths give unequal path EMFs; "
+                                    f"valid: {valid_paths}")
         return dict(buildable=buildable, balanced=balanced, kw1=kw1, sequence=sequence,
-                    phase_angles=phase_angles, reason=reason)
+                    phase_angles=phase_angles, paths_ok=paths_ok, valid_paths=valid_paths, reason=reason)
 
     def describe(self) -> str:
         """One-line summary."""
@@ -217,6 +228,111 @@ class WindingPattern:
         ax.text(-0.25, 1.08, "air gap side", fontsize=7, color="#4a5160")
         return ax
 
+    # ------------------------------------------------------------------ connections
+    def coil_span(self, c: Coil) -> tuple[int, int]:
+        """
+        The two slots of a coil as (first, second) counting forward, the shorter way round: the coil
+        spans from slot `first` to slot `first` + span (mod Q). For a tooth coil `first` is its tooth.
+        """
+        d = (c.in_slot - c.out_slot) % self.Q
+        return (c.out_slot, c.in_slot) if d <= self.Q // 2 else (c.in_slot, c.out_slot)
+
+    def coil_emf(self, c: Coil, nu: int | None = None) -> complex:
+        """EMF phasor of one coil at mechanical harmonic nu (default p): turns × (e^{jνθ_out} − e^{jνθ_in})."""
+        nu = self.p if nu is None else nu
+        th = 2.0 * np.pi / self.Q
+        return complex(c.turns * (np.exp(1j * nu * th * c.out_slot) - np.exp(1j * nu * th * c.in_slot)))
+
+    def _phase_coils(self, k: int) -> list:
+        if self.coils is None:
+            raise ValueError("this pattern was built from a slot table and has no coil list")
+        return sorted((c for c in self.coils if c.phase == k), key=lambda c: self.coil_span(c)[0])
+
+    def _split(self, k: int, a: int) -> list | None:
+        "Coils of phase k in `a` paths with equal EMF phasors, or None if they can't be split so."
+        cs = self._phase_coils(k)
+        if a < 1 or len(cs) % a:
+            return None
+        n = len(cs) // a
+
+        def equal(paths) -> bool:
+            s = [sum(self.coil_emf(c) for c in pth) for pth in paths]
+            return all(abs(x - s[0]) <= 1e-9 * max(1.0, abs(s[0])) for x in s)
+
+        blocks = [cs[j * n:(j + 1) * n] for j in range(a)]      # neighbouring coils: shortest connections
+        if equal(blocks):
+            return blocks
+        classes: dict = {}                                       # coils with the same EMF phasor
+        for c in cs:
+            e = self.coil_emf(c)
+            classes.setdefault((round(e.real, 9), round(e.imag, 9)), []).append(c)
+        if any(len(v) % a for v in classes.values()):
+            return None
+        paths: list = [[] for _ in range(a)]
+        for v in classes.values():
+            for i, c in enumerate(v):
+                paths[i % a].append(c)
+        paths = [sorted(pth, key=lambda c: self.coil_span(c)[0]) for pth in paths]
+        return paths if equal(paths) else None
+
+    def valid_parallel_paths(self) -> list[int]:
+        """
+        Parallel path counts a for which every phase splits into a paths with identical EMF phasors (no
+        circulating current between the paths). Needs the coil list.
+        """
+        if self.coils is None:
+            raise ValueError("this pattern was built from a slot table and has no coil list")
+        n = min(len(self._phase_coils(k)) for k in range(self.m))
+        return [a for a in range(1, n + 1) if all(self._split(k, a) is not None for k in range(self.m))]
+
+    def paths(self) -> list[list[tuple]]:
+        """
+        The series connection of each phase: for each phase, `parallel_paths` lists of coils in series order.
+        Neighbouring coils are kept together when that balances the paths, otherwise coils with the same EMF
+        phasor are shared out between the paths. Each coil is connected with current flowing out of the page
+        in its out side.
+        """
+        out = []
+        for k in range(self.m):
+            sp = self._split(k, self.parallel_paths)
+            if sp is None:
+                raise ValueError(f"phase {_PHASE_NAMES[k]} can't be split into {self.parallel_paths} balanced "
+                                 f"parallel paths; valid: {self.valid_parallel_paths()}")
+            out.append([tuple(pth) for pth in sp])
+        return out
+
+    def slot_table(self) -> list[dict]:
+        """
+        Coil sides in each slot: for slot i, {position: (phase, signed turns)} for every occupied position;
+        + turns where current flows out of the page for a positive phase current.
+        """
+        out: list = [{} for _ in range(self.Q)]
+        for k in range(self.m):
+            for i in range(self.Q):
+                for r, pos in enumerate(self.positions):
+                    t = self.slot_turns[k, i, r]
+                    if t:
+                        out[i][pos] = (k, float(t))
+        return out
+
+    def plot_developed(self, ax=None, names: str | None = None, number_from: int = 0):
+        """
+        Developed winding diagram: every coil as a closed hexagonal loop over its slots, coloured by phase
+        (red, yellow, blue for three phases), with current arrows, the series jumpers of each parallel path on
+        their own tracks, the phase terminals and the star point. See ``draw_developed``.
+        """
+        import matplotlib.pyplot as plt
+        if ax is None:
+            _, ax = plt.subplots(figsize=(max(7.0, 0.5 * self.Q + 1.5), 4.2))
+        u = 0.12
+        y_min = draw_developed(self, ax, pitch=1.0, unit=u, names=names, number_from=number_from, text=6.0)
+        ax.set_aspect("equal")
+        ax.autoscale_view()
+        ax.set_ylim(y_min, 30 * u)
+        ax.set_axis_off()
+        ax.set_title(self.name or "winding pattern", fontsize=10)
+        return ax
+
     # ------------------------------------------------------------------ builders
     @classmethod
     def custom(cls, Q: int, P: int, coils, m: int = 3, layout: str = "over_under", n_layers: int = 2,
@@ -250,7 +366,13 @@ class WindingPattern:
                     raise ValueError(f"slot {slot} position {pos!r} is used by phase {owner[(slot, pos)]} "
                                      f"and phase {c.phase}; a slot position holds one phase")
                 n[c.phase, slot, index[pos]] += sign * c.turns
-        return cls(Q, P, m, layout, positions, n, coils, parallel_paths, name)
+        pat = cls(Q, P, m, layout, positions, n, coils, parallel_paths, name)
+        if parallel_paths > 1 and np.allclose(np.where(n > 0, n, 0).sum(axis=(1, 2)), -np.where(n < 0, n, 0).sum(axis=(1, 2))):
+            valid = pat.valid_parallel_paths()
+            if parallel_paths not in valid:
+                raise ValueError(f"{parallel_paths} parallel paths can't be balanced for this winding "
+                                 f"(unequal path EMFs would drive circulating currents); valid: {valid}")
+        return pat
 
     @classmethod
     def from_slot_table(cls, table, P: int, m: int = 3, turns: int = 1, layout: str | None = None,
@@ -413,3 +535,149 @@ class WindingPattern:
 def _renamed(pat: WindingPattern, name: str) -> WindingPattern:
     from dataclasses import replace
     return replace(pat, name=name)
+
+# %% ../../nbs/winding/06_pattern.ipynb #d23557db
+PHASE_COLOURS = ("#d62728", "#e0a800", "#1f5fbf")   # phases A, B, C: red, yellow, blue
+
+
+def _phase_colour(k: int) -> str:
+    if k < len(PHASE_COLOURS):
+        return PHASE_COLOURS[k]
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import to_hex
+    return to_hex(plt.get_cmap("tab10")(k % 10))
+
+
+def draw_developed(pat: WindingPattern, ax, x0: float = 0.0, y0: float = 0.0, pitch: float = 1.0,
+                   unit: float = 1.0, names: str | None = None, number_from: int = 0, text: float = 4.5,
+                   lw: float = 1.0) -> float:
+    """
+    Draw the developed winding diagram of `pat` on `ax`, seen from the air gap with the connection side down.
+
+    Parameters
+    ----------
+    pat         : WindingPattern  A pattern with a coil list
+    ax          : matplotlib Axes
+    x0, y0      : float           Centre of slot 0 at the top of the jumpers (connection side of the coils)
+    pitch       : float           Slot pitch in drawing units
+    unit        : float           Vertical unit; the coils are 17 units high, each jumper track 2.6
+    names       : str | None      Phase names (default A, B, C, ...; e.g. 'UVW')
+    number_from : int             Number of the first slot and tooth in the labels (0 or 1)
+    text        : float           Font size [pt]
+    lw          : float           Line width of the coils [pt]
+
+    Slot i is centred at x0 + i·pitch and tooth i between slot i and i + 1; slot 0 is repeated at the right
+    end so coils that wrap round close. Each coil is a closed hexagon: straight sides in its two slots, end
+    turns to an apex above and below; the start lead leaves the out side and the end lead the in side (current
+    out of the page, up the diagram, in the out side). Jumpers between the coils of one path run on their own
+    tracks, so no two connections share a line; the path starts join on the phase terminal bus and the path
+    ends on the star bus (dots mark the joints). Above the coils: slot numbers and the coil side in each slot
+    position as phase and sign. Returns the lowest y used.
+    """
+    names = names or _PHASE_NAMES
+    Q, u = pat.Q, unit
+    npos = len(pat.positions)
+    if pat.layout == "side_by_side":
+        off = {"left": -0.16, "right": 0.16}
+    elif pat.layout == "single":
+        off = {"full": 0.0}
+    else:
+        off = {pos: -0.12 + 0.24 * r / max(npos - 1, 1) for r, pos in enumerate(pat.positions)}
+
+    def xs(slot: int, pos: str, wrap: bool = False) -> float:
+        return x0 + (slot + (Q if wrap else 0) + off[pos]) * pitch
+
+    def txt(x, y, s, size=text, **kw):
+        ax.text(x, y, s, fontsize=size, ha=kw.pop("ha", "center"), family="DejaVu Sans", **kw)
+
+    y_lo, y_up, y_hi = y0 + 6 * u, y0 + 13 * u, y0 + 17 * u
+    y_bot = y_lo - (y_hi - y_up)
+    tw = 0.42 * pitch
+    from matplotlib.patches import Polygon
+    for i in range(Q):                                           # teeth
+        x = x0 + (i + 0.5) * pitch
+        ax.add_patch(Polygon([[x - tw / 2, y_lo + 0.5 * u], [x + tw / 2, y_lo + 0.5 * u],
+                              [x + tw / 2, y_up - 0.5 * u], [x - tw / 2, y_up - 0.5 * u]],
+                             closed=True, fc="#e6e6e6", ec="k", lw=0.4))
+        txt(x, y0 + 9 * u, f"{i + number_from}", size=text * 0.9, va="center")
+    lead: dict = {}
+    for c in pat.coils or ():                                     # coils
+        col = _phase_colour(c.phase)
+        a_, b_ = pat.coil_span(c)
+        wrap = b_ < a_
+        pa = c.out_pos if a_ == c.out_slot else c.in_pos
+        pb = c.in_pos if a_ == c.out_slot else c.out_pos
+        xa, xb = xs(a_, pa), xs(b_, pb, wrap)
+        xm = (xa + xb) / 2
+        ax.plot([xa, xa, xm, xb, xb, xm, xa], [y_lo, y_up, y_hi, y_up, y_lo, y_bot, y_lo], color=col, lw=lw,
+                solid_joinstyle="miter")
+        x_out, x_in = (xa, xb) if a_ == c.out_slot else (xb, xa)
+        for xx, (ya, yb) in ((x_out, (y_lo + 2 * u, y_up - 2 * u)), (x_in, (y_up - 2 * u, y_lo + 2 * u))):
+            ax.annotate("", xy=(xx, yb), xytext=(xx, ya), arrowprops=dict(
+                arrowstyle="-|>", lw=0.4, color=col, mutation_scale=text * 1.2, shrinkA=0, shrinkB=0))
+        for xx in (x_out, x_in):
+            ax.plot([xx, xx], [y_lo, y0], color=col, lw=lw)
+            ax.plot([xx], [y_lo], marker="o", ms=lw * 1.3, color=col)
+        lead[id(c)] = (x_out, x_in)                                    # start, end lead
+    table = pat.slot_table()                                      # slot numbers and coil sides
+    rows = list(pat.positions)
+    for i in range(Q + 1):
+        x = x0 + i * pitch
+        txt(x, y_hi + 2 * u, f"{i % Q + number_from}", size=text * 0.9)
+        for r, pos in enumerate(rows):
+            ent = table[i % Q].get(pos)
+            if ent:
+                k, t = ent
+                ax.text(x + off[pos] * pitch * (0.0 if pat.layout == "side_by_side" else 1.0),
+                        y_hi + (5.4 + 3.4 * (len(rows) - 1 - r)) * u, f"{names[k]}{'+' if t > 0 else '−'}",
+                        fontsize=text * 0.85, ha="center", color=_phase_colour(k), weight="bold",
+                        family="DejaVu Sans")
+    txt(x0 - 0.6 * pitch, y_hi + 2 * u, "slot", size=text * 0.9, ha="right")
+    for r, pos in enumerate(rows):
+        txt(x0 - 0.6 * pitch, y_hi + (5.4 + 3.4 * (len(rows) - 1 - r)) * u, pos, size=text * 0.9, ha="right")
+    # jumpers, each on its own track, grouped by phase
+    paths = pat.paths()
+    sp, y_track = 2.6 * u, y0 - 4 * u
+    lwj = lw * 0.6
+    for k in range(pat.m):
+        col = _phase_colour(k)
+        jumps = [(lead[id(c1)][1], lead[id(c2)][0]) for pth in paths[k] for c1, c2 in zip(pth, pth[1:])]
+        ends: list = []
+        lanes = []
+        for xa, xb in sorted(jumps, key=lambda j: min(j)):
+            lo, hi = min(xa, xb), max(xa, xb)
+            kk = next((j_ for j_, e in enumerate(ends) if e < lo - 0.25 * pitch), None)
+            if kk is None:
+                ends.append(hi)
+                kk = len(ends) - 1
+            else:
+                ends[kk] = hi
+            lanes.append((xa, xb, kk))
+        txt(x0 - 1.2 * pitch, y_track - (max(len(ends), 1) - 1) * sp / 2, names[k], size=text * 1.4,
+            weight="bold", color=col, va="center", ha="right")
+        for xa, xb, kk in lanes:
+            y = y_track - kk * sp
+            ax.plot([xa, xa, xb, xb], [y0, y, y, y0], color=col, lw=lwj)
+        y_track -= max(len(ends), 1) * sp + 1.6 * u
+    # phase terminal buses, then the star bus
+    y_bus = y_track - 1.0 * u
+    x_end = max([x0 + Q * pitch] + [v for xy in lead.values() for v in xy]) + 0.6 * pitch
+    star = []
+    for k in range(pat.m):
+        col = _phase_colour(k)
+        starts = [lead[id(pth[0])][0] for pth in paths[k]]
+        star += [(lead[id(pth[-1])][1], col) for pth in paths[k]]
+        for xx in starts:
+            ax.plot([xx, xx], [y0, y_bus], color=col, lw=lwj)
+            ax.plot([xx], [y_bus], marker="o", ms=lw * 1.3, color=col)
+        x_t = x0 - 0.9 * pitch
+        ax.plot([x_t, max(starts)], [y_bus, y_bus], color=col, lw=lw)
+        txt(x_t - 0.15 * pitch, y_bus, names[k], size=text, va="center", ha="right", color=col, weight="bold")
+        y_bus -= 2.4 * u
+    y_star = y_bus - 0.6 * u
+    for xx, col in star:
+        ax.plot([xx, xx], [y0, y_star], color=col, lw=lwj)
+        ax.plot([xx], [y_star], marker="o", ms=lw * 1.3, color="k")
+    ax.plot([min(x for x, _ in star), x_end], [y_star, y_star], color="k", lw=lw)
+    txt(x_end + 0.15 * pitch, y_star, "N", size=text, va="center", ha="left", weight="bold")
+    return y_star - 2 * u
