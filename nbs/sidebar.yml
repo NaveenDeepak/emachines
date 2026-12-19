@@ -115,7 +115,9 @@ website:
               - motors/spm_design/05_design.ipynb
               - motors/spm_design/06_spm_mec.ipynb
               - motors/spm_design/07_verify.ipynb
-              - motors/spm_design/08_api.ipynb
+              - motors/spm_design/09_cad.ipynb
+              - motors/spm_design/10_drawing.ipynb
+              - motors/spm_design/11_api.ipynb
       - section: transformer
         contents:
           - transformer/01_single_phase.ipynb

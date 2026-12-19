@@ -6,6 +6,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- `motors.spm_design.cad` and `motors.spm_design.drawing`: CAD and the drawing set of a motor design, for outer and
+  inner rotors. `lamination_outline` (true stator lamination contour) and `magnet_outline` need only numpy;
+  `RotorCup` / `rotor_cup` size the rotor carrier (cup with magnet stop shoulder, end disc, hub and bolt circle; or a
+  sleeve for an inner rotor) with mass and inertia. With CadQuery, `motor_solids` (stator stack, coil envelopes,
+  magnets, rotor cup), `motor_assembly`, `save_step` and `render_motor`. Five A3 sheets numbered by `motor_info`:
+  `motor_drawing` (assembly, MOT-100), `stator_drawing` (stator core with stack-level tolerances, MOT-110),
+  `lamination_drawing` (one lamination with laminate-level tolerances, grade and coating, MOT-120), `magnet_drawing`
+  (radii, chord, thickness, chamfers, grade, NiCuNi coating, polarity, MOT-130) and `rotor_drawing` (fits, runouts,
+  C45E, Zn-Ni, balancing, MOT-140); `lamination_dxf` and `save_drawings`. The API notebook moves from `08_api` to
+  `11_api`.
 - `emachines.drafting`: the drawing and CAD tools shared by every emachines drawing, moved out of `gears` so the
   motor and actuator drawings can use them. `drafting.sheet`: `Sheet` (A3 at true size), `scale_for`, `table`,
   `notes`, `title_block`, `revolved`, `diam`, `axial`, `DrawingInfo` and `Revision`; `drafting.export`:
