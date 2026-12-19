@@ -13,8 +13,72 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Polygon, Rectangle, Circle
 
 # %% auto #0
-__all__ = ['SCALES', 'INK', 'THIN', 'GDT', 'NOTES_TOP', 'VIEWS_BOT', 'scale_for', 'scale_text', 'Sheet', 'Revision',
-           'DrawingInfo', 'table', 'notes', 'title_block', 'revolved', 'diam', 'axial']
+__all__ = ['SCALES', 'INK', 'THIN', 'GDT', 'NOTES_TOP', 'VIEWS_BOT', 'Revision', 'DrawingInfo', 'scale_for', 'scale_text',
+           'Sheet', 'table', 'notes', 'title_block', 'revolved', 'diam', 'axial']
+
+# %% ../../nbs/drafting/01_sheet.ipynb #174434c3
+@dataclass(frozen=True)
+class Revision:
+    "One line of the revision table: index, date (ISO 8601), what changed, and who changed it."
+    rev: str
+    date: str
+    description: str
+    by: str = ""
+
+
+@dataclass(frozen=True)
+class DrawingInfo:
+    """
+    Title block inputs of a drawing set (ISO 7200).
+
+    company        : owner of the drawings
+    project        : project or product name (second title line)
+    prefix         : drawing number prefix for sheets without an explicit number
+    part_numbers   : {sheet: drawing number}, overrides the generated numbers
+    revisions      : revision history, oldest first; the last one is the current revision
+    drawn, checked, approved : (name, ISO date); an empty name leaves the field open
+    general_tolerances : general tolerance note (ISO 2768 / ISO 22081)
+    surface_default    : default surface texture of all surfaces not marked otherwise (ISO 1302 / ISO 21920)
+    edges              : default edge condition (ISO 13715)
+    sheet_order        : the sheets of the set in order, for the generated numbers and 'sheet n / N'
+    """
+    company: str = ""
+    project: str = ""
+    prefix: str = "DWG"
+    part_numbers: dict = field(default_factory=dict)
+    revisions: tuple = (Revision("A", "", "First issue"),)
+    drawn: tuple = ("", "")
+    checked: tuple = ("", "")
+    approved: tuple = ("", "")
+    general_tolerances: str = "ISO 2768-mK"
+    surface_default: str = "Ra 3.2"
+    edges: str = "ISO 13715: external edges −0.1…−0.3, internal edges +0.1…+0.3"
+    sheet_order: tuple = ()
+
+    def part_number(self, sheet: str) -> str:
+        "Drawing (part) number of a sheet."
+        if sheet in self.part_numbers:
+            return str(self.part_numbers[sheet])
+        i = self.sheet_order.index(sheet) if sheet in self.sheet_order else len(self.sheet_order)
+        return f"{self.prefix}-{100 + 10 * i:03d}"
+
+    @property
+    def revision(self) -> str:
+        return self.revisions[-1].rev if self.revisions else "–"
+
+    @property
+    def issue_date(self) -> str:
+        return self.revisions[-1].date if self.revisions else ""
+
+    @property
+    def status(self) -> str:
+        return "RELEASED" if (self.checked[0] and self.approved[0]) else "NOT RELEASED — FOR REVIEW"
+
+    def sheet_of(self, sheet: str, sheets: tuple | None = None) -> str:
+        "'Sheet n of N' text of a sheet within the set `sheets` (default: `sheet_order`)."
+        sheets = self.sheet_order if sheets is None else sheets
+        n = sheets.index(sheet) + 1 if sheet in sheets else 1
+        return f"{n} / {len(sheets)}"
 
 # %% ../../nbs/drafting/01_sheet.ipynb #eb6a74a3
 SCALES = (10.0, 5.0, 2.0, 1.0, 0.5, 0.2)
@@ -198,70 +262,6 @@ class Sheet:
         self.ax.add_patch(Circle(p, 0.5, fc="k", ec="k", lw=0))
         self.ax.add_patch(Circle(q, 3.5, fc="white", ec="k", lw=THIN))
         self.text(q[0], q[1], str(n), size=3.0, ha="center", va="center")
-
-# %% ../../nbs/drafting/01_sheet.ipynb #174434c3
-@dataclass(frozen=True)
-class Revision:
-    "One line of the revision table: index, date (ISO 8601), what changed, and who changed it."
-    rev: str
-    date: str
-    description: str
-    by: str = ""
-
-
-@dataclass(frozen=True)
-class DrawingInfo:
-    """
-    Title block inputs of a drawing set (ISO 7200).
-
-    company        : owner of the drawings
-    project        : project or product name (second title line)
-    prefix         : drawing number prefix for sheets without an explicit number
-    part_numbers   : {sheet: drawing number}, overrides the generated numbers
-    revisions      : revision history, oldest first; the last one is the current revision
-    drawn, checked, approved : (name, ISO date); an empty name leaves the field open
-    general_tolerances : general tolerance note (ISO 2768 / ISO 22081)
-    surface_default    : default surface texture of all surfaces not marked otherwise (ISO 1302 / ISO 21920)
-    edges              : default edge condition (ISO 13715)
-    sheet_order        : the sheets of the set in order, for the generated numbers and 'sheet n / N'
-    """
-    company: str = ""
-    project: str = ""
-    prefix: str = "DWG"
-    part_numbers: dict = field(default_factory=dict)
-    revisions: tuple = (Revision("A", "", "First issue"),)
-    drawn: tuple = ("", "")
-    checked: tuple = ("", "")
-    approved: tuple = ("", "")
-    general_tolerances: str = "ISO 2768-mK"
-    surface_default: str = "Ra 3.2"
-    edges: str = "ISO 13715: external edges −0.1…−0.3, internal edges +0.1…+0.3"
-    sheet_order: tuple = ()
-
-    def part_number(self, sheet: str) -> str:
-        "Drawing (part) number of a sheet."
-        if sheet in self.part_numbers:
-            return str(self.part_numbers[sheet])
-        i = self.sheet_order.index(sheet) if sheet in self.sheet_order else len(self.sheet_order)
-        return f"{self.prefix}-{100 + 10 * i:03d}"
-
-    @property
-    def revision(self) -> str:
-        return self.revisions[-1].rev if self.revisions else "–"
-
-    @property
-    def issue_date(self) -> str:
-        return self.revisions[-1].date if self.revisions else ""
-
-    @property
-    def status(self) -> str:
-        return "RELEASED" if (self.checked[0] and self.approved[0]) else "NOT RELEASED — FOR REVIEW"
-
-    def sheet_of(self, sheet: str, sheets: tuple | None = None) -> str:
-        "'Sheet n of N' text of a sheet within the set `sheets` (default: `sheet_order`)."
-        sheets = self.sheet_order if sheets is None else sheets
-        n = sheets.index(sheet) + 1 if sheet in sheets else 1
-        return f"{n} / {len(sheets)}"
 
 # %% ../../nbs/drafting/01_sheet.ipynb #01c1dec6
 def table(sh: Sheet, title: str, rows: Sequence[Sequence[Any]], widths: tuple[float, ...], wraps: tuple[int, ...],
