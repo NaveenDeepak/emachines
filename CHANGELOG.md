@@ -23,7 +23,23 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - `actuator.process`: the assembly sequence. `assembly_steps` gives the ten steps (stator sub-assembly, rotor
   sub-assembly, final assembly) with this design's fits, torques and checks; `StepRenderer` draws each step before
   and after from the STEP model, cut away, with a depth buffer. The actuator API notebook moves from `04_api` to
-  `06_api`.
+  `08_api`.
+- `actuator.parts`: a drawing for each part the actuator layer makes. `housing_drawing` (ACT-130, motor housing),
+  `shaft_drawing` (ACT-140, motor shaft with the sun teeth and their data), `rear_cover_drawing` (ACT-150) and
+  `clamp_ring_drawing` (ACT-160) are A3 sheets at 2:1 with the assembly's fits as ISO 286 limits, datums, geometric
+  tolerances, part data and a first-article inspection list (`fig.fai`). `part_drawings` returns all four;
+  `release` writes them with their inspection lists, and the sub-assembly sheets list them by number.
+- `actuator.stackup`: tolerance stack-up of the stacked actuator from the tolerances on its part sheets. `stackup`
+  builds ten chains (rotor eccentricity, smallest air gap, alignment of the two shaft bearings, stator clamping,
+  rear bearing seat, axial magnet centring, three running clearances, shaft axial play), each evaluated worst case
+  and RSS and turned into `Check`s; `stackup_markdown` and `stackup_drawing` (sheet ACT-170) report them, and
+  `release` adds both; `chain_markdown` and `plot_chain` explain one chain, and the notebook documents every chain.
+  The actuator API notebook moves to `08_api`, the assembly process to `07_assembly_process`.
+- Stacked assembly, from the stack-up: the motor housing is pinned to the gear unit's cover (2 × ISO 8734 Ø3 m6,
+  holes reamed at assembly with both bearing seats on a mandrel); the stator stack stands 0.2 mm beyond the tube end
+  so the clamp ring always bears on it (clamp screws 0.3 N·m, ring bending checked); the rear bearing sits on a rear
+  shoulder in the web, held by a wave spring and the DIN 472 ring, and no longer touches the clamp ring. Assembly
+  steps 3 and 4 swap (bearing before clamp ring).
 - `gears.drawing`: `_asm_section(stub=...)` and `_asm_housing(cover_screw=...)` so the actuator sheet can draw the
   gear unit with its own motor shaft and cover screws.
 - `winding.WindingPattern`: connections and parallel paths. `paths()` gives the series order of each parallel
