@@ -6,6 +6,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- `emachines.actuator.assembly`: the stacked actuator as a buildable assembly, for an actuator with a designed
+  outer-rotor motor. `stacked_assembly` lays out the parts that join the motor to the gear unit: a motor housing
+  (front wall on the gear unit's cover held by its lengthened cover screws, can, and a stator tube with the stator
+  seat, collar and rear bearing seat), a motor shaft (sun pinion, journal, rotor flange inside the cup, spigot,
+  encoder magnet pocket), the rear bearing that locates the shaft (the cover bearing floats), the rear cover and
+  the encoder, and checks every running clearance. `assembly_solids`, `part_solid`, `save_step` and
+  `render_actuator` build the STEP model (gear unit, motor active parts, new parts); `assembled_mass` weighs the
+  parts. `actuator_drawing` is the A3 assembly sheet ACT-100: section A–A, detail Y of the rear support at 2:1 with
+  its fits, actuator data, parts list with the gear unit and motor as sub-assemblies, assembly notes. `release`
+  writes the actuator, gear unit and motor sets with their STEP files. `MotorCharacteristic.from_spm` now keeps the
+  designed motor (`spm`). The actuator API notebook moves from `04_api` to `05_api`.
+- `gears.drawing`: `_asm_section(stub=...)` and `_asm_housing(cover_screw=...)` so the actuator sheet can draw the
+  gear unit with its own motor shaft and cover screws.
 - `winding.WindingPattern`: connections and parallel paths. `paths()` gives the series order of each parallel
   path with identical path EMFs (neighbouring coils when that balances, otherwise coils of equal EMF phasor shared
   out), `valid_parallel_paths()` lists the path counts that balance, `check()` reports `paths_ok` and

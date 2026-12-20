@@ -831,9 +831,11 @@ def _asm_front(sh: _Sheet, d: PlanetaryDesign, cx: float, cy: float, s: float):
     sh.text(cx, cy - Ro * s - 16, "housing and cover removed; carrier plate hidden", size=1.9, ha="center")
 
 
-def _asm_section(sh: _Sheet, d: PlanetaryDesign, x_in: float, cy: float, s: float) -> dict[str, tuple[float, float]]:
+def _asm_section(sh: _Sheet, d: PlanetaryDesign, x_in: float, cy: float, s: float,
+                 stub: float | None = None) -> dict[str, tuple[float, float]]:
     """
     Section A–A, axis horizontal, input at the left; x_in is the sheet x of the input-side end of the stack.
+    `stub` overrides the length of the sun shaft drawn on the input side (an actuator draws its own motor shaft).
     Returns a point on each drawn part (keys as in `parts_list` names) for the item balloons.
     """
     g, c = d.gears, d.components
@@ -904,7 +906,7 @@ def _asm_section(sh: _Sheet, d: PlanetaryDesign, x_in: float, cy: float, s: floa
         # sun: teeth zone and shaft
         hub = c.sun_hub
         sd = hub["shaft_d"] / 2
-        stub = max(3.0 * hub.get("journal_d", hub["shaft_d"]), 15.0)
+        stub = stub if stub is not None else max(3.0 * hub.get("journal_d", hub["shaft_d"]), 15.0)
         if hub["joint"] == "integral":
             sh.poly(rect(xg0, xg1, 0, g.sun.da / 2, sg), lw=_INK)
             sh.line([[X(xg0), Y(g.sun.df / 2, sg)], [X(xg1), Y(g.sun.df / 2, sg)]], lw=_THIN, ls="--")
@@ -921,8 +923,9 @@ def _asm_section(sh: _Sheet, d: PlanetaryDesign, x_in: float, cy: float, s: floa
 
 
 def _asm_housing(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, x_in: float, cy: float, s: float,
-                 pts: dict[str, tuple[float, float]]) -> None:
-    "Housing, cover, carrier hub, output and input bearings, seals, retaining rings and a cover screw in section A–A."
+                 pts: dict[str, tuple[float, float]], cover_screw: bool = True) -> None:
+    """Housing, cover, carrier hub, output and input bearings, seals, retaining rings and (if `cover_screw`) a cover
+    screw in section A–A."""
     X = lambda x: x_in + x * s
     Y = lambda r, sg: cy + sg * r * s
     rect = lambda x0, x1, r0, r1, sg: np.array([[X(x0), Y(r0, sg)], [X(x1), Y(r0, sg)], [X(x1), Y(r1, sg)], [X(x0), Y(r1, sg)]])
@@ -956,9 +959,10 @@ def _asm_housing(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, x_in: float, 
     # one cover screw on the top
     r_s, dt = C["screw_pcd"] / 2, float(C["screw"][1:])
     x_h = C["x0"]
-    sh.ax.add_patch(Polygon(rect(x_h - 0.9 * dt, x_h, r_s - 0.8 * dt, r_s + 0.8 * dt, 1), closed=True, fc="white", ec="k", lw=_INK))
-    sh.poly(rect(x_h, x_h + C["screw_len"], r_s - dt / 2, r_s + dt / 2, 1), lw=_INK, fc="white")
-    sh.chain([[X(x_h - dt) - 1, Y(r_s, 1)], [X(x_h + C["screw_len"]) + 1, Y(r_s, 1)]])
+    if cover_screw:
+        sh.ax.add_patch(Polygon(rect(x_h - 0.9 * dt, x_h, r_s - 0.8 * dt, r_s + 0.8 * dt, 1), closed=True, fc="white", ec="k", lw=_INK))
+        sh.poly(rect(x_h, x_h + C["screw_len"], r_s - dt / 2, r_s + dt / 2, 1), lw=_INK, fc="white")
+        sh.chain([[X(x_h - dt) - 1, Y(r_s, 1)], [X(x_h + C["screw_len"]) + 1, Y(r_s, 1)]])
     H = h.housing
     pts.setdefault("Housing", (X((H["ring_seat"][1] + h.x["S"]) / 2), Y((H["clear_d"] / 2 + H["D"] / 2) / 2, -1)))
     pts.setdefault("Input cover", (X(C["x0"] + 1.5), Y((C["D"] / 2 + si["size"][1] / 2) / 2, -1)))
@@ -970,7 +974,8 @@ def _asm_housing(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, x_in: float, 
     if h.in_bearing:
         pts.setdefault("Input bearing", (X(sum(h.in_bearing["x"]) / 2), Y((h.in_bearing["d"] + h.in_bearing["D"]) / 4, -1)))
         pts.setdefault("Retaining ring, cover", (X(sum(h.in_bearing["groove_x"]) / 2), Y(h.in_bearing["D"] / 2, 1)))
-    pts.setdefault("Cover screw", (X(x_h - 0.45 * dt), Y(r_s, 1)))
+    if cover_screw:
+        pts.setdefault("Cover screw", (X(x_h - 0.45 * dt), Y(r_s, 1)))
     pts["Carrier"] = pts.get("Carrier", (X(hub[1][0] + 2), Y(hub[1][3] * 0.5, 1)))
 
 
