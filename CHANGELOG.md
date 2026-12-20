@@ -114,6 +114,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   takes a fixed `MotorCharacteristic` or `SPMMotor`, or an `SPMRequirements` template to search the motor and
   the gearbox together (`motor_candidates`, optional MEC verification).
 ### Changed
+- `actuator.stackup`: each link has its place on the section (`Link.at`) and eccentricities are marked `radial`;
+  `plot_chain_section` draws a chain on section A–A with numbered links that match the table (`chain_markdown`, now
+  numbered) and the bars of `plot_chain`; `monte_carlo` and `mc_range` cross-check every chain with random
+  assemblies, eccentricities added as vectors. The stack-up notebook shows the picture and the Monte Carlo range
+  for each chain and explains how to verify the stack-up, on paper and on parts.
 - Rotor eccentricity within limit: a fixture centres the stator stack on the rear bearing seat while the
   retaining compound cures (`stacked_assembly(stator_seat="e7")`, with checks that the seat clearance lets the
   stack reach the centre and stays fillable), the rotor cup is pressed cold onto the spigot with k6/H7
