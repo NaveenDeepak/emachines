@@ -11,8 +11,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   (front wall on the gear unit's cover held by its lengthened cover screws, can, and a stator tube with the stator
   seat, collar and rear bearing seat), a steel clamp ring with four ISO 10642 M2.5 screws that clamps the stator
   stack against the collar and retains the rear bearing (friction torque checked against the motor's peak torque),
-  the stator stack on an H7/p6 press fit that centres it on the tube (stack heated for fitting; Lamé stresses in
-  the tube and the stack bore checked hot, `press_fit_h7p6`, `fit_pressure`), a motor shaft (sun pinion, journal, rotor flange inside the cup, spigot,
+  a motor shaft (sun pinion, journal, rotor flange inside the cup, spigot,
   encoder magnet pocket), the rear bearing that locates the shaft (the cover bearing floats), the rear cover and
   the encoder, and checks every running clearance. `assembly_solids`, `part_solid`, `save_step` and
   `render_actuator` build the STEP model (gear unit, motor active parts, new parts); `assembled_mass` weighs the
