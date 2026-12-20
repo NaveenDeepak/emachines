@@ -17,15 +17,17 @@ from matplotlib.backends.backend_pdf import PdfPages
 from ...drafting.sheet import (SCALES, Sheet, DrawingInfo, INK, THIN, scale_for, scale_text, table, notes, title_block,
                                       revolved)
 from ...drafting.export import sheet_to_dxf, write_fai
+from ...drafting.inspection import inspection_sheet, write_inspection_record
 from .motor import SPMMotor
 from ...inductance.endwinding import RHO_CU_20, ALPHA_CU
 from .requirements import RHO_MAGNET, RHO_CU
 from .cad import lamination_outline, magnet_outline, end_overhang, RotorCup, rotor_cup
 
 # %% auto #0
-__all__ = ['MOTOR_SHEETS', 'WIRE_D', 'LEAD_MM2', 'motor_info', 'motor_parts', 'motor_drawing', 'stator_fits', 'stator_drawing',
-           'magnet_max_temp', 'magnet_drawing', 'rotor_drawing', 'lamination_drawing', 'Wire', 'select_wire',
-           'lead_size', 'winding_drawing', 'lamination_dxf', 'save_drawings']
+__all__ = ['MOTOR_SHEETS', 'WIRE_D', 'LEAD_MM2', 'MOTOR_PART_TITLES', 'motor_info', 'motor_parts', 'motor_drawing', 'stator_fits',
+           'stator_drawing', 'magnet_max_temp', 'magnet_drawing', 'rotor_drawing', 'lamination_drawing', 'Wire',
+           'select_wire', 'lead_size', 'winding_drawing', 'lamination_dxf', 'motor_datums', 'motor_inspection_sheets',
+           'save_drawings']
 
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #29087f69
 MOTOR_SHEETS = ("motor", "stator", "lamination", "magnet", "rotor", "winding")
@@ -877,13 +879,51 @@ def lamination_dxf(m: SPMMotor, path: str) -> str:
     doc.saveas(path)
     return path
 
+# %% ../../../nbs/motors/spm_design/10_drawing.ipynb #2f4312a3
+MOTOR_PART_TITLES = {"stator": "Stator core", "lamination": "Lamination", "magnet": "Magnet", "rotor": "Rotor"}
+
+
+def motor_datums(m: SPMMotor, cup: RotorCup | None = None) -> dict[str, dict[str, str]]:
+    "How each motor part is held on its datums for measuring, by sheet name: {sheet: {datum: set-up}}."
+    G, k = m.geometry, 1e3
+    cup = cup or rotor_cup(m)
+    mount = f"Ø{2 * G.r_stator_back * k:.2f}"
+    return {
+        "stator": {"A": f"mounting diameter {mount}: expanding mandrel (outer rotor: in the bore) or ring gauge fixture, "
+                        "the stack clamped as in the assembly",
+                   "B": "end face: on the surface plate"},
+        "lamination": {"A": f"mounting diameter {mount}: on the comparator's centring pin or fitted circle; one "
+                            "sheet, flat, burr side down"},
+        "magnet": {"A": "the end face marked A: on the surface plate (non-magnetic support, part demagnetised or "
+                        "held in a non-magnetic fixture)"},
+        "rotor": {"A": f"hub bore Ø{cup.d_hub:g} H7: expanding mandrel between centres",
+                  "B": "magnet stop shoulder: against the mandrel's face plate"}}
+
+
+def motor_inspection_sheets(m: SPMMotor, info: DrawingInfo | None = None, cup: RotorCup | None = None,
+                            figs: dict[str, Figure] | None = None) -> dict[str, Figure]:
+    """
+    The inspection sheet of each motor part sheet (`MOTOR_PART_TITLES`), by sheet name, with the datum set-ups of
+    `motor_datums`; `figs` are the sheets if already drawn.
+    """
+    info = info or motor_info()
+    cup = cup or rotor_cup(m)
+    figs = figs or {}
+    make = {"stator": lambda: stator_drawing(m, info), "lamination": lambda: lamination_drawing(m, info),
+            "magnet": lambda: magnet_drawing(m, info), "rotor": lambda: rotor_drawing(m, info, cup)}
+    dat = motor_datums(m, cup)
+    return {k: inspection_sheet(figs.get(k) or make[k](), t, k, info, dat[k], profile=(k == "lamination"))
+            for k, t in MOTOR_PART_TITLES.items()}
+
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #be5cf2b5
 def save_drawings(m: SPMMotor, folder: str, formats: tuple[str, ...] = ("pdf",), info: DrawingInfo | None = None,
-                  fai: bool = True, cup: RotorCup | None = None) -> list[str]:
+                  fai: bool = True, cup: RotorCup | None = None, inspection: bool = True) -> list[str]:
     """
     Write the motor set (`MOTOR_SHEETS`: assembly, stator core, lamination, magnet, rotor, winding) into `folder` as `<sheet>_drawing.<fmt>` ('pdf', 'svg', 'png', 'dxf'),
     all in `motor_drawings.pdf`, the lamination profile `lamination_profile.dxf` (if ezdxf is installed) and, if
-    `fai`, the inspection templates `fai_<sheet>.csv`. Returns the paths.
+    `fai`, the inspection templates `fai_<sheet>.csv`; if `inspection`, the inspection sheet of each part
+    (`<part>_inspection.<fmt>`, also in `motor_drawings.pdf`) and its record form `inspection_record_<part>.csv`.
+    Returns the paths.
     """
     os.makedirs(folder, exist_ok=True)
     info = info or motor_info()
@@ -902,6 +942,16 @@ def save_drawings(m: SPMMotor, folder: str, formats: tuple[str, ...] = ("pdf",),
                 fig.savefig(out[-1], dpi=200 if fmt == "png" else None)
         if fai:
             out.append(write_fai(fig, os.path.join(folder, f"fai_{name}.csv"), name, info))
+    if inspection:
+        plans = motor_inspection_sheets(m, info, cup, dict(figs))
+        for name, fig in plans.items():
+            for fmt in formats:
+                if fmt != "dxf":
+                    out.append(os.path.join(folder, f"{name}_inspection.{fmt}"))
+                    fig.savefig(out[-1], dpi=200 if fmt == "png" else None)
+            out.append(write_inspection_record(getattr(fig, "plan"), os.path.join(folder, f"inspection_record_{name}.csv"),
+                                               info.part_number(name), info.revision))
+            figs.append((f"{name}_inspection", fig))
     out.append(os.path.join(folder, "motor_drawings.pdf"))
     with PdfPages(out[-1]) as pdf:
         for _, fig in figs:

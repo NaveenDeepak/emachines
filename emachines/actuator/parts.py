@@ -11,6 +11,7 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
 
 from ..drafting.sheet import DrawingInfo, Sheet, INK, THIN, scale_for, scale_text, table, notes, title_block, axial
+from ..drafting.inspection import inspection_sheet
 from ..gears.manufacturing import iso286_limits
 from ..gears.design import data_sheets
 from ..gears.drawing import _frames, _stack
@@ -20,7 +21,7 @@ from .assembly import StackedAssembly, stacked_assembly, actuator_info, _title_l
 
 # %% auto #0
 __all__ = ['PART_SHEETS', 'PART_TITLES', 'housing_drawing', 'shaft_drawing', 'rear_cover_drawing', 'clamp_ring_drawing',
-           'part_drawings']
+           'part_drawings', 'part_datums', 'inspection_sheets']
 
 # %% ../../nbs/actuator/05_part_drawings.ipynb #6dacbfd2
 PART_SHEETS = ("motor_housing", "shaft", "rear_cover", "clamp_ring")
@@ -444,3 +445,33 @@ def part_drawings(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stack
     info = info or actuator_info()
     return {"motor_housing": housing_drawing(a, info, asm), "shaft": shaft_drawing(a, info, asm, gear_info),
             "rear_cover": rear_cover_drawing(a, info, asm), "clamp_ring": clamp_ring_drawing(a, info, asm)}
+
+# %% ../../nbs/actuator/05_part_drawings.ipynb #3f295047
+def part_datums(a: ActuatorDesign, asm: StackedAssembly | None = None) -> dict[str, dict[str, str]]:
+    "How each part is held on its datums for measuring, by sheet name: {sheet: {datum: set-up}}."
+    asm = asm or stacked_assembly(a)
+    b, sh_, rc = asm.bearing, asm.shaft, asm.rear_cover
+    return {
+        "motor_housing": {
+            "A": f"rear bearing seat Ø{b['D']:g} H7: expanding mandrel, held between centres or in a chuck; check that "
+                 "the mandrel runs within 0.002 mm before measuring",
+            "B": "front face (on the gear unit): on the surface plate, or against the mandrel's face plate"},
+        "shaft": {
+            "A, B": f"the two journals Ø{sh_['d']:g} k5: between centres (centre holes ISO 6411 B), or both journals in "
+                    "V-blocks of the same height",
+            "C": "bearing shoulder C: against an axial stop on the V-block fixture"},
+        "rear_cover": {"A": f"spigot Ø{2 * rc['r']:g} g6: in a collet or a three-jaw chuck with soft jaws turned to size"},
+        "clamp_ring": {"A": "clamping face (against the stack): on the surface plate, burr-free"}}
+
+
+def inspection_sheets(a: ActuatorDesign, info: DrawingInfo | None = None, asm: StackedAssembly | None = None,
+                      gear_info: GearInfo | None = None, figs: dict[str, Figure] | None = None) -> dict[str, Figure]:
+    """
+    The inspection sheet of every part sheet (`drafting.inspection.inspection_sheet`), by sheet name, with the datum
+    set-ups of `part_datums`. `figs` are the part sheets if already drawn.
+    """
+    asm = asm or stacked_assembly(a)
+    info = info or actuator_info()
+    figs = figs or part_drawings(a, info, asm, gear_info)
+    dat = part_datums(a, asm)
+    return {k: inspection_sheet(f, PART_TITLES[k], k, info, dat[k]) for k, f in figs.items()}

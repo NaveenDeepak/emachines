@@ -9,6 +9,10 @@ from emachines.drafting.sheet import (
     table, NOTES_TOP, VIEWS_BOT, notes, title_block, revolved, diam, axial,
 )
 from .export import fai_list, write_fai, sheet_to_dxf
+from emachines.drafting.inspection import (
+    PROCEDURES, general_tolerance, Inspection, SAMPLING, inspection_plan, GENERAL_REQUIREMENTS, inspection_sheet,
+    write_inspection_record,
+)
 from emachines.drafting.cad import (
     has_cadquery, require_cadquery, clean, rot, runs, prism, cyl, turned, ring_of_holes,
     COLOURS, cut_away, as_shape, render_solids,
@@ -18,6 +22,8 @@ __all__ = [
     'SCALES', 'INK', 'THIN', 'GDT', 'scale_for', 'scale_text', 'Sheet', 'Revision', 'DrawingInfo',
     'table', 'NOTES_TOP', 'VIEWS_BOT', 'notes', 'title_block', 'revolved', 'diam', 'axial',
     'fai_list', 'write_fai', 'sheet_to_dxf',
+    'PROCEDURES', 'general_tolerance', 'Inspection', 'SAMPLING', 'inspection_plan', 'GENERAL_REQUIREMENTS',
+    'inspection_sheet', 'write_inspection_record',
     'has_cadquery', 'require_cadquery', 'clean', 'rot', 'runs', 'prism', 'cyl', 'turned', 'ring_of_holes',
     'COLOURS', 'cut_away', 'as_shape', 'render_solids',
 ]

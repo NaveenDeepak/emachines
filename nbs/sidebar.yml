@@ -13,6 +13,7 @@ website:
           - drafting/02_export.ipynb
           - drafting/03_cad.ipynb
           - drafting/04_api.ipynb
+          - drafting/05_inspection.ipynb
       - section: gears
         contents:
           - gears/00_overview.ipynb

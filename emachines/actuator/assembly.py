@@ -891,8 +891,9 @@ def release(a: ActuatorDesign, folder: str | Path, info: DrawingInfo | None = No
             motor_inf: DrawingInfo | None = None, formats: tuple[str, ...] = ("pdf",), step: bool = True) -> list[str]:
     """
     Write the actuator release into `folder`: `actuator/` with the assembly sheet, the stator and rotor
-    sub-assembly sheets, the part sheets of `actuator.parts` and the tolerance stack-up of `actuator.stackup`
-    (`formats`, all eight in `actuator_drawings.pdf`, the stack-up also as `stackup.md`), their FAI templates, `actuator.step` and the STEP
+    sub-assembly sheets, the part sheets of `actuator.parts` with their inspection sheets and record forms
+    (`inspection_record_<part>.csv`), and the tolerance stack-up of `actuator.stackup` (`formats`, all of them in
+    `actuator_drawings.pdf`, the stack-up also as `stackup.md`), their FAI templates, `actuator.step` and the STEP
     models of the motor housing, shaft, rear cover and clamp ring; `gear_unit/` with the gear set (`gears.save_drawings`
     and `gears.save_step`); `motor/` with the motor set (`motors.spm_design.save_drawings` and its STEP). STEP files need
     CadQuery (`step=False` skips them). Returns the paths.
@@ -906,8 +907,14 @@ def release(a: ActuatorDesign, folder: str | Path, info: DrawingInfo | None = No
     top.mkdir(parents=True, exist_ok=True)
     figs = [("actuator", actuator_drawing(a, info, asm, gi, mi)), ("stator_assembly", stator_drawing(a, info, asm, mi)),
             ("rotor_assembly", rotor_drawing(a, info, asm, gi, mi))]
-    from emachines.actuator.parts import part_drawings          # the part sheets build on this module
-    figs += list(part_drawings(a, info, asm, gi).items())
+    from emachines.actuator.parts import part_drawings, inspection_sheets   # the part sheets build on this module
+    from emachines.drafting.inspection import write_inspection_record
+    parts = part_drawings(a, info, asm, gi)
+    figs += list(parts.items())
+    plans = inspection_sheets(a, info, asm, gi, parts)
+    for name, fig in plans.items():
+        out.append(write_inspection_record(getattr(fig, "plan"), str(top / f"inspection_record_{name}.csv"), info.part_number(name),
+                                           info.revision))
     for name, fig in figs:
         for fmt in formats:
             p = top / f"{name}_drawing.{fmt}"
@@ -921,6 +928,12 @@ def release(a: ActuatorDesign, folder: str | Path, info: DrawingInfo | None = No
         p = top / f"stackup_drawing.{fmt}"
         figs[-1][1].savefig(p, dpi=200 if fmt == "png" else None)
         out.append(str(p))
+    for name, fig in plans.items():
+        figs.append((f"{name}_inspection", fig))
+        for fmt in formats:
+            p = top / f"{name}_inspection.{fmt}"
+            fig.savefig(p, dpi=200 if fmt == "png" else None)
+            out.append(str(p))
     (top / "stackup.md").write_text(stackup_markdown(su), encoding="utf-8")
     out.append(str(top / "stackup.md"))
     out.append(str(top / "actuator_drawings.pdf"))
