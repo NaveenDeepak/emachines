@@ -824,8 +824,8 @@ def release(a: ActuatorDesign, folder: str | Path, info: DrawingInfo | None = No
             motor_inf: DrawingInfo | None = None, formats: tuple[str, ...] = ("pdf",), step: bool = True) -> list[str]:
     """
     Write the actuator release into `folder`: `actuator/` with the assembly sheet, the stator and rotor
-    sub-assembly sheets and the part sheets of `actuator.parts` (`formats`, all seven in `actuator_drawings.pdf`), their
-    FAI templates, `actuator.step` and the STEP
+    sub-assembly sheets, the part sheets of `actuator.parts` and the tolerance stack-up of `actuator.stackup`
+    (`formats`, all eight in `actuator_drawings.pdf`, the stack-up also as `stackup.md`), their FAI templates, `actuator.step` and the STEP
     models of the motor housing, shaft, rear cover and clamp ring; `gear_unit/` with the gear set (`gears.save_drawings`
     and `gears.save_step`); `motor/` with the motor set (`motors.spm_design.save_drawings` and its STEP). STEP files need
     CadQuery (`step=False` skips them). Returns the paths.
@@ -847,6 +847,15 @@ def release(a: ActuatorDesign, folder: str | Path, info: DrawingInfo | None = No
             fig.savefig(p, dpi=200 if fmt == "png" else None)
             out.append(str(p))
         out.append(write_fai(fig, str(top / f"fai_{name}.csv"), name, info))
+    from emachines.actuator.stackup import stackup, stackup_drawing, stackup_markdown
+    su = stackup(a, asm)
+    figs.append(("stackup", stackup_drawing(a, info, asm, su)))
+    for fmt in formats:
+        p = top / f"stackup_drawing.{fmt}"
+        figs[-1][1].savefig(p, dpi=200 if fmt == "png" else None)
+        out.append(str(p))
+    (top / "stackup.md").write_text(stackup_markdown(su), encoding="utf-8")
+    out.append(str(top / "stackup.md"))
     out.append(str(top / "actuator_drawings.pdf"))
     with PdfPages(out[-1]) as pdf:
         for _, fig in figs:
