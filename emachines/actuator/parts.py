@@ -146,12 +146,12 @@ def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
     zs = (t["seat"][0] + t["seat"][1]) / 2
     zb = (b["x"][0] + gx0) / 2
     d_seat = round(2 * t["r_out"], 2)
-    for z, r, text in ((z_lo + 4, c["r_in"], _lim(2 * c["r_in"], "H8")), (zs, t["r_out"], _lim(d_seat, "g6")),
+    for z, r, text in ((z_lo + 4, c["r_in"], _lim(2 * c["r_in"], "H8")), (zs, t["r_out"], _lim(d_seat, t["seat_fit"])),
                        (zb, b["D"] / 2, _lim(b["D"], "H7")), (t["collar"][0] + 1.5, t["collar"][2], f"Ø{2 * t['collar'][2]:.2f}"),
                        (w["z0"] + 2, t["r_in"], f"Ø{2 * t['r_in']:.2f}")):
         sh.dim([X(z), cy], [X(z), Y(r)], text, (0, 0))
     sh.dim([X(z_hi) + 4, cy], [X(z_hi) + 4, Y(R)], f"Ø{2 * R:g}", (6, 0))
-    sh.char(f"stator seat {_lim(d_seat, 'g6')}", "micrometer")
+    sh.char(f"stator seat {_lim(d_seat, t['seat_fit'])}", "micrometer")
     sh.char(f"bearing seat {_lim(b['D'], 'H7')}", "bore gauge")
     sh.char(f"can bore {_lim(2 * c['r_in'], 'H8')}", "bore gauge")
     # axial dimensions from datum B (front face), above the section
@@ -194,7 +194,7 @@ def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
     rows = [("Material", "EN AW-6082 T6 (EN 573-3, EN 755-2)"),
             ("Finish", "hard anodised 25 µm (ISO 10074) after machining; mask the stator seat, the bearing seat and the threads"),
             ("Datum A", f"bearing seat {_lim(b['D'], 'H7')}"), ("Datum B", "front face, on the gear unit's cover"),
-            ("Stator seat", f"{_lim(d_seat, 'g6')}, Ra 0.8; stator bonded and clamped"),
+            ("Stator seat", f"{_lim(d_seat, t['seat_fit'])}, Ra 0.8; stator centred by a fixture, bonded and clamped"),
             ("Bearing", f"{b['designation']}-2Z, outer ring held on the shoulder by a wave spring and {b['ring_housing']}"),
             ("Dowel pins", f"{w['pins']['n']} × Ø{w['pins']['d']:g} H7 through, on Ø{w['pins']['pcd']:g}, 30° from the "
                            "screws: drilled and reamed with the gear cover at assembly, bearing seats on a mandrel"),
@@ -267,7 +267,7 @@ def shaft_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stack
     sp, ld = segs[0], segs[2]
     zj = (b["x"][0] + b["x"][1]) / 2
     zj2 = asm.wall["z1"] / 2
-    calls = [((X((sp[0] + sp[1]) / 2), Y(sp[3])), _lim(sh_["spigot"]["d"], "g6") + " (spigot, rotor cup)"),
+    calls = [((X((sp[0] + sp[1]) / 2), Y(sp[3])), _lim(sh_["spigot"]["d"], sh_["spigot"]["fit"]) + " (spigot, rotor cup)"),
              ((X((f["z"][0] + f["z"][1]) / 2), Y(f["D"] / 2)), f"Ø{f['D']:g} (rotor flange)"),
              ((X((ld[0] + ld[1]) / 2), Y(ld[3])), f"Ø{2 * ld[3]:g} (bearing land)"),
              ((X(zj), Y(b["d"] / 2)), _lim(b["d"], "k5") + " (rear bearing), datum A"),

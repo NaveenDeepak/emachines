@@ -26,8 +26,10 @@ _IT = {5: [4, 5, 6, 8, 9, 11, 13, 15, 18, 20, 23, 25, 27],
        10: [40, 48, 58, 70, 84, 100, 120, 140, 160, 185, 210, 230, 250],
        11: [60, 75, 90, 110, 130, 160, 190, 220, 250, 290, 320, 360, 400],
        12: [100, 120, 150, 180, 210, 250, 300, 350, 400, 460, 520, 570, 630]}
-# fundamental deviations [µm]: g → es (negative), G → EI; k, m, n, p → ei
-_FD = {"g": [-2, -4, -5, -6, -7, -9, -10, -12, -14, -15, -17, -18, -20],
+# fundamental deviations [µm]: e, f, g → es (negative), G → EI; k, m, n, p → ei
+_FD = {"e": [-14, -20, -25, -32, -40, -50, -60, -72, -85, -100, -110, -125, -135],
+       "f": [-6, -10, -13, -16, -20, -25, -30, -36, -43, -50, -56, -62, -68],
+       "g": [-2, -4, -5, -6, -7, -9, -10, -12, -14, -15, -17, -18, -20],
        "k": [0, 1, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4, 5],
        "m": [2, 4, 6, 7, 8, 9, 11, 13, 15, 17, 20, 21, 23],
        "n": [4, 8, 10, 12, 15, 17, 20, 23, 27, 31, 34, 37, 40],
@@ -57,7 +59,7 @@ def it_grade(d: float, grade: int) -> float:
 
 def iso286_limits(d: float, fit: str) -> tuple[float, float]:
     """
-    (upper, lower) deviation [mm] of the tolerance class `fit` (e.g. 'H7', 'G6', 'N7', 'h11', 'js6', 'j5', 'k6', 'n6', 'p6', 's6', 'u6', 'P9', 'JS9').
+    (upper, lower) deviation [mm] of the tolerance class `fit` (e.g. 'H7', 'G6', 'N7', 'h11', 'e7', 'f7', 'g6', 'js6', 'j5', 'k6', 'n6', 'p6', 's6', 'u6', 'P9', 'JS9').
     """
     letter, grade = fit.rstrip("0123456789"), int(fit[len(fit.rstrip("0123456789")):])
     i = _idx(d)
@@ -66,7 +68,7 @@ def iso286_limits(d: float, fit: str) -> tuple[float, float]:
     if letter == "h": return 0.0, -IT
     if letter in ("js", "JS"): return IT / 2, -IT / 2
     if letter == "G": return -_FD["g"][i] / 1000 + IT, -_FD["g"][i] / 1000
-    if letter == "g": return _FD["g"][i] / 1000, _FD["g"][i] / 1000 - IT
+    if letter in ("e", "f", "g"): return _FD[letter][i] / 1000, _FD[letter][i] / 1000 - IT
     if letter == "j":
         es_um, ei_um = _J[grade][i]
         return es_um / 1000, ei_um / 1000

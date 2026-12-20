@@ -207,19 +207,30 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
         purpose=f"misalignment of the two shaft bearings over their {span:.1f} mm span; the 608 tolerates "
                 f"{B['misalignment'] * 60:.0f}′ ({span * math.tan(tilt):.3f} mm)")
     # 2.–3. eccentricity of the magnets to the stator, and the smallest air gap
-    ecc: tuple[Link, ...] = (
-        Link("stator air-gap Ø runout to its bore (0.03)", "MOT stator core", 0, 0.015, 0),
-        Link(f"stator on its seat Ø{d_bore:.2f} H7/g6", "ACT-130, MOT stator core", 0, _ecc_fit(d_bore, "H7", "g6")[1], 0),
-        Link("stator seat runout to A (0.02)", "ACT-130", 0, 0.01, 0),
+    fx = t.get("fixture")
+    if fx:   # the fixture centres the air-gap diameter on the rear seat: the seat fit and both runouts drop out
+        stator: tuple[Link, ...] = (
+            Link(f"fixture mandrel expanding in the rear seat Ø{b['D']:g} ({fx['mandrel_TIR']:g})", "tooling", 0,
+                 fx["mandrel_TIR"] / 2, 0),
+            Link(f"fixture collet on the stator air-gap Ø to the mandrel ({fx['TIR']:g})", "tooling", 0, fx["TIR"] / 2, 0))
+    else:
+        fit = t.get("seat_fit", "g6")
+        stator = (
+            Link("stator air-gap Ø runout to its bore (0.03)", "MOT stator core", 0, 0.015, 0),
+            Link(f"stator on its seat Ø{d_bore:.2f} H7/{fit}", "ACT-130, MOT stator core", 0,
+                 _ecc_fit(d_bore, "H7", fit)[1], 0),
+            Link("stator seat runout to A (0.02)", "ACT-130", 0, 0.01, 0))
+    cf = sh_["spigot"]["fit"].split()[0]
+    ecc: tuple[Link, ...] = stator + (
         Link(f"rear bearing in its Ø{b['D']:g} H7 seat × {rear:.2f}", "ACT-130, ISO 492", 0, e_seat[1] * rear, 0),
         Link(f"rear bearing radial play × {rear:.2f}", "ISO 5753-1 group N", 0, e_play[1] * rear, 0),
         Link(f"front bearing in the cover's H7 seat × {lam:.2f}", "gear cover, ISO 492", 0, e_seat[1] * lam, 0),
         Link(f"front bearing radial play × {lam:.2f}", "ISO 5753-1 group N", 0, e_play[1] * lam, 0),
         Link(f"front bearing offset (chain 1) × {lam:.2f}", "chain 1", 0, align.worst[1] * lam, 0),
         Link("journal runout to A-B (0.010)", "ACT-140", 0, 0.005, 0),
-        Link(f"cup on the spigot Ø{cup.d_hub:g} H7/g6", "ACT-140, MOT rotor cup", 0, _ecc_fit(cup.d_hub, "H7", "g6")[1], 0),
+        Link(f"cup on the spigot Ø{cup.d_hub:g} H7/{cf}", "ACT-140, MOT rotor cup", 0, _ecc_fit(cup.d_hub, "H7", cf)[1], 0),
         Link("spigot runout to A-B (0.02)", "ACT-140", 0, 0.01, 0),
-        Link("magnet seat runout to the hub bore (0.03)", "MOT rotor cup", 0, 0.015, 0),
+        Link("magnet seat runout to the hub bore (0.02)", "MOT rotor cup", 0, 0.01, 0),
     )
     eccentricity = Chain("rotor eccentricity to the stator", ecc, upper=ecc_wc * g, rss_upper=ecc_rss * g,
                          purpose=f"static eccentricity at the magnets; it sets the unbalanced magnetic pull and adds "

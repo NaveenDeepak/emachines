@@ -114,6 +114,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   takes a fixed `MotorCharacteristic` or `SPMMotor`, or an `SPMRequirements` template to search the motor and
   the gearbox together (`motor_candidates`, optional MEC verification).
 ### Changed
+- Rotor eccentricity within limit: a fixture centres the stator stack on the rear bearing seat while the
+  retaining compound cures (`stacked_assembly(stator_seat="e7")`, with checks that the seat clearance lets the
+  stack reach the centre and stays fillable), the rotor cup is pressed cold onto the spigot with k6/H7
+  (`cup_fit="k6"`), and the rotor cup's magnet seat runout is 0.02. `stackup` uses the fixture's links when
+  `tube["fixture"]` is set; all ten chains of the example now pass. Sheets, parts lists and assembly steps follow.
+  `gears.manufacturing.iso286_limits` adds the e and f shaft classes.
 - `WindingPattern` builders refuse a parallel path count that the winding symmetry can't balance (unequal path
   EMFs), listing the valid counts; before, any count that divided the coils was accepted.
 - `actuator.GearboxCharacteristic` uses `stage_efficiency` and `input_inertia` (was the tooth-count estimate and an
