@@ -138,15 +138,17 @@ class StepRenderer:
     def _pick(self, prefixes: tuple[str, ...]) -> list[str]:
         return [n for n in self.tris if any(n == p or n.startswith(p) for p in prefixes)]
 
-    def _parts(self, step: AssemblyStep, before: bool) -> list[tuple[str, np.ndarray, np.ndarray]]:
+    def _parts(self, step: AssemblyStep, before: bool, highlight: bool = True) -> list[tuple[str, np.ndarray, np.ndarray]]:
         new = set(self._pick(step.adds))
         out = []
         for n in self._pick(step.shows):
             P, rgb = self.tris[n]
             if before and n in new and step.move:
                 P = P + np.array([0.0, 0.0, step.move])
-            if n not in new:
-                rgb = 0.5 * rgb + 0.5 * np.array([0.93, 0.93, 0.93])     # parts already in place: faded
+            if highlight and n in new:
+                rgb = 0.7 * rgb + 0.3 * np.array([0.2, 0.45, 0.95])      # parts the step adds: tinted blue
+            elif highlight:
+                rgb = 0.35 * rgb + 0.65 * np.array([0.95, 0.95, 0.95])   # parts already in place: faded
             out.append((n, P, rgb))
         return out
 
@@ -158,15 +160,17 @@ class StepRenderer:
         k = 0.92 * min(W / max(np.ptp(U), 1.0), H / max(np.ptp(V), 1.0))
         return (U.min() + U.max()) / 2, (V.min() + V.max()) / 2, k
 
-    def image(self, step: AssemblyStep, before: bool = False, frame: tuple[float, float, float] | None = None) -> np.ndarray:
-        "RGB picture (height × width × 3, uint8) of the parts present after `step` (`before`: added parts at their start)."
+    def image(self, step: AssemblyStep, before: bool = False, frame: tuple[float, float, float] | None = None,
+              highlight: bool = True) -> np.ndarray:
+        """RGB picture (height × width × 3, uint8) of the parts present after `step` (`before`: added parts at their
+        start); `highlight` tints the added parts and fades the rest, False draws every part in its own colour."""
         W, H = self.size
         u0, v0, k = frame or self._frame(step)
         rng = np.random.default_rng(self.seed)
         zbuf = np.full(H * W, -np.inf)
         col = np.ones((H * W, 3))
         ids = np.full(H * W, -1)
-        for i, (_, P, rgb) in enumerate(self._parts(step, before)):
+        for i, (_, P, rgb) in enumerate(self._parts(step, before, highlight)):
             S = np.stack([(P @ self.r - u0) * k + W / 2, H / 2 - (P @ self.u - v0) * k, P @ self.d], axis=-1)
             nrm = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
             nrm /= np.linalg.norm(nrm, axis=1)[:, None] + 1e-12
@@ -218,11 +222,11 @@ class StepRenderer:
         return (C * 255).astype(np.uint8)
 
     def render(self, step: AssemblyStep, ax: Any = None, before: bool = False,
-               frame: tuple[float, float, float] | None = None) -> Any:
+               frame: tuple[float, float, float] | None = None, highlight: bool = True) -> Any:
         "Draw the picture of `step` into a matplotlib axis (new figure if None); returns the axis."
         if ax is None:
             ax = Figure(figsize=(6, 4.7)).add_subplot()
-        ax.imshow(self.image(step, before, frame), interpolation="lanczos")
+        ax.imshow(self.image(step, before, frame, highlight), interpolation="lanczos")
         ax.set_axis_off()
         return ax
 
