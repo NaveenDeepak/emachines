@@ -65,10 +65,13 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
     return [
         AssemblyStep("stator sub-assembly", "Motor housing",
                      f"Start from the motor housing {info.part_number('motor_housing')}: check the stator seat "
-                     f"Ø{2 * asm.tube['r_out']:.2f} g6 and the bearing seat Ø{b['D']:g} H7, clean and degrease.", S0, S0),
+                     f"Ø{2 * asm.tube['r_out']:.2f} p6 and the bearing seat Ø{b['D']:g} H7, clean and degrease.", S0, S0),
         AssemblyStep("stator sub-assembly", "Wound stator onto the stator tube",
-                     f"Apply retaining compound to the seat and slide the wound stator ({mi.part_number('stator')} with "
-                     f"{G.Q} coils) from the rear onto the tube, against the collar, leads towards the front wall.",
+                     f"Heat the wound stator ({mi.part_number('stator')} with {G.Q} coils) to "
+                     f"{asm.tube['press_fit']['T_assembly']:.0f} °C, apply retaining compound to the seat and slide the "
+                     f"stator from the rear onto the tube in one move, against the collar, leads towards the front wall; "
+                     f"hold it there until it grips. H7/p6: {asm.tube['press_fit']['i'][0]:.3f} to "
+                     f"{asm.tube['press_fit']['i'][1]:.3f} mm interference.",
                      ("stator stack", "coil "), S1, -dz),
         AssemblyStep("stator sub-assembly", "Clamp ring",
                      f"Fit the clamp ring on the stack's rear face and tighten its {cl['screws']} × {cl['screw']} countersunk "

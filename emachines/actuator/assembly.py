@@ -28,10 +28,11 @@ from .interface import ARCMIN
 from .system import ActuatorDesign
 
 # %% auto #0
-__all__ = ['ACTUATOR_SHEETS', 'ISO7380_LENGTHS', 'ISO10642_LENGTHS', 'ALUMINIUM', 'STEEL', 'PCB_COLOUR', 'Item', 'SECTION_PARTS',
-           'actuator_info', 'StackedAssembly', 'stacked_assembly', 'part_solid', 'assembly_solids', 'save_step',
-           'render_actuator', 'assembled_mass', 'actuator_parts', 'stator_parts', 'rotor_parts', 'actuator_drawing',
-           'stator_drawing', 'rotor_drawing', 'release']
+__all__ = ['ACTUATOR_SHEETS', 'ISO7380_LENGTHS', 'ISO10642_LENGTHS', 'ALUMINIUM', 'STEEL', 'PCB_COLOUR', 'ALPHA_AL', 'ALPHA_FE',
+           'E_AL', 'E_FE', 'NU', 'Item', 'SECTION_PARTS', 'actuator_info', 'StackedAssembly', 'press_fit_h7p6',
+           'fit_pressure', 'stacked_assembly', 'part_solid', 'assembly_solids', 'save_step', 'render_actuator',
+           'assembled_mass', 'actuator_parts', 'stator_parts', 'rotor_parts', 'actuator_drawing', 'stator_drawing',
+           'rotor_drawing', 'release']
 
 # %% ../../nbs/actuator/04_assembly.ipynb #512ab04e
 ACTUATOR_SHEETS = ("actuator", "stator_assembly", "rotor_assembly", "motor_housing", "shaft", "rear_cover", "clamp_ring")
@@ -132,7 +133,28 @@ class StackedAssembly:
         V = sum(math.pi * (ro ** 2 - ri ** 2) * (z1 - z0) for z0, z1, ri, ro in segs)
         return V * 1e-9 * (STEEL if part in ("shaft", "clamp ring") else ALUMINIUM)
 
-# %% ../../nbs/actuator/04_assembly.ipynb #68ab1255
+# %% ../../nbs/actuator/04_assembly.ipynb #7f3c95da
+# ISO 286 deviations [µm] by nominal size up to (mm): fundamental deviation of p, IT6, IT7
+_P6_H7 = ((30, 22, 13, 21), (50, 26, 16, 25), (80, 32, 19, 30), (120, 37, 22, 35), (180, 43, 25, 40))
+ALPHA_AL, ALPHA_FE = 23e-6, 12e-6                  # thermal expansion [1/K]
+E_AL, E_FE, NU = 70e3, 200e3, 0.3                 # Young's moduli [N/mm²], Poisson's ratio
+
+
+def press_fit_h7p6(d: float) -> tuple[float, float]:
+    "Smallest and largest diametral interference [mm] of an H7/p6 fit at nominal diameter `d` [mm] (ISO 286, 18–180 mm)."
+    for top, ei, it6, it7 in _P6_H7:
+        if d <= top:
+            return round((ei - it7) * 1e-3, 3), round((ei + it6) * 1e-3, 3)
+    raise ValueError(f"H7/p6 table ends at 180 mm, got {d:g}")
+
+
+def fit_pressure(i: float, r_i: float, r: float, r_o: float) -> float:
+    """Contact pressure [N/mm²] of an aluminium tube (bore r_i) shrunk into a steel ring (outside r_o) at radius r [mm]
+    with diametral interference i [mm] (Lamé, plane stress)."""
+    return (i / 2) / (r / E_FE * ((r_o ** 2 + r ** 2) / (r_o ** 2 - r ** 2) + NU)
+                      + r / E_AL * ((r ** 2 + r_i ** 2) / (r ** 2 - r_i ** 2) - NU))
+
+
 def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0, rear_t: float | None = None,
                      magnet: tuple[float, float] = (6.0, 2.5), chip_gap: float = 1.5, pcb_t: float = 1.6) -> StackedAssembly:
     """
@@ -207,9 +229,22 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
     r_ti = r_to - tube_wall
     h_col = round(min(1.0, 0.6 * (G.r_tooth_root * k - r_to)), 2)
     d_land = round(bd + 0.35 * (bD - bd), 1)
+    # stator seat: light press fit H7/p6 so the stack centres on the tube; the stack is heated to go on. Aluminium
+    # grows more than steel, so the fit tightens when the motor is hot and loosens when cold.
+    d_s, r_y = 2 * r_to, G.r_tooth_root * k
+    i_min, i_max = press_fit_h7p6(d_s)
+    dT_hot, dT_cold = m.req.T_winding - 20.0, -40.0 - 20.0
+    i_hot = i_max + d_s * (ALPHA_AL - ALPHA_FE) * dT_hot
+    i_cold = i_min + d_s * (ALPHA_AL - ALPHA_FE) * dT_cold
+    p_hot = fit_pressure(i_hot, r_ti, r_to, r_y)
+    s_tube = 2 * p_hot * r_to ** 2 / (r_to ** 2 - r_ti ** 2)                 # hoop, bore of the tube, compressive
+    s_yoke = p_hot * (r_y ** 2 + r_to ** 2) / (r_y ** 2 - r_to ** 2)         # hoop, bore of the stack, tensile
+    T_asm = 5.0 * math.ceil((20.0 + (i_max + 0.02) / (d_s * ALPHA_FE)) / 5.0)  # 0.02 mm of clearance at the largest interference
+    fit = {"fit": "H7/p6", "i": (i_min, i_max), "i_hot": i_hot, "i_cold": i_cold, "p_hot": p_hot, "s_tube": s_tube,
+           "s_yoke": s_yoke, "T_assembly": T_asm}
     tube = {"r_out": r_to, "r_in": r_ti, "z_end": z_te, "r_seat": bD / 2, "web": (Z0, z_web),
-            "collar": (Z0 + L, zw, r_to + h_col), "stator_fit": "g6 (stator bore H7), bonded and clamped",
-            "seat": (Z0, Z0 + L)}
+            "collar": (Z0 + L, zw, r_to + h_col), "seat": (Z0, Z0 + L), "press_fit": fit,
+            "stator_fit": f"p6 (stator bore H7), press fit with the stack at {T_asm:.0f} °C, retaining compound, clamped"}
     # motor shaft from the rear end to the sun teeth
     xg0 = _stack(d)["x_g0"]
     stub = max(3.0 * d.components.sun_hub.get("journal_d", dj), 15.0)
@@ -247,6 +282,9 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
               Check("clamp ring holds the bearing outer ring", bearing["outer_id"] / 2 - r_cl_in, 0.3, "mm", upper=False),
               Check("clamp screw thread inside the web", (z_web - Z0) - clamp["thread_depth"], 0.5, "mm", upper=False),
               Check("stator clamp friction torque / (2 × motor peak torque)", T_clamp / (2 * a.motor.T_peak), 1.0, "", upper=False),
+              Check("stator press fit: tube hoop stress, hot (6082-T6 R_p0.2 250, S 1.5)", s_tube, 250 / 1.5, "N/mm²"),
+              Check("stator press fit: stack bore hoop stress, hot", s_yoke, 200.0, "N/mm²"),
+              Check("stator heating for the press fit (winding insulation)", T_asm, 150.0, "°C"),
               Check("rotor to motor can, radial", r_ci - cup.r_wall, 0.5, "mm", upper=False),
               Check("rotor cup to front wall", zw - (Z0 + cup.z_open), 0.5, "mm", upper=False),
               Check("rotor flange to clamp ring", clamp["z"][0] - z_ff, 0.5, "mm", upper=False),
@@ -413,7 +451,7 @@ def stator_parts(a: ActuatorDesign, asm: StackedAssembly | None = None, info: Dr
     pn = info.part_number
     b, t, cl = asm.bearing, asm.tube, asm.clamp
     return _rows([
-        ("Motor housing", 1, f"{pn('motor_housing')}: Ø{2 * asm.can['r_out']:g}, stator seat Ø{2 * t['r_out']:.2f} g6, "
+        ("Motor housing", 1, f"{pn('motor_housing')}: Ø{2 * asm.can['r_out']:g}, stator seat Ø{2 * t['r_out']:.2f} p6, "
                              f"bearing seat Ø{b['D']:g} H7", "EN AW-6082 T6, anodised"),
         ("Wound stator", 1, f"stator core {mi.part_number('stator')} with {G.Q} tooth coils {mi.part_number('winding')}",
          "see the motor set"),
@@ -609,7 +647,7 @@ def _detail(sh: Sheet, a: ActuatorDesign, asm: StackedAssembly, X, cy: float, s:
     xb = sum(b["x"]) / 2
     xr = x0 + w + 4
     seat = t["seat"]
-    fits = [((Xd((seat[0] + min(seat[1], z1)) / 2), Yd(t["r_out"])), f"Ø{2 * t['r_out']:.2f} g6 (stator)"),
+    fits = [((Xd((seat[0] + min(seat[1], z1)) / 2), Yd(t["r_out"])), f"Ø{2 * t['r_out']:.2f} p6 (stator)"),
             ((Xd(xb + b["B"] / 4), Yd(b["D"] / 2)), f"Ø{b['D']:g} H7 (bearing)"),
             ((Xd(xb + b["B"] / 4), Yd(b["d"] / 2)), f"Ø{b['d']:g} k5"),
             ((Xd(sum(sh_["flange"]["z"]) / 2), Yd(sh_["flange"]["D"] / 2)), f"Ø{sh_['flange']['D']:g} (flange)"),
@@ -677,14 +715,15 @@ def actuator_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: St
              f"rotor {info.part_number('rotor_assembly')}; motor parts on the motor set {mi.part_number('motor')}.",
              f"The stator stack is clamped between the collar of the stator tube and the clamp ring ({cl['screws']} × "
              f"{cl['screw']} at {cl['torque']:g} N·m, friction torque {cl['T_friction']:.0f} N·m against a motor peak of "
-             f"{a.motor.T_peak:.1f} N·m) and bonded on the tube.",
+             f"{a.motor.T_peak:.1f} N·m), on an H7/p6 press fit that centres it (stack heated to "
+             f"{asm.tube['press_fit']['T_assembly']:.0f} °C) and bonded on the tube.",
              f"Motor shaft: the sun pinion is cut on it; the rear bearing {b['designation']}-2Z locates it (inner ring between "
              f"the flange land and item 5, outer ring between the clamp ring and {b['ring_housing']}); the gear unit's cover "
              "bearing floats.",
              f"Assembly: see the assembly sequence. Rotor into stator in a fixture (magnet pull); item 5 from the front through "
              f"the stator tube; motor to gear unit with items 6 at {h.fasteners['cover_screws'].split(', ')[-1]}, sun into the "
              "planets; encoder PCB; rear cover.",
-             f"Air gap {G.g * 1e3:g} mm: concentricity of the stator seat to the shaft axis ≤ {0.1 * G.g * 1e3:.2f} mm; "
+             f"Air gap {G.g * 1e3:g} mm: concentricity of the stator seat to the shaft axis ≤ {0.06 * G.g * 1e3:.2f} mm; "
              f"running clearances rotor to fixed parts ≥ 0.5 mm (checked: {'all pass' if asm.ok else '; '.join(asm.problems())}).",
              f"Mass from the drawn parts {ms['total'] * 1e3:.0f} g; bought parts, screws and electronics excluded. "
              f"Analytical estimate {a.mass * 1e3:.0f} g, length {a.length * 1e3:.1f} mm (drawn {asm.length:.1f} mm).",
@@ -752,21 +791,26 @@ def stator_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stac
         sh.dim([X(asm.can["z0"]), y], [X(w["z1"]), y], f"{w['z1'] - asm.can['z0']:.1f}", (0, 17))
         sh.dim([X(w["z1"]) + 4, cy - rt * s], [X(w["z1"]) + 4, cy + rt * s], f"Ø{2 * rt:g}", (0, 0))
 
-    fits = [("Stator seat / stator bore", f"Ø{2 * t['r_out']:.2f} g6 / H7, retaining compound, clamped"),
+    pf = t["press_fit"]
+    fits = [("Stator seat / stator bore", f"Ø{2 * t['r_out']:.2f} p6 / H7 press fit, retaining compound, clamped"),
+            ("Press fit interference", f"{pf['i'][0]:.3f}–{pf['i'][1]:.3f} mm at 20 °C; {pf['i_hot']:.3f} mm max hot, "
+                                       f"{pf['i_cold']:+.3f} mm min at −40 °C; tube stress {pf['s_tube']:.0f} N/mm² hot"),
+            ("Stack temperature for fitting", f"{pf['T_assembly']:.0f} °C (≥ 0.02 mm clearance)"),
             ("Rear bearing / seat", f"{b['designation']} outer ring / Ø{b['D']:g} H7"),
             ("Clamp screws", f"{cl['screws']} × ISO 10642 {cl['screw']} × {cl['screw_len']:g}, {cl['torque']:g} N·m, thread locker"),
             ("Clamp force / friction torque", f"{cl['screws'] * cl['preload'] / 1000:.1f} kN / {cl['T_friction']:.0f} N·m (motor peak {a.motor.T_peak:.1f} N·m)"),
             ("Stack length before clamping", f"{L:.2f} ±0.05 (stator core sheet)"),
-            ("Stator OD runout to bearing seat", f"≤ {0.1 * G.g * 1e3:.2f} mm")]
+            ("Stator OD runout to bearing seat", f"≤ {0.06 * G.g * 1e3:.2f} mm")]
 
-    lines = [f"Clean and degrease the stator seat and the stator bore. Apply item 7 to the seat, slide the wound stator on "
-             f"against the collar, coil leads towards the front wall, slot 1 at the lead exit.",
+    lines = [f"Clean and degrease the stator seat and the stator bore. Heat the wound stator to {pf['T_assembly']:.0f} °C "
+             f"(oven, not over 150 °C), apply item 7 to the seat and slide the stator on against the collar in one move, "
+             f"coil leads towards the front wall, slot 1 at the lead exit; hold it against the collar until it grips.",
              f"Fit the clamp ring and the {cl['screws']} clamp screws with thread locker; tighten crosswise to {cl['torque']:g} N·m. "
              f"Clamping force ≈ {cl['screws'] * cl['preload'] / 1000:.1f} kN; friction torque {cl['T_friction']:.0f} N·m. "
              "Cure item 7 before handling.",
              f"Press the rear bearing from the front into its seat against the clamp ring (force on the outer ring only); "
              f"fit {b['ring_housing']}.",
-             f"Check: stator OD runout to the bearing seat ≤ {0.1 * G.g * 1e3:.2f} mm; coil leads and insulation undamaged; "
+             f"Check: stator OD runout to the bearing seat ≤ {0.06 * G.g * 1e3:.2f} mm; coil leads and insulation undamaged; "
              f"insulation test per the winding sheet {mi.part_number('winding')}.",
              f"Stack face to the gear unit face {w['z1'] - t['z_end']:.2f} mm sets the air gap overlap with the rotor."]
     mass = asm.mass("housing") + asm.mass("clamp ring") + sum(v for kk, v in m.masses.items() if kk in ("stator teeth", "stator yoke", "copper"))
@@ -802,7 +846,7 @@ def rotor_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stack
     fits = [("Shaft spigot / cup hub bore", f"Ø{sh_['spigot']['d']:g} g6 / H7"),
             ("Journal (bearings)", f"Ø{sh_['d']:g} k5"),
             ("Rotor screws", f"{asm.cup.n_bolts} × ISO 7380-1 M3 × {asm.screws['rotor_len']:g}, 1.3 N·m, thread locker"),
-            ("Magnet bore runout to journal", f"≤ {0.1 * G.g * 1e3:.2f} mm"),
+            ("Magnet bore runout to journal", f"≤ {0.06 * G.g * 1e3:.2f} mm"),
             ("Balance", f"ISO 21940-11 G2.5 at {a.motor.n_no_load:.0f} rpm"),
             ("Encoder magnet", "1 mm proud of the shaft end, magnetisation across the axis")]
     lines = [f"Bond the {G.P} magnets in the rotor cup as the motor set {mi.part_number('motor')} (alternate polarity, "
@@ -811,7 +855,7 @@ def rotor_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stack
              "crosswise to 1.3 N·m.",
              f"Bond the encoder magnet in the shaft end, 1 mm proud, magnetisation axis across the shaft; mark its direction "
              "on the flange.",
-             f"Runout of the magnet bore to the journal ≤ {0.1 * G.g * 1e3:.2f} mm; balance the sub-assembly to ISO 21940-11 "
+             f"Runout of the magnet bore to the journal ≤ {0.06 * G.g * 1e3:.2f} mm; balance the sub-assembly to ISO 21940-11 "
              f"G2.5 at {a.motor.n_no_load:.0f} rpm, correction by drilling the end disc outside the bolt circle.",
              f"Sun pinion: gear data on {gi.part_number('sun')}; protect the teeth during handling. Keep the rotor clear of "
              "steel parts: strong magnetic field."]
