@@ -46,6 +46,8 @@ class MotorCharacteristic:
     pole_pairs     : optional, for reports
     estimated      : names of the fields that are estimates rather than published values
     source         : where the numbers come from
+    spm            : the `motors.spm_design.SPMMotor` it was built from (`from_spm`), for drawings and CAD;
+                     None for a datasheet motor
     """
     name: str
     kv: float
@@ -63,6 +65,7 @@ class MotorCharacteristic:
     pole_pairs: int | None = None
     estimated: tuple[str, ...] = ()
     source: str = ""
+    spm: SPMMotor | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
         if not self.kt:
@@ -119,7 +122,7 @@ class MotorCharacteristic:
                    i_peak=max(d.i_peak * d.peak_factor, i), v_dc=req.v_dc, od=d.od, length=d.length + end_length,
                    shaft_d=shaft_d, mass=d.mass + structure_mass, inertia=d.inertia + structure_inertia, kt=d.kt,
                    resistance=R_eq, drag_torque=drag_torque, pole_pairs=d.p,
-                   source=f"emachines.motors.spm_design, {d.model}; active parts only unless structure given")
+                   source=f"emachines.motors.spm_design, {d.model}; active parts only unless structure given", spm=d)
 
     def copper_loss(self, torque: float) -> float:
         "I²R loss [W] at a shaft torque (0 when the resistance is not known)."
