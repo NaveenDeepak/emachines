@@ -23,7 +23,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - `actuator.process`: the assembly sequence. `assembly_steps` gives the ten steps (stator sub-assembly, rotor
   sub-assembly, final assembly) with this design's fits, torques and checks; `StepRenderer` draws each step before
   and after from the STEP model, cut away, with a depth buffer. The actuator API notebook moves from `04_api` to
-  `06_api`.
+  `07_api`.
+- `actuator.parts`: a drawing for each part the actuator layer makes. `housing_drawing` (ACT-130, motor housing),
+  `shaft_drawing` (ACT-140, motor shaft with the sun teeth and their data), `rear_cover_drawing` (ACT-150) and
+  `clamp_ring_drawing` (ACT-160) are A3 sheets at 2:1 with the assembly's fits as ISO 286 limits, datums, geometric
+  tolerances, part data and a first-article inspection list (`fig.fai`). `part_drawings` returns all four;
+  `release` writes them with their inspection lists, and the sub-assembly sheets list them by number.
 - `gears.drawing`: `_asm_section(stub=...)` and `_asm_housing(cover_screw=...)` so the actuator sheet can draw the
   gear unit with its own motor shaft and cover screws.
 - `winding.WindingPattern`: connections and parallel paths. `paths()` gives the series order of each parallel

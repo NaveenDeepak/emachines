@@ -688,8 +688,8 @@ def actuator_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: St
              f"running clearances rotor to fixed parts ≥ 0.5 mm (checked: {'all pass' if asm.ok else '; '.join(asm.problems())}).",
              f"Mass from the drawn parts {ms['total'] * 1e3:.0f} g; bought parts, screws and electronics excluded. "
              f"Analytical estimate {a.mass * 1e3:.0f} g, length {a.length * 1e3:.1f} mm (drawn {asm.length:.1f} mm).",
-             f"Part sheets {', '.join(info.part_number(n) for n in ACTUATOR_SHEETS[3:])} (motor housing, shaft, rear cover, "
-             "clamp ring) follow; their STEP models are in this release."]
+             f"Part sheets {', '.join(info.part_number(n) for n in ACTUATOR_SHEETS[3:])}: motor housing, shaft, rear cover, "
+             "clamp ring; their STEP models are in this release."]
     notes(sh, lines, info)
     title_block(sh, f"Actuator, stacked, i {g.ratio:.2f}", s, info, "actuator", "see parts list", ms["total"],
                 (_title_line(a, asm), "Designed with emachines.actuator"))
@@ -823,8 +823,9 @@ def rotor_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stack
 def release(a: ActuatorDesign, folder: str | Path, info: DrawingInfo | None = None, gear_info: GearInfo | None = None,
             motor_inf: DrawingInfo | None = None, formats: tuple[str, ...] = ("pdf",), step: bool = True) -> list[str]:
     """
-    Write the actuator release into `folder`: `actuator/` with the assembly sheet and the stator and rotor
-    sub-assembly sheets (`formats`, all in `actuator_drawings.pdf`), their FAI templates, `actuator.step` and the STEP
+    Write the actuator release into `folder`: `actuator/` with the assembly sheet, the stator and rotor
+    sub-assembly sheets and the part sheets of `actuator.parts` (`formats`, all seven in `actuator_drawings.pdf`), their
+    FAI templates, `actuator.step` and the STEP
     models of the motor housing, shaft, rear cover and clamp ring; `gear_unit/` with the gear set (`gears.save_drawings`
     and `gears.save_step`); `motor/` with the motor set (`motors.spm_design.save_drawings` and its STEP). STEP files need
     CadQuery (`step=False` skips them). Returns the paths.
@@ -838,6 +839,8 @@ def release(a: ActuatorDesign, folder: str | Path, info: DrawingInfo | None = No
     top.mkdir(parents=True, exist_ok=True)
     figs = [("actuator", actuator_drawing(a, info, asm, gi, mi)), ("stator_assembly", stator_drawing(a, info, asm, mi)),
             ("rotor_assembly", rotor_drawing(a, info, asm, gi, mi))]
+    from emachines.actuator.parts import part_drawings          # the part sheets build on this module
+    figs += list(part_drawings(a, info, asm, gi).items())
     for name, fig in figs:
         for fmt in formats:
             p = top / f"{name}_drawing.{fmt}"
