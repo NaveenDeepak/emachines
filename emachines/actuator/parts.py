@@ -107,7 +107,8 @@ def _finish(sh: Sheet, a: ActuatorDesign, asm: StackedAssembly, info: DrawingInf
 def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: StackedAssembly | None = None) -> Figure:
     """
     A3 part drawing of the motor housing (ACT-130): half section (the part is symmetric) with the can, the front wall
-    and its counterbored screw holes, the stator tube with its seat, collar, bearing seat, retaining ring groove and the
+    and its counterbored screw holes and dowel pin holes, the stator tube with its seat, collar, bearing seat and shoulder,
+    retaining ring groove and the
     tapped holes for the clamp ring; datums A (bearing seat) and B (front face), the form and position tolerances, an
     end view from the rear.
     """
@@ -155,17 +156,22 @@ def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
     sh.char(f"can bore {_lim(2 * c['r_in'], 'H8')}", "bore gauge")
     # axial dimensions from datum B (front face), above the section
     xs = [(X(w["z0"]), f"{w['t']:g} ±0.05"), (X(t["collar"][0]), f"{z_hi - t['collar'][0]:.2f} ±0.02"),
-          (X(z_web), f"{z_hi - z_web:.2f} ±0.05"), (X(gx0), f"{z_hi - gx0:.2f} +0.05/0"),
+          (X(z_web), f"{z_hi - z_web:.2f} ±0.05"), (X(b["shoulder"][1]), f"{z_hi - b['shoulder'][1]:.2f} ±0.02"),
+          (X(gx0), f"{z_hi - gx0:.2f} ±0.05"),
           (X(t["z_end"]), f"{z_hi - t['z_end']:.2f} ±0.05"), (X(z_lo), f"{z_hi - z_lo:.2f} ±0.1")]
     axial(sh, X(z_hi), xs, Y(R) + 6, -6.0)
     sh.char(f"collar face to B: {z_hi - t['collar'][0]:.2f} ±0.02", "height gauge")
-    sh.char(f"groove to B: {z_hi - gx0:.2f} +0.05/0", "height gauge")
+    sh.char(f"bearing shoulder to B: {z_hi - b['shoulder'][1]:.2f} ±0.02", "height gauge")
+    sh.char(f"groove to B: {z_hi - gx0:.2f} ±0.05", "height gauge")
     # hole callouts and surface marks below the axis
     yl = cy - 10
     calls = [((X(w["z0"]), Y(rp + w["cb_d"] / 2)), f"{w['screws']} × Ø{w['hole']:g}, ⌴ Ø{w['cb_d']:g} ↧{w['cb_t']:g}, EQS on Ø{w['pcd']:g} (cover screws)"),
              ((X(t["z_end"] + 0.5), Y(rcl)), f"{cl['screws']} × {cl['screw']}-6H ↧{td - 1.0:g}, drill Ø2.05 ↧{td:g}, EQS on Ø{cl['pcd']:g} at 45° (clamp ring)"),
              ((X(rc["screw_z"]), Y(c["r_in"])), f"{rc['screws']} × Ø3.4 radial, EQS at 45° (rear cover screws)"),
-             ((X((gx0 + gx1) / 2), Y(gd / 2)), f"groove Ø{gd:g} H11 × {b['groove_housing'][1]:g} H13 ({b['ring_housing']})")]
+             ((X((gx0 + gx1) / 2), Y(gd / 2)), f"groove Ø{gd:g} H11 × {b['groove_housing'][1]:g} H13 ({b['ring_housing']})"),
+             ((X((b["shoulder"][0] + b["shoulder"][1]) / 2), Y(b["shoulder"][2])), f"Ø{2 * b['shoulder'][2]:g} (bearing shoulder)"),
+             ((X(w["z1"] - 1), Y(rp - rh)), f"{w['pins']['n']} × Ø{w['pins']['d']:g} H7 through, on Ø{w['pins']['pcd']:g} at 30° to "
+                                            "the screws: drill and ream with the gear cover at assembly")]
     for k, (p, text) in enumerate(calls):
         sh.leader(p, (X(z_lo) - 4, yl - 7 * k), text, ha="left", char=True)
     sh.surf([X(zs), Y(t["r_out"])], [X(zs) + 3, Y(t["r_out"]) + 7], "Ra 0.8")
@@ -189,7 +195,9 @@ def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
             ("Finish", "hard anodised 25 µm (ISO 10074) after machining; mask the stator seat, the bearing seat and the threads"),
             ("Datum A", f"bearing seat {_lim(b['D'], 'H7')}"), ("Datum B", "front face, on the gear unit's cover"),
             ("Stator seat", f"{_lim(d_seat, 'g6')}, Ra 0.8; stator bonded and clamped"),
-            ("Bearing", f"{b['designation']}-2Z, outer ring between the clamp ring and {b['ring_housing']}"),
+            ("Bearing", f"{b['designation']}-2Z, outer ring held on the shoulder by a wave spring and {b['ring_housing']}"),
+            ("Dowel pins", f"{w['pins']['n']} × Ø{w['pins']['d']:g} H7 through, on Ø{w['pins']['pcd']:g}, 30° from the "
+                           "screws: drilled and reamed with the gear cover at assembly, bearing seats on a mandrel"),
             ("Mates", f"gear unit cover (face B, {w['screws']} × {w['screw']} × {w['screw_len']:g}); rear cover "
                       f"{info.part_number('rear_cover')} in Ø{2 * c['r_in']:g} H8; clamp ring {info.part_number('clamp_ring')}"),
             ("Mass", f"{asm.mass('housing') * 1e3:.0f} g")]
@@ -417,13 +425,13 @@ def clamp_ring_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: 
     _frames(sh, xs0 - 10, cy - R * s - 30, items)
     sh.text(X(th / 2), cy - R * s - 16, f"Section  {scale_text(s)}", size=3.0, ha="center")
     rows = [("Material", "C45E (1.0503), normalised"), ("Finish", "Zn-Ni 8–12 µm (ISO 19598)"),
-            ("Function", f"clamps the stator stack against the collar of {info.part_number('motor_housing')}; its bore "
-                         f"retains the outer ring of {b['designation']} (Ø{b['outer_id']:.1f} shoulder)"),
+            ("Function", f"clamps the stator stack against the collar of {info.part_number('motor_housing')}; bears on the "
+                         f"stack only (the stack stands {asm.tube['stack_proud']:g} mm beyond the tube end)"),
             ("Screws", f"{cl['screws']} × ISO 10642 {cl['screw']} × {cl['screw_len']:g}-8.8, {cl['torque']:g} N·m, thread locker"),
-            ("Clamp", f"{cl['screws'] * cl['preload'] / 1000:.1f} kN; friction torque {cl['T_friction']:.0f} N·m "
+            ("Clamp", f"{cl['screws'] * cl['preload'] / 1000:.1f} kN, bending stress {cl['stress']:.0f} N/mm²; friction torque {cl['T_friction']:.0f} N·m "
                       f"(motor peak {a.motor.T_peak:.1f} N·m)"),
             ("Mass", f"{asm.mass('clamp ring') * 1e3:.0f} g")]
-    lines = ["Face A against the stator stack; no burrs on the bore edge (bearing outer ring).",
+    lines = ["Face A against the stator stack; no burrs on its outer edge.",
              "Fine-turn or grind both faces after cutting; countersinks 90° to ISO 10642 head.",
              "Break all edges 0.2 × 45°."]
     return _finish(sh, a, asm, info, "clamp_ring", s, rows, lines, "C45E (1.0503), Zn-Ni", asm.mass("clamp ring"))

@@ -61,7 +61,9 @@ from emachines.actuator.stackup import (
     BEARING_608,
     StackUp,
     stackup,
+    chain_markdown,
     stackup_markdown,
+    plot_chain,
     stackup_drawing,
 )
 from emachines.actuator.process import (
@@ -117,7 +119,9 @@ __all__ = [
     'BEARING_608',
     'StackUp',
     'stackup',
+    'chain_markdown',
     'stackup_markdown',
+    'plot_chain',
     'stackup_drawing',
     'AssemblyStep',
     'assembly_steps',

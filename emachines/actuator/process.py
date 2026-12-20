@@ -52,14 +52,14 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
     h = a.gearbox.housing
     S0 = ("motor housing",)
     S1 = S0 + ("stator stack", "coil ")
-    S2 = S1 + ("clamp ring",)
-    S3 = S2 + ("rear bearing",)
+    S2 = S1 + ("rear bearing", "wave spring")
+    S3 = S2 + ("clamp ring",)
     R1 = ("rotor cup", "magnet ")
     R2 = R1 + ("motor shaft",)
     R3 = R2 + ("encoder magnet",)
     F1 = S3 + R3
     gear = ("housing", "cover", "ring", "carrier", "planet ", "pin ", "output ", "input ", "needle cage")
-    F2 = F1 + gear
+    F2 = F1 + gear + ("dowel pins",)
     F3 = F2 + ("encoder PCB", "rear cover")
     dz = (G.L * 1e3 + 2 * end_overhang(m)) + 10
     return [
@@ -70,14 +70,16 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      f"Apply retaining compound to the seat and slide the wound stator ({mi.part_number('stator')} with "
                      f"{G.Q} coils) from the rear onto the tube, against the collar, leads towards the front wall.",
                      ("stator stack", "coil "), S1, -dz),
-        AssemblyStep("stator sub-assembly", "Clamp ring",
-                     f"Fit the clamp ring on the stack's rear face and tighten its {cl['screws']} × {cl['screw']} countersunk "
-                     f"screws crosswise to {cl['torque']:g} N·m with thread locker: about "
-                     f"{cl['screws'] * cl['preload'] / 1000:.1f} kN clamp, {cl['T_friction']:.0f} N·m of friction torque.",
-                     ("clamp ring",), S2, -10),
         AssemblyStep("stator sub-assembly", "Rear bearing",
-                     f"Press the {b['designation']}-2Z from the front into the web, against the clamp ring, pushing on the "
-                     f"outer ring only; fit {b['ring_housing']} in front of it.", ("rear bearing",), S3, 15),
+                     f"Press the {b['designation']}-2Z from the front, through the stator tube, into the web against its "
+                     f"rear shoulder, pushing on the outer ring only; fit the wave spring and {b['ring_housing']} in front "
+                     "of it. The spring holds the outer ring on the shoulder.", ("rear bearing", "wave spring"), S2, 15),
+        AssemblyStep("stator sub-assembly", "Clamp ring",
+                     f"Fit the clamp ring on the stack's rear face, which stands {asm.tube['stack_proud']:g} mm beyond the "
+                     f"tube end, and tighten its {cl['screws']} × {cl['screw']} countersunk screws crosswise to "
+                     f"{cl['torque']:g} N·m with thread locker: about {cl['screws'] * cl['preload'] / 1000:.1f} kN clamp, "
+                     f"{cl['T_friction']:.0f} N·m of friction torque. The ring bears on the stack only.",
+                     ("clamp ring",), S3, -10),
         AssemblyStep("rotor sub-assembly", "Magnets in the rotor cup",
                      f"Bond the {G.P} magnets into the rotor cup with alternate polarity as the motor set "
                      f"{mi.part_number('motor')}; cure.", R1, R1),
@@ -89,13 +91,16 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      "to the journal and balance the rotor to G2.5.", ("encoder magnet",), R3, -8),
         AssemblyStep("final assembly", "Rotor into stator",
                      "Guide the rotor in from the rear in a fixture (the magnets pull it in): the journal passes through the "
-                     f"clamp ring into the rear bearing. Fit {b['ring_shaft']} on the shaft from the front, through the stator "
+                     "clamp ring into the rear bearing. Support the bearing's inner ring from the front, through the stator "
+                     f"tube, and press the journal (k5) in until shoulder C seats on the inner ring. Fit {b['ring_shaft']} on the shaft from the front, through the stator "
                      "tube. The shaft now turns freely.", R3, F1, -dz),
         AssemblyStep("final assembly", "Motor onto the gear unit",
                      f"Offer the motor to the gear unit's cover: the sun pinion meshes with the planets (turn the output "
                      f"slightly), the journal enters the cover bearing. Fit the {w['screws']} cover screws "
-                     f"{w['screw']} × {w['screw_len']:g} crosswise at {h.fasteners['cover_screws'].split(', ')[-1]}.",
-                     gear, F2, 20),
+                     f"{w['screw']} × {w['screw_len']:g} crosswise at {h.fasteners['cover_screws'].split(', ')[-1]}. "
+                     "First assembly: with an alignment mandrel through both bearing seats, drill and ream the two Ø3 H7 "
+                     f"pin holes through the wall into the cover on Ø{w['pins']['pcd']:g}; then press in the "
+                     f"{w['pins']['n']} dowel pins and remove the mandrel.", gear + ("dowel pins",), F2, 20),
         AssemblyStep("final assembly", "Encoder PCB and rear cover",
                      f"Mount the encoder PCB {asm.encoder['chip_gap']:g} mm from the magnet; close the can with the rear cover and "
                      f"its {rc['screws']} radial screws. Check free rotation, backlash and back-drive torque; run in.",

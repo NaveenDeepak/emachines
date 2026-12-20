@@ -33,7 +33,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   builds ten chains (rotor eccentricity, smallest air gap, alignment of the two shaft bearings, stator clamping,
   rear bearing seat, axial magnet centring, three running clearances, shaft axial play), each evaluated worst case
   and RSS and turned into `Check`s; `stackup_markdown` and `stackup_drawing` (sheet ACT-170) report them, and
-  `release` adds both. The actuator API notebook moves to `08_api`, the assembly process to `07_assembly_process`.
+  `release` adds both; `chain_markdown` and `plot_chain` explain one chain, and the notebook documents every chain.
+  The actuator API notebook moves to `08_api`, the assembly process to `07_assembly_process`.
+- Stacked assembly, from the stack-up: the motor housing is pinned to the gear unit's cover (2 × ISO 8734 Ø3 m6,
+  holes reamed at assembly with both bearing seats on a mandrel); the stator stack stands 0.2 mm beyond the tube end
+  so the clamp ring always bears on it (clamp screws 0.3 N·m, ring bending checked); the rear bearing sits on a rear
+  shoulder in the web, held by a wave spring and the DIN 472 ring, and no longer touches the clamp ring. Assembly
+  steps 3 and 4 swap (bearing before clamp ring).
 - `gears.drawing`: `_asm_section(stub=...)` and `_asm_housing(cover_screw=...)` so the actuator sheet can draw the
   gear unit with its own motor shaft and cover screws.
 - `winding.WindingPattern`: connections and parallel paths. `paths()` gives the series order of each parallel
