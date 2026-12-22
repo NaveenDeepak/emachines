@@ -48,67 +48,77 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
     info, mi = info or actuator_info(), motor_inf or motor_info()
     m = _spm(a)
     G = m.geometry
-    b, cl, w, rc = asm.bearing, asm.clamp, asm.wall, asm.rear_cover
+    b, cl, w, rc, cr = asm.bearing, asm.clamp, asm.wall, asm.rear_cover, asm.carrier
     h = a.gearbox.housing
-    S0 = ("motor housing",)
+    S0 = ("stator carrier",)
     S1 = S0 + ("stator stack", "coil ")
     S2 = S1 + ("rear bearing", "wave spring")
     S3 = S2 + ("clamp ring",)
     R1 = ("rotor cup", "magnet ")
     R2 = R1 + ("motor shaft",)
     R3 = R2 + ("encoder magnet",)
-    F1 = S3 + R3
     gear = ("housing", "cover", "ring", "carrier", "flange", "planet ", "pin ", "output ", "input ", "needle cage")
-    F2 = F1 + gear + ("dowel pins",)
+    H1 = gear + ("motor housing", "dowel pins")
+    F1 = S3 + R3
+    F2 = H1 + F1
     F3 = F2 + ("encoder PCB", "rear cover")
     dz = (G.L * 1e3 + 2 * end_overhang(m)) + 10
     return [
-        AssemblyStep("stator sub-assembly", "Motor housing",
-                     f"Start from the motor housing {info.part_number('motor_housing')}: check the stator seat "
-                     f"Ø{2 * asm.tube['r_out']:.2f} {asm.tube['seat_fit']} and the bearing seat Ø{b['D']:g} H7, clean and degrease.", S0, S0),
+        AssemblyStep("stator sub-assembly", "Stator carrier",
+                     f"Start from the stator carrier {info.part_number('stator_carrier')}: check the stator seat "
+                     f"Ø{2 * asm.tube['r_out']:.2f} {asm.tube['seat_fit']}, the bearing seat Ø{b['D']:g} {b['housing_fit']} and the spigot "
+                     f"Ø{2 * asm.can['r_in']:g} {cr['fit_class']}; clean and degrease.", S0, S0),
         AssemblyStep("stator sub-assembly", "Wound stator onto the stator tube",
                      f"Apply retaining compound to the seat and slide the wound stator ({mi.part_number('stator')} with "
-                     f"{G.Q} coils) from the rear onto the tube, against the collar, leads towards the front wall. Before the "
-                     "compound sets, centre the stack in the fixture (mandrel expanded in the bearing seat, collet closed on "
-                     "the stator OD) and leave it there until the compound has cured. No heating.",
-                     ("stator stack", "coil "), S1, -dz),
+                     f"{G.Q} coils) from the front onto the tube, against the collar, the phase leads through the "
+                     f"{cr['leads']['n']} lead holes of the carrier plate. Before the compound sets, centre the stack in the "
+                     "fixture (mandrel expanded in the bearing seat, collet closed on the stator OD) and leave it there until "
+                     "the compound has cured. No heating.", ("stator stack", "coil "), S1, dz),
         AssemblyStep("stator sub-assembly", "Rear bearing",
-                     f"Press the {b['designation']}-2Z from the front, through the stator tube, into the web against its "
-                     f"rear shoulder, pushing on the outer ring only; fit the wave spring and {b['ring_housing']} in front "
-                     "of it. The spring holds the outer ring on the shoulder.", ("rear bearing", "wave spring"), S2, 15),
+                     f"Press the {b['designation']}-2Z from the rear, through the carrier plate and the stator tube, into the "
+                     f"web against its front shoulder, pushing on the outer ring only; fit the wave spring and "
+                     f"{b['ring_housing']} behind it. The spring holds the outer ring on the shoulder.",
+                     ("rear bearing", "wave spring"), S2, -15),
         AssemblyStep("stator sub-assembly", "Clamp ring",
-                     f"Fit the clamp ring on the stack's rear face, which stands {asm.tube['stack_proud']:g} mm beyond the "
+                     f"Fit the clamp ring on the stack's front face, which stands {asm.tube['stack_proud']:g} mm beyond the "
                      f"tube end, and tighten its {cl['screws']} × {cl['screw']} countersunk screws crosswise to "
                      f"{cl['torque']:g} N·m with thread locker: about {cl['screws'] * cl['preload'] / 1000:.1f} kN clamp, "
                      f"{cl['T_friction']:.0f} N·m of friction torque. The ring bears on the stack only.",
-                     ("clamp ring",), S3, -10),
+                     ("clamp ring",), S3, 10),
         AssemblyStep("rotor sub-assembly", "Magnets in the rotor cup",
                      f"Bond the {G.P} magnets into the rotor cup with alternate polarity as the motor set "
                      f"{mi.part_number('motor')}; cure.", R1, R1),
         AssemblyStep("rotor sub-assembly", "Rotor cup onto the shaft",
-                     f"Press the cup onto the spigot Ø{asm.shaft['spigot']['d']:g} {asm.shaft['spigot']['fit']} (hub bore H7, cold, "
-                     f"shaft supported at the flange), then bolt it to the rotor flange: "
-                     f"{asm.cup.n_bolts} × M3 from the rear with thread locker, 1.3 N·m.", ("motor shaft",), R2, 25),
+                     f"Slide the cup on from the front, over the sun teeth and the front journal, and press it onto the spigot "
+                     f"Ø{asm.shaft['spigot']['d']:g} {asm.shaft['spigot']['fit']} (hub bore H7, cold, shaft supported at the "
+                     f"flange's rear face); then bolt it to the rotor flange: {asm.cup.n_bolts} × M3 from the front with "
+                     "thread locker, 1.3 N·m.", ("motor shaft",), R2, -25),
         AssemblyStep("rotor sub-assembly", "Encoder magnet; balance",
-                     "Bond the diametric encoder magnet into the shaft end, 1 mm proud. Check the runout of the magnet bore "
-                     "to the journal and balance the rotor to G2.5.", ("encoder magnet",), R3, -8),
+                     "Bond the diametric encoder magnet into the shaft's rear end, 1 mm proud. Check the runout of the magnet "
+                     "bore to the journals and balance the rotor to G2.5.", ("encoder magnet",), R3, -8),
+        AssemblyStep("final assembly", "Motor housing onto the gear unit",
+                     f"Fit the motor housing {info.part_number('motor_housing')} to the gear unit's cover with the "
+                     f"{w['screws']} cover screws {w['screw']} × {w['screw_len']:g} crosswise at "
+                     f"{h.fasteners['cover_screws'].split(', ')[-1]}. First assembly: with an alignment mandrel in the can bore "
+                     f"and the cover bearing seat, drill and ream the two Ø3 H7 pin holes through the wall into the cover on "
+                     f"Ø{w['pins']['pcd']:g}; then press in the {w['pins']['n']} dowel pins and remove the mandrel.",
+                     ("motor housing", "dowel pins"), H1, -20),
         AssemblyStep("final assembly", "Rotor into stator",
-                     "Guide the rotor in from the rear in a fixture (the magnets pull it in): the sun teeth and the journal "
-                     f"pass through the clamp ring and the rear bearing (bore Ø{b['d']:g}, above the Ø{a.gearbox.planetary.gears.sun.da:.2f} "
-                     "tip of the teeth) until the journal reaches the bearing. Support the bearing's inner ring from the front, through the stator "
-                     f"tube, and press the journal (k5) in until shoulder C seats on the inner ring. Fit {b['ring_shaft']} on the shaft from the front, through the stator "
-                     "tube. The shaft now turns freely.", R3, F1, -dz),
-        AssemblyStep("final assembly", "Motor onto the gear unit",
-                     f"Offer the motor to the gear unit's cover: the sun teeth pass through the cover bearing and mesh with the "
-                     f"planets (turn the output slightly), the journal enters the cover bearing. Fit the {w['screws']} cover screws "
-                     f"{w['screw']} × {w['screw_len']:g} crosswise at {h.fasteners['cover_screws'].split(', ')[-1]}. "
-                     "First assembly: with an alignment mandrel through both bearing seats, drill and ream the two Ø3 H7 "
-                     f"pin holes through the wall into the cover on Ø{w['pins']['pcd']:g}; then press in the "
-                     f"{w['pins']['n']} dowel pins and remove the mandrel.", gear + ("dowel pins",), F2, 20),
-        AssemblyStep("final assembly", "Encoder PCB and rear cover",
-                     f"Mount the encoder PCB {asm.encoder['chip_gap']:g} mm from the magnet; close the can with the rear cover and "
-                     f"its {rc['screws']} radial screws. Check free rotation, backlash and back-drive torque; run in.",
-                     ("encoder PCB", "rear cover"), F3, -15)]
+                     "Guide the rotor in from the front in a fixture (the magnets pull it in): the rear journal passes the "
+                     f"clamp ring and enters the rear bearing. Support the bearing's inner ring from the rear, through the "
+                     f"carrier plate, and press the journal (k5) in until shoulder C seats on the inner ring. Fit "
+                     f"{b['ring_shaft']} on the shaft from the rear. The shaft now turns freely.", R3, F1, dz),
+        AssemblyStep("final assembly", "Motor into the housing",
+                     "Offer the motor to the housing from the rear: the sun teeth pass through the front wall and the cover "
+                     "bearing and mesh with the planets (turn the output slightly), the front journal enters the cover "
+                     f"bearing and the carrier's spigot the can bore, until face B of the carrier seats on the can's rear "
+                     f"face. Fit the {cr['screws']} carrier screws M3 × {asm.screws['carrier_len']:g} radially.",
+                     F1, F2, -dz),
+        AssemblyStep("final assembly", "Leads, encoder PCB and rear cover",
+                     f"Connect the phase leads, which come straight through the carrier plate, to the PCB and mount it "
+                     f"behind the plate, the encoder chip {asm.encoder['chip_gap']:g} mm from the magnet; close the "
+                     f"electronics bay with the rear cover and its {rc['screws']} radial screws. Check free rotation, "
+                     "backlash and back-drive torque; run in.", ("encoder PCB", "rear cover"), F3, -15)]
 
 # %% ../../nbs/actuator/07_assembly_process.ipynb #55ac0c15
 class StepRenderer:
