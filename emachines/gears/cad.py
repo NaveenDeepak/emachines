@@ -20,12 +20,12 @@ from .release import DrawingInfo
 from .drawing import _ds, _stack
 
 # %% auto #0
-__all__ = ['CAD_PARTS', 'SUB_ASSEMBLIES', 'has_cadquery', 'planet_poses', 'part_solid', 'bought_parts', 'assembly', 'save_step',
-           'placed_parts', 'sub_assembly', 'cut_away', 'render_solids', 'render_parts', 'render_sub_assemblies',
-           'render_unit', 'save_renders', 'verification_checks']
+__all__ = ['CAD_PARTS', 'SUB_ASSEMBLIES', 'has_cadquery', 'planet_poses', 'part_solid', 'unit_parts', 'drawn_parts',
+           'bought_parts', 'assembly', 'save_step', 'placed_parts', 'sub_assembly', 'cut_away', 'render_solids',
+           'render_parts', 'render_sub_assemblies', 'render_unit', 'save_renders', 'verification_checks']
 
 # %% ../../nbs/gears/11_cad.ipynb #905c8a1a
-CAD_PARTS = ("sun", "planet", "ring", "pin", "carrier", "housing", "cover")
+CAD_PARTS = ("sun", "planet", "ring", "pin", "carrier", "housing", "cover", "flange")
 
 
 def has_cadquery() -> bool:
@@ -69,8 +69,12 @@ def part_solid(d: PlanetaryDesign, part: str, h: HousingDesign | None = None) ->
         body = _prism(_rot(_outline(d, "sun"), _Q), z0, z1)
         hub = c.sun_hub
         if hub["joint"] == "integral":
-            dj = hub["journal_d"]
-            body = body.union(_cyl(dj / 2, z0 - max(3.0 * dj, 15.0), z0 + 1e-3))
+            dj, rel = hub["journal_d"], hub.get("relief")
+            if rel:                                    # journal, then the relief groove in front of the teeth
+                body = body.union(_cyl(rel["d"] / 2, z0 - rel["L"] - 1e-3, z0 + 1e-3))
+                body = body.union(_cyl(dj / 2, z0 - max(3.0 * dj, 15.0), z0 - rel["L"]))
+            else:
+                body = body.union(_cyl(dj / 2, z0 - max(3.0 * dj, 15.0), z0 + 1e-3))
         else:
             body = body.cut(_cyl(hub["shaft_d"] / 2, z0 - 1, z1 + 1))
         return body
@@ -103,12 +107,13 @@ def part_solid(d: PlanetaryDesign, part: str, h: HousingDesign | None = None) ->
         xs = [x for pl in st["plates"] for x in pl]
         for x, y, _ in planet_poses(d):
             body = body.cut(_cyl(c.pin["d"] / 2, min(xs) - 1, max(xs) + 1, (x, y)))
-        o = h.output
-        if o["type"] == "flange":
-            dt = float(o["thread"][1:])
-            body = body.cut(_ring_of_holes(0.8 * dt / 2, o["bolt_circle"], o["bolts"], o["x1"] - o["drill_depth"], o["x1"] + 1, math.pi / o["bolts"]))
-            body = body.cut(_cyl(o["pilot_d"] / 2, o["x1"] - o["pilot_depth"], o["x1"] + 1))
         return body
+    if part == "flange":                       # output flange, pressed onto the hub spigot
+        o = h.output
+        body = _turned(segments(d, h, "flange"))
+        dt = float(o["thread"][1:])
+        body = body.cut(_ring_of_holes(0.8 * dt / 2, o["bolt_circle"], o["bolts"], o["x1"] - o["drill_depth"], o["x1"] + 1, math.pi / o["bolts"]))
+        return body.cut(_cyl(o["pilot_d"] / 2, o["x1"] - o["pilot_depth"], o["x1"] + 1))
     if part == "housing":
         H, C = h.housing, h.cover
         dt = float(C["screw"][1:])
@@ -125,11 +130,22 @@ def part_solid(d: PlanetaryDesign, part: str, h: HousingDesign | None = None) ->
 # %% ../../nbs/gears/11_cad.ipynb #4c058cd7
 _COLOURS = {"sun": (0.80, 0.55, 0.20), "planet": (0.35, 0.55, 0.80), "ring": (0.55, 0.55, 0.60), "pin": (0.85, 0.85, 0.85),
             "carrier": (0.40, 0.65, 0.40), "housing": (0.70, 0.70, 0.72), "cover": (0.75, 0.78, 0.85),
+            "flange": (0.30, 0.55, 0.35),
             "bearing": (0.25, 0.25, 0.28), "seal": (0.10, 0.10, 0.10)}
 
 
 def _name(info: DrawingInfo, part: str) -> str:
     return f"{info.part_number(part)}_{part}"
+
+
+def unit_parts(h: HousingDesign) -> tuple[str, ...]:
+    "The drawn parts that occur once in the unit: housing, cover, ring, carrier, sun and (flange output) the flange."
+    return ("housing", "cover", "ring", "carrier", "sun") + (("flange",) if h.output["type"] == "flange" else ())
+
+
+def drawn_parts(h: HousingDesign) -> tuple[str, ...]:
+    "The CAD_PARTS of a design: all of them, without the flange when the output is a shaft."
+    return tuple(p for p in CAD_PARTS if p != "flange" or h.output["type"] == "flange")
 
 
 def bought_parts(d: PlanetaryDesign, h: HousingDesign) -> list[tuple[str, Any, str]]:
@@ -158,7 +174,7 @@ def assembly(d: PlanetaryDesign, h: HousingDesign | None = None, info: DrawingIn
     info = info or DrawingInfo()
     col = lambda k: cq.Color(*_COLOURS[k])
     assy = cq.Assembly(name=_name(info, "assembly"))
-    for part in ("housing", "cover", "ring", "carrier", "sun"):
+    for part in unit_parts(h):
         assy.add(part_solid(d, part, h), name=_name(info, part), color=col(part))
     planet, pin = part_solid(d, "planet", h), part_solid(d, "pin", h)
     for k, (x, y, psi) in enumerate(planet_poses(d)):
@@ -180,7 +196,7 @@ def save_step(d: PlanetaryDesign, folder: str | Path, info: DrawingInfo | None =
     info = info or DrawingInfo()
     paths = []
     if parts:
-        for part in CAD_PARTS:
+        for part in drawn_parts(h):
             p = folder / f"{part}.step"
             a = cq.Assembly(part_solid(d, part, h), name=_name(info, part), color=cq.Color(*_COLOURS[part]))
             a.export(str(p), exportType="STEP")
@@ -193,7 +209,7 @@ def save_step(d: PlanetaryDesign, folder: str | Path, info: DrawingInfo | None =
 # %% ../../nbs/gears/11_cad.ipynb #4e64ee52
 SUB_ASSEMBLIES = ("gear stage", "carrier", "housing", "cover", "unit")
 _SUB = {"gear stage": ("sun", "planet", "ring"),
-        "carrier": ("carrier", "pin", "planet", "needle cage"),
+        "carrier": ("carrier", "flange", "pin", "planet", "needle cage"),
         "housing": ("housing", "ring", "output bearing", "output seal"),
         "cover": ("cover", "input bearing", "input seal")}
 
@@ -201,7 +217,7 @@ _SUB = {"gear stage": ("sun", "planet", "ring"),
 def placed_parts(d: PlanetaryDesign, h: HousingDesign | None = None) -> list[tuple[str, str, Any]]:
     "(name, colour key, solid in the assembly frame) of every part of the unit, bought parts as envelopes."
     h = h or design_housing(d)
-    out = [(p, p, part_solid(d, p, h)) for p in ("housing", "cover", "ring", "carrier", "sun")]
+    out = [(p, p, part_solid(d, p, h)) for p in unit_parts(h)]
     planet, pin = part_solid(d, "planet", h), part_solid(d, "pin", h)
     for k, (x, y, psi) in enumerate(planet_poses(d)):
         out.append((f"planet {k + 1}", "planet", planet.rotate((0, 0, 0), (0, 0, 1), math.degrees(psi)).translate((x, y, 0))))
@@ -238,11 +254,13 @@ def render_parts(d: PlanetaryDesign, h: HousingDesign | None = None, info: Drawi
     h, info = h or design_housing(d), info or DrawingInfo()
     fig = Figure(figsize=(16, 8.5))
     views = {"sun": (20, -60), "planet": (30, -60), "ring": (30, -60), "pin": (30, -60),
-             "carrier": (25, -60), "housing": (-25, -60), "cover": (25, -60)}
-    for i, p in enumerate(CAD_PARTS):
-        ax = fig.add_subplot(2, 4, i + 1, projection="3d")
+             "carrier": (25, -60), "housing": (-25, -60), "cover": (25, -60), "flange": (25, -60)}
+    ps = drawn_parts(h)
+    nc = (len(ps) + 2) // 2
+    for i, p in enumerate(ps):
+        ax = fig.add_subplot(2, nc, i + 1, projection="3d")
         render_solids([(p, p, part_solid(d, p, h))], ax, *views[p], title=f"{info.part_number(p)}  {p}")
-    ax = fig.add_subplot(2, 4, 8)
+    ax = fig.add_subplot(2, nc, len(ps) + 1)
     ax.set_axis_off()
     ax.text(0.0, 0.95, "Axis z = gear axis; output side up.\nHousing seen from the input side\n(ring seat and tapped holes).\n\n"
             "Nominal geometry: fits line-to-line;\nthreads, grooves, edge breaks and\nflank modifications are on the drawings.",
@@ -336,7 +354,9 @@ def verification_checks(d: PlanetaryDesign, h: HousingDesign | None = None,
     if h.in_bearing:
         rows.append((pn("cover"), "cover: input bearing seat", f"Ø{h.in_bearing['D']:g} mm", "bore for the input bearing"))
     if o["type"] == "flange":
-        rows.append((pn("carrier"), "carrier: output flange",
+        rows.append((pn("carrier"), "carrier: flange spigot", f"Ø{o['spigot_d']:g} × {o['spigot_len']:g} mm",
+                     "spigot for the pressed-on output flange"))
+        rows.append((pn("flange"), "flange: outside, holes, pilot",
                      f"Ø{o['D_f']:g} × {o['t_f']:g}, {o['bolts']} × {o['thread']} (cores Ø{0.8 * float(o['thread'][1:]):g}) on Ø{o['bolt_circle']:g}, pilot Ø{o['pilot_d']:g} × {o['pilot_depth']:g}",
                      "flange diameter, holes, pilot recess"))
     an = pn("assembly")
@@ -350,7 +370,7 @@ def verification_checks(d: PlanetaryDesign, h: HousingDesign | None = None,
              (an, "radial clearance carrier to housing", f"{(H['clear_d'] - c.carrier['plate_d']) / 2:g} mm", "plate rim to the housing bore"),
              (an, "contacts", "ring/housing, pins/carrier, bearings and seals touch (fits are line-to-line)",
               "an interference check reports these touching faces; any other overlap is an error")]
-    for p in CAD_PARTS:
+    for p in drawn_parts(h):
         rows.append((pn(p), f"{p}: mass", f"{part_mass(d, h, p) * 1000:.1f} g (title block)",
                      "volume × density; the model has the holes and chamfers that the estimate leaves out (within a few %)"))
     return rows

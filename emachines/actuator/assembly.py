@@ -177,7 +177,9 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
     # motor: the open end of the cup `gap` behind the front wall
     Z0 = zw - gap - cup0.z_open
     # rear (locating) bearing on the shaft journal, in the web at the end of the stator tube
-    dj = a.gearbox.shaft_d * k
+    hub = d.components.sun_hub
+    dj = float(hub.get("journal_d", a.gearbox.shaft_d * k))   # journals above the sun tip: bearings go on over the teeth
+    rel = hub.get("relief")
     r_to = G.r_stator_back * k
     fits = [b for b in BALL_BEARINGS if abs(b[1] - dj) < 1e-9 and b[2] / 2 <= r_to - 2.0] or \
            [b for b in BALL_BEARINGS if abs(b[1] - dj) < 1e-9]
@@ -196,7 +198,8 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
     x_b1 = x_b0 + bB
     x_g0 = x_b1 + spring_h
     z_web = x_g0 + g472[1] + 0.5
-    r_sh = round((bd + 0.6 * (bD - bd) + bD) / 4, 1)    # shoulder: between the outer ring's inner edge and its OD
+    # shoulder: between the outer ring's inner edge and its OD, at least 1 mm on the ring (thin-section bearings)
+    r_sh = min(round((bd + 0.6 * (bD - bd) + bD) / 4, 1), math.floor((bD / 2 - 1.0) * 10) / 10)
     bearing: dict[str, Any] = {"designation": bname, "type": f"deep groove ball bearing {bname}-2Z, ISO 15 ({bd:g} × {bD:g} × {bB:g})",
                "d": float(bd), "D": float(bD), "B": float(bB), "C_r": bC, "x": (x_b0, x_b1), "shaft_fit": "k5",
                "housing_fit": "H7", "ring_housing": f"DIN 472 – {int(bD)} × {g472[1]:g}", "groove_housing": (g472[0], g472[1]),
@@ -245,8 +248,11 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
     # motor shaft from the rear end to the sun teeth
     xg0 = _stack(d)["x_g0"]
     stub = max(3.0 * d.components.sun_hub.get("journal_d", dj), 15.0)
+    x_rel = xg0 - rel["L"] if rel else xg0
     shaft = {"d": dj, "segments": [(z_se, z_dc, 0.0, cup.d_hub / 2), (z_dc, z_ff, 0.0, D_fl / 2),
-                                   (z_ff, x_b0, 0.0, d_land / 2), (x_b0, xg0, 0.0, dj / 2)],
+                                   (z_ff, x_b0, 0.0, d_land / 2), (x_b0, x_rel, 0.0, dj / 2)]
+                                  + ([(x_rel, xg0, 0.0, rel["d"] / 2)] if rel else []),
+             "relief": rel,
              "flange": {"D": D_fl, "t": t_fl, "z": (z_dc, z_ff), "thread": "M3", "holes": cup.n_bolts, "pcd": cup.pcd,
                         "thread_depth": L_rs - cup.t_end + 0.5},
              "spigot": {"d": cup.d_hub, "fit": cup_fit, "text": f"{cup_fit} (hub bore H7), pressed on"}, "land": d_land, "stub_from": xg0 - stub,

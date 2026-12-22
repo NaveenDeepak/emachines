@@ -23,7 +23,7 @@ __all__ = ['DEFAULT_PART_MATERIALS', 'PlanetaryRequirements', 'PlanetaryDesign',
            'component_rows', 'data_sheets', 'parts_list', 'report_markdown', 'write_package']
 
 # %% ../../nbs/gears/06_design.ipynb #bd50a0f3
-DEFAULT_PART_MATERIALS = {"pin": "100Cr6", "carrier": "42CrMo4_QT", "output_shaft": "42CrMo4_QT",
+DEFAULT_PART_MATERIALS = {"pin": "100Cr6", "carrier": "42CrMo4_QT", "flange": "42CrMo4_QT", "output_shaft": "42CrMo4_QT",
                           "thrust_washer": "C75S_hardened", "housing": "C45_N", "cover": "EN_AW_6082_T6"}
 
 
@@ -322,7 +322,10 @@ def component_rows(d: PlanetaryDesign) -> list[tuple[str, str, str]]:
         rows += [("sun", "bore", fmt_fit(d_sh, "H7") + ", bonded with anaerobic retaining compound"),
                  ("input shaft", "sun seat", fmt_fit(d_sh, "k6") + ", degreased and activated before bonding")]
     elif hub["joint"] == "integral":
+        rel = hub.get("relief")
         rows += [("sun / input shaft", "teeth", "sun teeth cut and ground on the input shaft; " + hub["note"]),
+                 ("sun / input shaft", "relief groove", f"Ø{rel['d']:g} max × {rel['L']:g} in front of the journal "
+                                                        f"Ø{hub['journal_d']:g}; {rel['method']}") if rel else
                  ("sun / input shaft", "hob run-out", f"{hub['hob_runout']:.1f} mm from the gear face to the next shoulder"
                   if hub["hob_runout"] else "shaft beside the sun below the root circle")]
     elif hub["joint"] == "spline":
