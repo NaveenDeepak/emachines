@@ -45,7 +45,7 @@ jobs:
         run: |
           pip install --upgrade pip
           pip install -e ".[dev,cad]"
-          pip install "nbdev==3.3.2" "execnb<0.4" "jupyterlab>=4.0.0"
+          pip install "nbdev==3.3.2" "execnb<0.4" "fastcore<2.3.29" "jupyterlab>=4.0.0"
 
       # The notebooks are stored without outputs. Run them here (outputs are not
       # committed) so the site shows the plots and tables made by code cells.
