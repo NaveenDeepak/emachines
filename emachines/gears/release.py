@@ -18,7 +18,7 @@ __all__ = ['SHEET_ORDER', 'Revision', 'C_GAMMA', 'DrawingInfo', 'FlankModificati
            'inspection_notes']
 
 # %% ../../nbs/gears/09_release.ipynb #8772305c
-SHEET_ORDER = ("assembly", "sun", "planet", "ring", "pin", "carrier", "housing", "cover")
+SHEET_ORDER = ("assembly", "sun", "planet", "ring", "pin", "carrier", "housing", "cover", "flange")
 
 Revision = _Revision                 # one line of the revision table (`drafting.Revision`)
 
@@ -187,6 +187,11 @@ def inspection_notes(d: PlanetaryDesign, part: str) -> list[str]:
                 fai + "."]
     if part in ("housing", "cover"):
         return ["Bores, coaxiality and face run-outs on a CMM in one clamping; bore diameters with a plug or air gauge.",
+                fai + "."]
+    if part == "flange":
+        return ["Bore with an air gauge or a bore comparator (IT6); face B perpendicularity, output face run-out and pilot "
+                "coaxiality on a CMM to the bore; tapped holes with GO/NO-GO thread gauges.",
+                "After pressing on the carrier: output face total run-out to the bearing seats on a run-out tester.",
                 fai + "."]
     if part == "assembly":
         return ["After assembly: every planet turns freely by hand; backlash at the output within the stated range; "

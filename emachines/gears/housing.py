@@ -9,15 +9,19 @@ from typing import Any
 
 import numpy as np
 
-from .components import BOLTS_88, ParallelKey, Check
+from .components import BOLTS_88, ParallelKey, Check, select_press_fit, adhesive_torque
 from .manufacturing import gear_outline
 from .design import PlanetaryDesign, parts_list
 
 # %% auto #0
-__all__ = ['BALL_BEARINGS', 'DIN471', 'DIN472', 'SHAFT_SEALS', 'ISO4762_LENGTHS', 'HousingDesign', 'design_housing', 'segments',
-           'part_mass', 'assembly_parts', 'part_inertia', 'input_inertia']
+__all__ = ['FLANGE_SIGMA_ALLOW', 'FLANGE_TAU_COMPOUND', 'BALL_BEARINGS', 'DIN471', 'DIN472', 'SHAFT_SEALS', 'ISO4762_LENGTHS',
+           'HousingDesign', 'design_housing', 'segments', 'part_mass', 'assembly_parts', 'part_inertia',
+           'input_inertia']
 
 # %% ../../nbs/gears/10_housing.ipynb #3edd5f41
+FLANGE_SIGMA_ALLOW = 650.0     # equivalent stress at the output flange bore [MPa], 42CrMo4+QT (Rp0.2 ≥ 750 at this section)
+FLANGE_TAU_COMPOUND = 8.0      # design shear stress of the retaining compound in the flange joint [MPa]
+
 BALL_BEARINGS = [   # (designation, d, D, B, C_r [kN])
     ("626", 6, 19, 6, 2.34), ("627", 7, 22, 7, 3.45), ("608", 8, 22, 7, 3.45), ("609", 9, 24, 7, 3.9),
     ("61800", 10, 19, 5, 1.38), ("6000", 10, 26, 8, 4.75), ("61801", 12, 21, 5, 1.43), ("6001", 12, 28, 8, 5.4),
@@ -183,14 +187,30 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
         t_f = math.ceil(2 * dt + 2)
         d_p = math.floor(D_bc - dt - 3)
         T_slip = n * F_M * mu * D_bc / 2 / 1000
+        # the flange is a separate part, pressed cold onto a spigot at the hub end after the output bearings, spacer,
+        # retaining ring and seal are fitted (they cannot pass a flange cut on the hub); the spigot is 1 mm below the
+        # seal counterface, so the flange seats on that step; the spigot ends at the bottom of the pilot recess. The press
+        # fit alone carries K_A·T_c; a retaining compound in the joint brings it to S·K_A·T_c
+        d_sp, L_sp = float(d_s - 1.0), float(t_f - 2.0)
+        pf = select_press_fit(d_sp, float(d_p), L_sp, K_A * T_c, FLANGE_SIGMA_ALLOW, fits=("H6/r5", "H6/s5", "H6/u5"))
+        T_glue = adhesive_torque(d_sp, L_sp, FLANGE_TAU_COMPOUND)
         output = {"type": "flange", "D_f": float(D_f), "t_f": float(t_f), "bolt_circle": float(D_bc), "bolts": n,
                   "thread": f"{bolt}", "thread_depth": 1.5 * dt, "drill_depth": 1.5 * dt + 0.5 * dt + 1,
                   "pilot_d": float(d_p), "pilot_fit": "H7", "pilot_depth": 2.0, "x0": x_o0, "x1": x_o0 + t_f,
                   "T_slip": T_slip, "tightening_torque": M_A,
+                  "spigot_d": d_sp, "spigot_len": L_sp, "press": {"fit": pf.fit, "hole": pf.fit.split("/")[0], "shaft": pf.fit.split("/")[1],
+                                              "delta": (pf.delta_min, pf.delta_max), "p": (pf.p_min, pf.p_max),
+                                              "T_press": pf.T_slip, "T_compound": T_glue, "sigma": pf.sigma_hub,
+                                              "text": (f"pressed cold on the hub spigot Ø{d_sp:g} {pf.fit} with retaining "
+                                                       f"compound, against the step at the seal counterface")},
                   "finish": "flange face Ra 1.6, flat 0.010, perpendicular to the bearing axis; pilot Ra 0.8",
                   "text": (f"flange Ø{D_f:g}, {n} × {bolt}-6H, {1.5 * dt:g} deep, on Ø{D_bc:g}; pilot Ø{d_p:g} H7 × 2 deep; "
                            f"friction torque {T_slip:.1f} N·m with 8.8 bolts at {M_A:g} N·m")}
         checks.append(Check("flange friction torque / (S·K_A·T_c)", T_slip / (S_slip * K_A * T_c), 1.0, "", upper=False))
+        checks += [Check("flange press fit alone / (K_A·T_c)", pf.T_slip / (K_A * T_c), 1.0, "", upper=False),
+                   Check("flange press fit with compound / (S·K_A·T_c)", (pf.T_slip + T_glue) / (S_slip * K_A * T_c), 1.0, "",
+                         upper=False),
+                   Check("flange press fit stress at the bore", pf.sigma_hub, FLANGE_SIGMA_ALLOW, "MPa")]
     elif req.output == "shaft":
         d_o = d_s if d_s < d_b else d_b
         L_o = max(2.0 * d_o, 12.0)
@@ -232,6 +252,9 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
                   "groove_x": (x_b1, x_b1 + g472[1]), "role": "floating bearing; the sun is axially located by the motor shaft"}
         in_seal = {"size": si, "x": (x_c0, x_c0 + si[2]), "shaft": "journal of the sun pinion shaft"}
         shoulder = (x_b0 - 1.0, x_b0) if shoulder_needed else None
+        if hub.get("relief"):
+            checks.append(Check("room for the sun relief groove (gear face − input bearing)", x_g0 - x_b1,
+                                hub["relief"]["L"], "mm", upper=False))
     else:
         in_brg = None
         si = _seal_for(hub["shaft_d"])
@@ -288,7 +311,8 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
 
 # %% ../../nbs/gears/10_housing.ipynb #3880d8c3
 def segments(d: PlanetaryDesign, h: HousingDesign, part: str) -> list[tuple[float, float, float, float]]:
-    "Annular segments (x0, x1, r_in, r_out) of 'housing', 'cover' or 'hub' (carrier output hub with flange or shaft)."
+    """Annular segments (x0, x1, r_in, r_out) of 'housing', 'cover', 'hub' (carrier output hub, with the flange spigot
+    or the output shaft) or 'flange' (the output flange pressed onto the hub)."""
     c = d.components
     if part == "housing":
         H, ob, so = h.housing, h.out_bearing, h.seals["output"]
@@ -333,11 +357,16 @@ def segments(d: PlanetaryDesign, h: HousingDesign, part: str) -> list[tuple[floa
                 (ob["x1"][0], ob["groove_x"][1] + 0.5, 0.0, ob["d"] / 2),
                 (ob["groove_x"][1] + 0.5, o["x0"], 0.0, so["size"][0] / 2)]
         if o["type"] == "flange":
-            segs.append((o["x0"], o["x1"], 0.0, o["D_f"] / 2))
+            segs.append((o["x0"], o["x0"] + o["spigot_len"], 0.0, o["spigot_d"] / 2))
         else:
             segs.append((o["x0"], o["x1"], 0.0, o["d"] / 2))
         return segs
-    raise ValueError("part must be 'housing', 'cover' or 'hub'")
+    if part == "flange":
+        o = h.output
+        if o["type"] != "flange":
+            raise ValueError("the design has an output shaft, no flange")
+        return [(o["x0"], o["x1"], o["spigot_d"] / 2, o["D_f"] / 2)]
+    raise ValueError("part must be 'housing', 'cover', 'hub' or 'flange'")
 
 # %% ../../nbs/gears/10_housing.ipynb #69a94df0
 def _area(P: np.ndarray) -> float:
@@ -350,10 +379,11 @@ def _seg_volume(segs) -> float:
 
 
 def part_mass(d: PlanetaryDesign, h: HousingDesign, part: str) -> float:
-    "Mass [kg] of a drawn part: 'sun', 'planet', 'ring', 'pin', 'carrier', 'housing' or 'cover'."
+    "Mass [kg] of a drawn part: 'sun', 'planet', 'ring', 'pin', 'carrier', 'housing', 'cover' or 'flange'."
     g, c, al = d.gears, d.components, d.allowances["allowances"]
     ds = lambda k: (al[k].A_sne + al[k].A_sni) / 2
-    rho = d.req.part_material({"housing": "housing", "cover": "cover", "pin": "pin", "carrier": "carrier"}.get(part, part)).density
+    rho = d.req.part_material({"housing": "housing", "cover": "cover", "pin": "pin", "carrier": "carrier",
+                               "flange": "flange"}.get(part, part)).density
     if part == "sun":
         A = _area(gear_outline(g.sun, ds("sun")))
         if c.sun_hub["joint"] == "integral":
@@ -376,6 +406,8 @@ def part_mass(d: PlanetaryDesign, h: HousingDesign, part: str) -> float:
         V = n_pl * plate + posts + _seg_volume(segments(d, h, "hub"))
     elif part in ("housing", "cover"):
         V = _seg_volume(segments(d, h, part))
+    elif part == "flange":
+        V = _seg_volume(segments(d, h, "flange")) if h.output["type"] == "flange" else 0.0
     else:
         raise ValueError(f"no mass for part {part!r}")
     return V * rho * 1e-6
@@ -387,8 +419,9 @@ def assembly_parts(d: PlanetaryDesign, h: HousingDesign) -> list[tuple[int, str,
     mt = lambda p: d.req.part_material(p).text()
     for r in rows:
         if r[0].startswith("Carrier") and ("output" in r[0]):
-            r[0] = "Carrier with output " + h.output["type"]
-            r[2] += f"; hub Ø{h.out_bearing['d']:g} k5, " + h.output["text"].split(";")[0]
+            r[0] = "Carrier with output " + ("hub" if h.output["type"] == "flange" else "shaft")
+            r[2] += f"; hub Ø{h.out_bearing['d']:g} k5, " + (f"spigot Ø{h.output['spigot_d']:g} {h.output['press']['shaft']}"
+                                                            if h.output["type"] == "flange" else h.output["text"].split(";")[0])
         if r[0] == "Dowel pin":
             if h.ring_fixing["dowels"] == 0:
                 r[:] = ["Retaining compound", 1, "anaerobic retaining compound for the ring press fit, shear strength ≥ 25 N/mm² (ISO 10123)", "Loctite 648"]
@@ -410,6 +443,12 @@ def assembly_parts(d: PlanetaryDesign, h: HousingDesign) -> list[tuple[int, str,
     rows += [["Input seal", 1, f"radial shaft seal {si[0]:g} × {si[1]:g} × {si[2]:g} form AS, ISO 6194-1", "NBR 70, spring 1.4310"],
              ["Cover screw", h.cover["screws"], f"ISO 4762 {h.cover['screw']} × {h.cover['screw_len']:g}", "property class 8.8, zinc flake coated"],
              ["Lubricant", 1, h.lubricant["text"], "fill at assembly"]]
+    if h.output["type"] == "flange":
+        o = h.output
+        rows += [["Output flange", 1, f"Ø{o['D_f']:g} × {o['t_f']:g}, bore Ø{o['spigot_d']:g} {o['press']['hole']}; "
+                                     + o["text"].split(";")[0] + "; " + o["press"]["text"], mt("flange")],
+                 ["Retaining compound, flange", 1, "anaerobic retaining compound for the flange press fit, shear strength "
+                                                   "≥ 25 N/mm² (ISO 10123)", "Loctite 638"]]
     if h.output["type"] == "shaft" and h.output.get("key") not in (None, "none"):
         rows.append(["Output key", 1, h.output["key"], "C45+C (1.0503), DIN 6885-1"])
     return [(i + 1, str(r[0]), int(r[1]), str(r[2]), str(r[3])) for i, r in enumerate(rows)]
@@ -436,12 +475,13 @@ def _seg_polar(segs) -> float:
 def part_inertia(d: PlanetaryDesign, h: HousingDesign, part: str) -> float:
     """
     Mass moment of inertia [kg·m²] of a part about its own axis: 'sun', 'planet', 'ring', 'pin', 'carrier'
-    (about the stage axis, plates, posts and hub, without the planets and pins), 'housing' or 'cover'.
+    (about the stage axis, plates, posts and hub, without the planets and pins), 'housing', 'cover' or 'flange'.
     Same volumes as `part_mass`.
     """
     g, c, al = d.gears, d.components, d.allowances["allowances"]
     ds = lambda k: (al[k].A_sne + al[k].A_sni) / 2
-    rho = d.req.part_material({"housing": "housing", "cover": "cover", "pin": "pin", "carrier": "carrier"}.get(part, part)).density
+    rho = d.req.part_material({"housing": "housing", "cover": "cover", "pin": "pin", "carrier": "carrier",
+                               "flange": "flange"}.get(part, part)).density
     if part == "sun":
         Jr = _polar(gear_outline(g.sun, ds("sun"))) * g.sun.b
         if c.sun_hub["joint"] == "integral":
@@ -467,6 +507,8 @@ def part_inertia(d: PlanetaryDesign, h: HousingDesign, part: str) -> float:
         Jr = n_pl * plate + posts + _seg_polar(segments(d, h, "hub"))
     elif part in ("housing", "cover"):
         Jr = _seg_polar(segments(d, h, part))
+    elif part == "flange":
+        Jr = _seg_polar(segments(d, h, "flange")) if h.output["type"] == "flange" else 0.0
     else:
         raise ValueError(f"no inertia for part {part!r}")
     return Jr * rho * 1e-6 * 1e-6          # ρ [kg/dm³] = 1e-6 kg/mm³; mm² → m²
@@ -475,12 +517,13 @@ def part_inertia(d: PlanetaryDesign, h: HousingDesign, part: str) -> float:
 def input_inertia(d: PlanetaryDesign, h: HousingDesign) -> float:
     """
     Inertia of the moving parts referred to the sun [kg·m²]: the sun, each planet spinning at its absolute
-    speed and orbiting with the carrier, the pins and the carrier.
+    speed and orbiting with the carrier, the pins, the carrier and its output flange.
     """
     g = d.gears
     N, mm = g.n_planets, 1e-3
     w = g.speeds(1.0)                      # speeds per unit sun speed
     m_p, m_pin = part_mass(d, h, "planet"), part_mass(d, h, "pin")
-    J_orbit = (part_inertia(d, h, "carrier") + N * (part_inertia(d, h, "pin") + (m_p + m_pin) * (g.a_w * mm) ** 2))
+    J_orbit = (part_inertia(d, h, "carrier") + part_inertia(d, h, "flange")
+               + N * (part_inertia(d, h, "pin") + (m_p + m_pin) * (g.a_w * mm) ** 2))
     return (part_inertia(d, h, "sun") + N * part_inertia(d, h, "planet") * w["planet_abs"] ** 2
             + J_orbit * w["carrier"] ** 2)

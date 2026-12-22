@@ -58,7 +58,7 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
     R2 = R1 + ("motor shaft",)
     R3 = R2 + ("encoder magnet",)
     F1 = S3 + R3
-    gear = ("housing", "cover", "ring", "carrier", "planet ", "pin ", "output ", "input ", "needle cage")
+    gear = ("housing", "cover", "ring", "carrier", "flange", "planet ", "pin ", "output ", "input ", "needle cage")
     F2 = F1 + gear + ("dowel pins",)
     F3 = F2 + ("encoder PCB", "rear cover")
     dz = (G.L * 1e3 + 2 * end_overhang(m)) + 10
@@ -93,13 +93,14 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      "Bond the diametric encoder magnet into the shaft end, 1 mm proud. Check the runout of the magnet bore "
                      "to the journal and balance the rotor to G2.5.", ("encoder magnet",), R3, -8),
         AssemblyStep("final assembly", "Rotor into stator",
-                     "Guide the rotor in from the rear in a fixture (the magnets pull it in): the journal passes through the "
-                     "clamp ring into the rear bearing. Support the bearing's inner ring from the front, through the stator "
+                     "Guide the rotor in from the rear in a fixture (the magnets pull it in): the sun teeth and the journal "
+                     f"pass through the clamp ring and the rear bearing (bore Ø{b['d']:g}, above the Ø{a.gearbox.planetary.gears.sun.da:.2f} "
+                     "tip of the teeth) until the journal reaches the bearing. Support the bearing's inner ring from the front, through the stator "
                      f"tube, and press the journal (k5) in until shoulder C seats on the inner ring. Fit {b['ring_shaft']} on the shaft from the front, through the stator "
                      "tube. The shaft now turns freely.", R3, F1, -dz),
         AssemblyStep("final assembly", "Motor onto the gear unit",
-                     f"Offer the motor to the gear unit's cover: the sun pinion meshes with the planets (turn the output "
-                     f"slightly), the journal enters the cover bearing. Fit the {w['screws']} cover screws "
+                     f"Offer the motor to the gear unit's cover: the sun teeth pass through the cover bearing and mesh with the "
+                     f"planets (turn the output slightly), the journal enters the cover bearing. Fit the {w['screws']} cover screws "
                      f"{w['screw']} × {w['screw_len']:g} crosswise at {h.fasteners['cover_screws'].split(', ')[-1]}. "
                      "First assembly: with an alignment mandrel through both bearing seats, drill and ream the two Ø3 H7 "
                      f"pin holes through the wall into the cover on Ø{w['pins']['pcd']:g}; then press in the "

@@ -16,7 +16,9 @@ __all__ = ['ACTUATOR_GEAR_OPTIONS', 'StackedLayout', 'ActuatorRequirements', 'Ac
 
 # %% ../../nbs/actuator/02_system.ipynb #51e97e96
 ACTUATOR_GEAR_OPTIONS = {"hub_joint": "integral", "carrier": "single",
-                         "part_materials": {"housing": "EN_AW_6082_T6"}}
+                         "part_materials": {"housing": "EN_AW_6082_T6"},
+                         # the rotor flange closes the motor end of the shaft: its bearings go on over the sun teeth
+                         "joint_options": {"bearings_over_sun": True}}
 
 
 @dataclass(frozen=True)

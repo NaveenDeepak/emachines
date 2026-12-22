@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- Two parts could not be assembled as drawn. **Carrier:** the output flange was cut on the hub, so the output bearings,
+  spacer, retaining ring and seal had no free end to go on from. The flange is now its own part (`flange`, sheet
+  `gears.flange_drawing`), pressed cold onto a spigot at the hub end (`gears.select_press_fit`, H6/s5 for the example)
+  with retaining compound; `design_housing` checks the press fit alone against K_A·T_c, with the compound against
+  S·K_A·T_c, and the bore stress (`FLANGE_SIGMA_ALLOW`). `segments(..., "flange")`, `part_mass`/`part_inertia`
+  ("flange"), the CAD part, the assembly section, the parts list and the review sheet include it; `drawings_of` and
+  `drawn_parts` leave it out for a shaft output. **Motor shaft:** the sun is cut on the shaft and the rotor flange
+  closes the other end, so both shaft bearings must go on over the teeth, which the 8 mm bores could not. New
+  `ComponentInputs.bearings_over_sun` (set by the actuator's gear options): the journals become the smallest standard
+  bearing bore above the sun's tip (10 mm, 61800 bearings, in the example), the teeth are shaped into a relief
+  groove in front of the journal (checked against the room to the cover bearing), and the stack-up reads the
+  bearing data by designation (`actuator.BEARING_DATA`). The assembly steps say how the teeth pass the bearings.
+
 ### Added
 - `emachines.actuator.assembly`: the stacked actuator as a buildable assembly, for an actuator with a designed
   outer-rotor motor. `stacked_assembly` lays out the parts that join the motor to the gear unit: a motor housing

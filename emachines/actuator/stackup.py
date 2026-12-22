@@ -16,8 +16,8 @@ from .system import ActuatorDesign
 from .assembly import StackedAssembly, stacked_assembly, actuator_info, _title_line, _spm
 
 # %% auto #0
-__all__ = ['BEARING_608', 'Link', 'Chain', 'StackUp', 'stackup', 'chain_markdown', 'stackup_markdown', 'plot_chain',
-           'stackup_drawing']
+__all__ = ['BEARING_608', 'BEARING_DATA', 'Link', 'Chain', 'StackUp', 'stackup', 'chain_markdown', 'stackup_markdown',
+           'plot_chain', 'stackup_drawing']
 
 # %% ../../nbs/actuator/06_stackup.ipynb #8f36d32d
 @dataclass(frozen=True)
@@ -121,6 +121,15 @@ def _ball_axial_play(Dw: float, dr: tuple[float, float], f: float = 0.52) -> tup
 
 BEARING_608: dict[str, Any] = {"Dw": 3.969, "dr": (0.002, 0.013), "D_tol": (0.0, -0.008), "B_tol": (0.0, -0.12),
                "misalignment": 10 / 60}   # ISO 5753-1 group N (d 6–10), ISO 492 class Normal, degrees (catalogue)
+# shaft bearings by designation: ball diameter Dw [mm] (thin-section 618: estimate), radial clearance group N
+# (ISO 5753-1: d ≤ 10: 2–13 µm, 10 < d ≤ 18: 3–18 µm), outside diameter and width tolerances (ISO 492 Normal), and
+# the misalignment the bearing tolerates [°] (thin-section bearings less than the 60/62 series)
+BEARING_DATA: dict[str, dict[str, Any]] = {
+    "608": BEARING_608,
+    "61800": {"Dw": 2.381, "dr": (0.002, 0.013), "D_tol": (0.0, -0.009), "B_tol": (0.0, -0.12), "misalignment": 5 / 60},
+    "61801": {"Dw": 2.381, "dr": (0.003, 0.018), "D_tol": (0.0, -0.009), "B_tol": (0.0, -0.12), "misalignment": 5 / 60},
+    "6000": {"Dw": 4.762, "dr": (0.002, 0.013), "D_tol": (0.0, -0.009), "B_tol": (0.0, -0.12), "misalignment": 10 / 60},
+    "6001": {"Dw": 4.762, "dr": (0.003, 0.018), "D_tol": (0.0, -0.009), "B_tol": (0.0, -0.12), "misalignment": 10 / 60}}
 
 # %% ../../nbs/actuator/06_stackup.ipynb #2d4e4bf0
 @dataclass(frozen=True)
@@ -167,7 +176,7 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
             spring: tuple[float, float] = (0.4, 1.3)) -> StackUp:
     """
     Tolerance stack-up of a stacked actuator from the tolerances on its part sheets (ACT-130 … 160, the motor's
-    MOT- sheets, the gear unit's cover) and the catalogue data of the 608 bearings. Limits: the rotor's eccentricity
+    MOT- sheets, the gear unit's cover) and the catalogue data of the shaft bearings (`BEARING_DATA`). Limits: the rotor's eccentricity
     to the stator stays within `ecc_rss` of the air gap statistically and `ecc_wc` in the worst case; the smallest
     air gap keeps `gap_min` of the nominal; axial running clearances keep `clearance` mm; the magnets' centre stays
     within ±`centring` mm of the stack's; the wave spring works between the heights in `spring` [mm].
@@ -183,7 +192,9 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
     z_r, z_f = sum(b["x"]) / 2, sum(hb["x"]) / 2
     span = z_f - z_r
     lam = ((asm.motor_z0 + L / 2) - z_r) / span
-    B = BEARING_608
+    if b["designation"] not in BEARING_DATA:
+        raise ValueError(f"no stack-up data for bearing {b['designation']}; add it to BEARING_DATA")
+    B = BEARING_DATA[b["designation"]]
     D_up, D_lo = iso286_limits(b["D"], "H7")
     e_seat = (0.0, (D_up - B["D_tol"][1]) / 2)                 # outer ring in its H7 seat
     e_play = (0.0, B["dr"][1] / 2)                             # radial internal clearance
@@ -204,7 +215,7 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
         Link(f"dowel pins Ø{pn['d']:g} m6 in the wall's reamed H7 holes", "ACT-130, ISO 8734", 0, pin, 0),
         Link(f"dowel pins Ø{pn['d']:g} m6 in the cover's reamed H7 holes", "gear cover, ISO 8734", 0, pin, 0),
     ), upper=span * math.tan(tilt),
-        purpose=f"misalignment of the two shaft bearings over their {span:.1f} mm span; the 608 tolerates "
+        purpose=f"misalignment of the two shaft bearings over their {span:.1f} mm span; the {b['designation']} tolerates "
                 f"{B['misalignment'] * 60:.0f}′ ({span * math.tan(tilt):.3f} mm)")
     # 2.–3. eccentricity of the magnets to the stator, and the smallest air gap
     fx = t.get("fixture")
@@ -375,7 +386,7 @@ def stackup_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
              f"Bearing span {su.span:.1f} mm; the magnets sit at {su.lever:.2f} of it from the rear bearing, so "
              "the bearings' eccentricities reach the air gap in that proportion.",
              "Tolerances from the part sheets ACT-130 to ACT-160, the motor's MOT sheets and the gear unit's cover; "
-             "608 bearings ISO 492 Normal, radial play ISO 5753-1 group N."]
+             f"{asm.bearing['designation']} bearings ISO 492 Normal, radial play ISO 5753-1 group N."]
     notes(sh, lines, info)
     title_block(sh, "Tolerance stack-up", 1.0, info, "stackup", "—", None, (_title_line(a, asm), "Designed with emachines.actuator"))
     setattr(sh.fig, "fai", [])

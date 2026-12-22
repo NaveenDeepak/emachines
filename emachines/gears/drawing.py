@@ -29,8 +29,8 @@ from .release import (DrawingInfo, SHEET_ORDER, flank_modifications, planet_phas
 from .housing import HousingDesign, design_housing, segments, part_mass, assembly_parts
 
 # %% auto #0
-__all__ = ['DRAWINGS', 'gear_drawing', 'pin_drawing', 'carrier_drawing', 'assembly_drawing', 'housing_drawing', 'cover_drawing',
-           'part_drawing', 'fai_list', 'write_fai', 'sheet_to_dxf', 'save_drawings']
+__all__ = ['DRAWINGS', 'gear_drawing', 'pin_drawing', 'carrier_drawing', 'flange_drawing', 'assembly_drawing', 'housing_drawing',
+           'cover_drawing', 'drawings_of', 'part_drawing', 'fai_list', 'write_fai', 'sheet_to_dxf', 'save_drawings']
 
 # %% ../../nbs/gears/08_drawing.ipynb #cd9bf2a4
 def _lim(dn: float, fit: str) -> str:
@@ -256,13 +256,21 @@ def _shaft_view(sh: _Sheet, d: PlanetaryDesign, cx: float, cy: float, s: float) 
     xs0, xt0, xt1 = -b / 2 - stub, -b / 2, b / 2
     rj, ra, rf, rr = dj / 2 * s, g.da / 2 * s, g.df / 2 * s, g.d / 2 * s
     cj = 0.3 * s
-    up_ = [[X(xs0), cy + rj - cj], [X(xs0) + cj, cy + rj], [X(xt0), cy + rj], [X(xt0), cy + ra - ch * s],
+    rel = hub.get("relief")
+    xj1 = xt0 - rel["L"] if rel else xt0                       # end of the journal (start of the relief groove)
+    step = ([[X(xj1), cy + rj], [X(xj1), cy + rel["d"] / 2 * s], [X(xt0), cy + rel["d"] / 2 * s]] if rel
+            else [[X(xt0), cy + rj]])
+    up_ = [[X(xs0), cy + rj - cj], [X(xs0) + cj, cy + rj]] + step + [[X(xt0), cy + ra - ch * s],
            [X(xt0) + ch * s, cy + ra], [X(xt1) - ch * s, cy + ra], [X(xt1), cy + ra - ch * s], [X(xt1), cy]]
     U = np.array(up_)
     sh.line(np.r_[[[X(xs0), cy]], U])
     sh.line(np.r_[[[X(xs0), cy]], U * [1, -1] + [0, 2 * cy]])
     sh.line([[X(xs0) + cj, cy - rj], [X(xs0) + cj, cy + rj]], lw=_THIN)
-    sh.line([[X(xt0), cy - rj], [X(xt0), cy + rj]], lw=_THIN)
+    sh.line([[X(xj1), cy - rj], [X(xj1), cy + rj]], lw=_THIN)
+    if rel:
+        sh.dim([X(xj1), cy - rj], [X(xt0), cy - rj], f"{rel['L']:g} +0.2/0", (0, -(ra - rj) - 18))
+        sh.leader([X((xj1 + xt0) / 2), cy + rel["d"] / 2 * s], [X(xj1) - 10, cy + ra + 26],
+                  f"relief Ø{rel['d']:g} max; {rel['method']}", ha="right")
     for sg in (1, -1):
         sh.line([[X(xt0), cy + sg * rf], [X(xt1), cy + sg * rf]], lw=_THIN, ls="--")
         sh.chain([[X(xt0) - 2, cy + sg * rr], [X(xt1) + 2, cy + sg * rr]])
@@ -643,7 +651,8 @@ def _carrier_front(sh: _Sheet, d: PlanetaryDesign, cx: float, cy: float, s: floa
 def _carrier_section(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, cx: float, cy: float, s: float) -> float:
     """
     Section A–A on the vertical centre line, axis horizontal: plate(s), pin hole at the top, posts where cut, and the
-    output hub with its bearing seats, retaining ring groove, seal counterface and flange (or shaft). Returns the lowest y.
+    output hub with its bearing seats, retaining ring groove, seal counterface and flange spigot (or shaft). Returns the
+    lowest y.
     """
     c, g = d.components, d.gears
     N = g.n_planets
@@ -685,23 +694,13 @@ def _carrier_section(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, cx: float
         sh.ax.add_patch(Rectangle((X(gx0), Y(ob["groove"][0] / 2, sg) if sg > 0 else Y(ob["d"] / 2, -1)),
                                   (gx1 - gx0) * s, (ob["d"] - ob["groove"][0]) / 2 * s, fc="white", ec="k", lw=_INK))
     x_out = o["x1"]
-    if o["type"] == "flange":
-        rp, dp = o["pilot_d"] / 2, o["pilot_depth"]
-        for sg in (1, -1):
-            sh.line([[X(x_out), Y(rp, sg)], [X(x_out - dp), Y(rp, sg)], [X(x_out - dp), cy]])
-        rbc = o["bolt_circle"] / 2
-        dt = float(o["thread"][1:])
-        for sg in (1,):
-            for r_ in (rbc - dt / 2, rbc + dt / 2):
-                sh.line([[X(x_out), Y(r_, sg)], [X(x_out - o["thread_depth"]), Y(r_, sg)]], lw=_INK)
-            for r_ in (rbc - 0.42 * dt, rbc + 0.42 * dt):
-                sh.line([[X(x_out), Y(r_, sg)], [X(x_out - o["drill_depth"]), Y(r_, sg)]], lw=_THIN)
-            sh.chain([[X(x_out - o["drill_depth"]) - 2, Y(rbc, sg)], [X(x_out) + 2, Y(rbc, sg)]])
-        sh.leader([X(x_out), Y(rbc + dt / 2, 1)], [X(x_out) + 10, Y(o["D_f"] / 2, 1) + 10],
-                  f"{o['bolts']} × {o['thread']}-6H ↧{o['thread_depth']:g} EQS on Ø{o['bolt_circle']:g}", char=True)
-        sh.dim([X(x_out), Y(rp, -1)], [X(x_out), Y(rp, 1)], _lim(o["pilot_d"], "H7"), (8, 0))
-        sh.dim([X(o["x0"]), Y(o["D_f"] / 2, -1)], [X(o["x0"]), Y(o["D_f"] / 2, 1)], f"Ø{o['D_f']:g}", (-4, 0))
-        sh.dim([X(x_out - dp), Y(rp * 0.4, -1)], [X(x_out), Y(rp * 0.4, -1)], f"{dp:g} +0.1/0", (0, -(rp * 0.6) * s - 4))
+    if o["type"] == "flange":                      # spigot for the pressed-on output flange (its own sheet)
+        x_out = o["x0"] + o["spigot_len"]
+        rs = o["spigot_d"] / 2
+        sh.dim([X(x_out), Y(rs, -1)], [X(x_out), Y(rs, 1)], _lim(o["spigot_d"], o["press"]["shaft"]), (8, 0))
+        sh.dim([X(o["x0"]), Y(rs, 1)], [X(x_out), Y(rs, 1)], f"{o['spigot_len']:g} ±0.1", (0, 8))
+        sh.leader([X(x_out - 1.0), Y(rs * 0.6, -1)], [X(x_out) + 14, Y(rs, -1) - 26],
+                  "spigot for the output flange (pressed on)", char=False)
     else:
         sh.dim([X(x_out), Y(o["d"] / 2, -1)], [X(x_out), Y(o["d"] / 2, 1)], _lim(o["d"], o["fit"]), (8, 0))
         if "key_b" in o:
@@ -732,7 +731,7 @@ def _carrier_section(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, cx: float
     sh.surf([X(bx), Y(ob["d"] / 2, 1)], [X(bx) - 4, Y(ob["d"] / 2, 1) + 22], "Ra 0.4")
     sh.surf([X(sx_), Y(so["size"][0] / 2, 1)], [X(sx_) + 1, Y(ob["d"] / 2, 1) + 30], "Ra 0.4 plunge ground")
     if o["type"] == "flange":
-        sh.surf([X(x_out), Y((rp + rbc) / 2, -1) - 0.0], [X(x_out) + 4, Y(o["D_f"] / 2, -1) - 6], "Ra 1.6")
+        sh.surf([X((o["x0"] + x_out) / 2), Y(o["spigot_d"] / 2, -1)], [X(x_out) + 4, Y(o["spigot_d"] / 2, -1) - 10], "Ra 0.8")
     # datums and frames
     sh.datum([X(bx), Y(ob["d"] / 2, -1)], "A", (0, -1), 7)
     sh.datum([X(p1), Y((Rp + ob["hub_shoulder_d"] / 2) / 2, 1)], "B", (1, 0), 5)
@@ -742,8 +741,8 @@ def _carrier_section(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, cx: float
              (["perpendicularity", "0.010", "A"], "face B"),
              (["perpendicularity", "Ø0.010", "B"], "pin holes")]
     if o["type"] == "flange":
-        items += [(["total_runout", "0.010", "A"], "flange face"), (["coaxiality", "Ø0.010", "A"], "pilot"),
-                  (["position", "Ø0.10", "A", "B"], "tapped holes")]
+        items += [(["runout", "0.008", "A"], "flange spigot"),
+                  (["cylindricity", f"{max(round(it_grade(o['spigot_d'], 5) / 2, 3), 0.002):.3f}"], "flange spigot")]
     else:
         items += [(["runout", "0.008", "A"], "output shaft")]
     y = _frames(sh, X(x_lo) - 2, yl - 26, items)
@@ -759,7 +758,7 @@ def carrier_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Hous
     sh = _Sheet(info)
     Rp = c.carrier["plate_d"] / 2
     st = _stack(d)
-    L = h.output["x1"] - st["plates"][0][0]
+    L = (h.output["x0"] + h.output["spigot_len"] if h.output["type"] == "flange" else h.output["x1"]) - st["plates"][0][0]
     s = _scale_for(2 * Rp + 10 + L, 2 * Rp + 40, 240, 150)
     cy = 287 - 15 - (Rp + 9) * s
     fx = 30 + 48 + Rp * s
@@ -777,7 +776,9 @@ def carrier_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Hous
             ("Output bearings", f"2 × {ob['designation']} on Ø{ob['d']:g} k5 (datum A), spacing {ob['spacing']:g} mm; "
                                 f"{ob['spacer']}; {ob['retaining_ring']}"),
             ("Seal counterface", f"Ø{h.seals['output']['size'][0]:g} h11: {h.seals['output']['counterface']}"),
-            ("Output", o["text"] + "; " + o["finish"]),
+            ("Output", (f"spigot Ø{o['spigot_d']:g} {o['press']['shaft']} × {o['spigot_len']:g} for the output flange "
+                        f"{info.part_number('flange')} ({o['press']['fit']}, pressed cold with retaining compound)")
+                       if o["type"] == "flange" else o["text"] + "; " + o["finish"]),
             ("Output torque", f"{d.rating.T_carrier:.1f} N·m rated, K_A {d.req.K_A:g}"),
             ("Material", d.req.part_material("carrier").text())]
     if not single:
@@ -792,8 +793,94 @@ def carrier_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Hous
                 "Pins pressed in from the input side; support the plate on face B while pressing.",
                 f"Output bearings: inner rings k5 on the hub, pressed against the shoulder; fit the spacer and the "
                 f"{ob['retaining_ring']}; axial play of the pair 0.02–0.10 mm."] + inspection_notes(d, "carrier"), info)
-    _title(sh, "Planet carrier with output " + o["type"], d, s, info, "carrier", mat.name + ", " + mat.standard,
+    _title(sh, "Planet carrier with output " + ("hub" if o["type"] == "flange" else "shaft"), d, s, info, "carrier",
+           mat.name + ", " + mat.standard,
            part_mass(d, h, "carrier"))
+    setattr(sh.fig, "fai", sh.chars)
+    return sh.fig
+
+
+def flange_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: HousingDesign | None = None) -> Figure:
+    """A3 part drawing of the output flange, pressed onto the carrier hub spigot: front view with the tapped holes
+    and section A–A."""
+    info = info or DrawingInfo()
+    h = h or design_housing(d)
+    o = h.output
+    if o["type"] != "flange":
+        raise ValueError("the design has an output shaft, no flange")
+    pr = o["press"]
+    sh = _Sheet(info)
+    Rf, rb, tf = o["D_f"] / 2, o["spigot_d"] / 2, o["t_f"]
+    rp, dp, rbc = o["pilot_d"] / 2, o["pilot_depth"], o["bolt_circle"] / 2
+    dt = float(o["thread"][1:])
+    s = _scale_for(2 * Rf + 40 + tf, 2 * Rf + 20, 230, 140)
+    cy = 287 - 30 - Rf * s
+    # front view (output side)
+    fx = 30 + 30 + Rf * s
+    sh.circle((fx, cy), Rf * s); sh.circle((fx, cy), rb * s); sh.circle((fx, cy), rp * s)
+    sh.chain_circle((fx, cy), rbc * s)
+    for k in range(o["bolts"]):
+        a = math.pi / 2 + math.pi / o["bolts"] + 2 * math.pi * k / o["bolts"]
+        p = (fx + rbc * s * math.cos(a), cy + rbc * s * math.sin(a))
+        sh.circle(p, 0.42 * dt * s); sh.circle(p, dt / 2 * s, lw=_THIN, ls=(0, (2, 1)))
+    sh.cross((fx, cy), Rf * s + 4)
+    sh.leader((fx + rbc * s * math.cos(math.pi / 4), cy + rbc * s * math.sin(math.pi / 4)), (fx + Rf * s + 4, cy + Rf * s + 6),
+              f"{o['bolts']} × {o['thread']}-6H ↧{o['thread_depth']:g} EQS on Ø{o['bolt_circle']:g}", char=True)
+    sh.frame(fx - Rf * s, cy - Rf * s - 12, ["position", "Ø0.10", "A", "B"])
+    sh.text(fx - Rf * s, cy - Rf * s - 14, "tapped holes", size=2.0)
+    sh.text(fx, cy - Rf * s - 22, "Front view (output side)", size=3.0, ha="center")
+    # section A–A: axis horizontal, seating face B on the left (x0), output face on the right
+    x0 = fx + Rf * s + 45
+    X = lambda x: x0 + (x - o["x0"]) * s
+    Y = lambda r, sg=1: cy + sg * r * s
+    for sg in (1, -1):
+        P = np.array([[X(o["x0"]), Y(rb, sg)], [X(o["x1"] - dp), Y(rb, sg)], [X(o["x1"] - dp), Y(rp, sg)],
+                      [X(o["x1"]), Y(rp, sg)], [X(o["x1"]), Y(Rf, sg)], [X(o["x0"]), Y(Rf, sg)]])
+        sh.poly(P); sh.hatch(P)
+    sh.ax.add_patch(Rectangle((X(o["x1"] - o["drill_depth"]), Y(rbc - 0.42 * dt)), o["drill_depth"] * s, 0.84 * dt * s,
+                              fc="white", ec="none", zorder=1.5))
+    for r_ in (rbc - dt / 2, rbc + dt / 2):                      # tapped hole at the top (thread)
+        sh.line([[X(o["x1"]), Y(r_)], [X(o["x1"] - o["thread_depth"]), Y(r_)]], lw=_INK)
+    for r_ in (rbc - 0.42 * dt, rbc + 0.42 * dt):               # tap drill
+        sh.line([[X(o["x1"]), Y(r_)], [X(o["x1"] - o["drill_depth"]), Y(r_)]], lw=_THIN)
+    sh.chain([[X(o["x0"]) - 6, cy], [X(o["x1"]) + 6, cy]])
+    sh.chain([[X(o["x1"] - o["drill_depth"]) - 2, Y(rbc)], [X(o["x1"]) + 2, Y(rbc)]])
+    hole, shaft = pr["hole"], pr["shaft"]
+    sh.dim([X(o["x0"] + 1.0), Y(rb, -1)], [X(o["x0"] + 1.0), Y(rb, 1)], _lim(o["spigot_d"], hole), (0, 0))
+    sh.dim([X(o["x1"]), Y(rp, -1)], [X(o["x1"]), Y(rp, 1)], _lim(o["pilot_d"], o["pilot_fit"]), (10, 0))
+    sh.dim([X(o["x0"]), Y(Rf, -1)], [X(o["x0"]), Y(Rf, 1)], f"Ø{o['D_f']:g} h11", (-8, 0))
+    sh.dim([X(o["x0"]), Y(Rf, -1)], [X(o["x1"]), Y(Rf, -1)], f"{tf:g} ±0.05", (0, -8))
+    sh.dim([X(o["x1"] - dp), Y(Rf, -1)], [X(o["x1"]), Y(Rf, -1)], f"{dp:g} +0.1/0", (0, -16))
+    sh.surf([X(o["x0"] + tf * 0.4), Y(rb, 1)], [X(o["x0"] + tf * 0.4) - 6, Y(rb, 1) + 10], "Ra 0.8")
+    sh.surf([X(o["x1"]), Y((rp + Rf) / 2, -1)], [X(o["x1"]) + 6, Y(Rf, -1) - 4], "Ra 1.6")
+    sh.datum([X(o["x0"] + tf * 0.6), Y(rb, -1)], "A", (0, 1), 5)
+    sh.datum([X(o["x0"]), Y((rb + Rf) / 2, 1)], "B", (-1, 0), 5)
+    y = _frames(sh, X(o["x0"]) - 2, Y(Rf, -1) - 26,
+                [(["perpendicularity", "0.010", "A"], "face B (seats on the hub step)"),
+                 (["total_runout", "0.010", "A"], "output face"), (["coaxiality", "Ø0.010", "A"], "pilot"),
+                 (["cylindricity", f"{max(round(it_grade(o['spigot_d'], 5) / 2, 3), 0.002):.3f}"], "bore")])
+    sh.text((X(o["x0"]) + X(o["x1"])) / 2, y - 2, "Section A–A", size=3.0, ha="center")
+    d_lo, d_hi = pr["delta"]
+    rows = [("Outside diameter", f"Ø{o['D_f']:g} h11"), ("Thickness", f"{tf:g} mm"),
+            ("Bore", f"{_lim(o['spigot_d'], hole)} (datum A), on the hub spigot Ø{o['spigot_d']:g} {shaft}"),
+            ("Joint", f"{pr['fit']}, {o['spigot_len']:g} mm long; interference {d_lo * 1000:.0f}–{d_hi * 1000:.0f} µm after smoothing; "
+                      f"p {pr['p'][0]:.0f}–{pr['p'][1]:.0f} MPa"),
+            ("Joint torque", f"press fit {pr['T_press']:.1f} N·m (≥ K_A·T_c = {d.req.K_A * abs(d.rating.T_carrier):.1f}); "
+                             f"with retaining compound {pr['T_press'] + pr['T_compound']:.1f} N·m"),
+            ("Bore stress", f"{pr['sigma']:.0f} MPa at the largest interference"),
+            ("Output", o["text"] + "; " + o["finish"]),
+            ("Material", d.req.part_material("flange").text())]
+    _table(sh, "FLANGE DATA", rows, (35.0, 90.0), (20, 55))
+    mat = d.req.part_material("flange")
+    _notes(sh, [f"Material: {mat.text()}.",
+                "Turn the bore, face B, the pilot and the output face in one clamping; ream or fine-bore the bore to "
+                f"{hole}; no chamfer larger than 0.3 × 15° lead-in at face B.",
+                "Assembly: after the output bearings, spacer, retaining ring and seal are on the hub, clean both joint "
+                "surfaces, wet them with anaerobic retaining compound (ISO 10123, shear ≥ 25 N/mm²) and press the flange "
+                "on cold with a guided ram until face B seats on the hub step; support the carrier plate, not the bearings.",
+                f"After pressing: output face total runout ≤ 0.010 to the bearing seats; cure 24 h before load."]
+           + inspection_notes(d, "flange"), info)
+    _title(sh, "Output flange", d, s, info, "flange", mat.name + ", " + mat.standard, part_mass(d, h, "flange"))
     setattr(sh.fig, "fai", sh.chars)
     return sh.fig
 
@@ -910,7 +997,12 @@ def _asm_section(sh: _Sheet, d: PlanetaryDesign, x_in: float, cy: float, s: floa
         if hub["joint"] == "integral":
             sh.poly(rect(xg0, xg1, 0, g.sun.da / 2, sg), lw=_INK)
             sh.line([[X(xg0), Y(g.sun.df / 2, sg)], [X(xg1), Y(g.sun.df / 2, sg)]], lw=_THIN, ls="--")
-            sh.poly(rect(xg0 - stub, xg0, 0, sd, sg), lw=_INK)
+            rel, rj = hub.get("relief"), hub.get("journal_d", hub["shaft_d"]) / 2
+            if rel:
+                sh.poly(rect(xg0 - rel["L"], xg0, 0, rel["d"] / 2, sg), lw=_INK)
+                sh.poly(rect(xg0 - stub, xg0 - rel["L"], 0, rj, sg), lw=_INK)
+            else:
+                sh.poly(rect(xg0 - stub, xg0, 0, sd, sg), lw=_INK)
         else:
             P = rect(xg0, xg1, sd, g.sun.df / 2, sg); sh.poly(P); sh.hatch(P, "////")
             sh.poly(rect(xg0, xg1, g.sun.df / 2, g.sun.da / 2, sg), lw=_INK)
@@ -940,6 +1032,12 @@ def _asm_housing(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, x_in: float, 
         for x0, x1, _, ro in hub:
             prof += [[X(x0), Y(ro, sg)], [X(x1), Y(ro, sg)]]
         sh.line([[X(hub[0][0]), cy]] + prof + [[X(hub[-1][1]), cy]])
+        if h.output["type"] == "flange":                           # output flange, pressed on the spigot
+            o = h.output
+            P = np.array([[X(o["x0"]), Y(o["spigot_d"] / 2, sg)], [X(o["x1"] - o["pilot_depth"]), Y(o["spigot_d"] / 2, sg)],
+                          [X(o["x1"] - o["pilot_depth"]), Y(o["pilot_d"] / 2, sg)], [X(o["x1"]), Y(o["pilot_d"] / 2, sg)],
+                          [X(o["x1"]), Y(o["D_f"] / 2, sg)], [X(o["x0"]), Y(o["D_f"] / 2, sg)]])
+            sh.poly(P, lw=_THIN); sh.hatch(P, "\\\\")
         for xb in (ob["x1"], ob["x2"]):                           # output bearings (ISO 8826-1 simplified)
             P = rect(xb[0], xb[1], ob["d"] / 2, ob["D"] / 2, sg)
             sh.poly(P, lw=_THIN, fc="white"); sh.line([P[0], P[2]], lw=_THIN); sh.line([P[1], P[3]], lw=_THIN)
@@ -977,6 +1075,9 @@ def _asm_housing(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, x_in: float, 
     if cover_screw:
         pts.setdefault("Cover screw", (X(x_h - 0.45 * dt), Y(r_s, 1)))
     pts["Carrier"] = pts.get("Carrier", (X(hub[1][0] + 2), Y(hub[1][3] * 0.5, 1)))
+    if h.output["type"] == "flange":
+        o = h.output
+        pts.setdefault("Output flange", (X((o["x0"] + o["x1"]) / 2), Y((o["pilot_d"] + o["D_f"]) / 4, -1)))
 
 
 def assembly_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: HousingDesign | None = None) -> Figure:
@@ -1242,12 +1343,18 @@ def cover_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Housin
 DRAWINGS = SHEET_ORDER
 
 
+def drawings_of(h: HousingDesign) -> tuple[str, ...]:
+    "The sheets of a design: `DRAWINGS` without the flange sheet when the output is a shaft."
+    return tuple(p for p in DRAWINGS if p != "flange" or h.output["type"] == "flange")
+
+
 def part_drawing(d: PlanetaryDesign, part: str, info: DrawingInfo | None = None, h: HousingDesign | None = None) -> Figure:
-    "The A3 drawing of one sheet of `DRAWINGS`: 'assembly', 'sun', 'planet', 'ring', 'pin', 'carrier', 'housing' or 'cover'."
+    """The A3 drawing of one sheet of `DRAWINGS`: 'assembly', 'sun', 'planet', 'ring', 'pin', 'carrier', 'housing',
+    'cover' or (flange output) 'flange'."""
     if part in _GEARS:
         return gear_drawing(d, part, info, h)
     makers = {"assembly": assembly_drawing, "pin": pin_drawing, "carrier": carrier_drawing,
-              "housing": housing_drawing, "cover": cover_drawing}
+              "housing": housing_drawing, "cover": cover_drawing, "flange": flange_drawing}
     if part not in makers:
         raise ValueError(f"part must be one of {DRAWINGS}")
     return makers[part](d, info, h)
@@ -1271,7 +1378,7 @@ def sheet_to_dxf(fig: Figure, path: str) -> str:
 def save_drawings(d: PlanetaryDesign, folder: str, formats: tuple[str, ...] = ("pdf",), combined: bool = True,
                   info: DrawingInfo | None = None, fai: bool = True) -> list[str]:
     """
-    Write every drawing of `DRAWINGS` into `folder` as `<part>_drawing.<fmt>` for each format ('pdf', 'svg', 'png',
+    Write every drawing of the design (`drawings_of`) into `folder` as `<part>_drawing.<fmt>` for each format ('pdf', 'svg', 'png',
     'dxf'), if `combined` all sheets in one multi-page `planetary_drawings.pdf`, and if `fai` the first-article
     inspection templates `fai_<part>.csv`; returns the file paths.
     """
@@ -1279,7 +1386,7 @@ def save_drawings(d: PlanetaryDesign, folder: str, formats: tuple[str, ...] = ("
     info = info or DrawingInfo()
     h = design_housing(d)
     out = []
-    figs = [(p, part_drawing(d, p, info, h)) for p in DRAWINGS]
+    figs = [(p, part_drawing(d, p, info, h)) for p in drawings_of(h)]
     for p, fig in figs:
         for fmt in formats:
             out.append(os.path.join(folder, f"{p}_drawing.{fmt}"))
