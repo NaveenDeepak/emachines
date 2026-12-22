@@ -65,6 +65,9 @@ from emachines.actuator.stackup import (
     stackup_markdown,
     plot_chain,
     stackup_drawing,
+    monte_carlo,
+    mc_range,
+    plot_chain_section,
 )
 from emachines.actuator.process import (
     AssemblyStep,
@@ -123,6 +126,9 @@ __all__ = [
     'stackup_markdown',
     'plot_chain',
     'stackup_drawing',
+    'monte_carlo',
+    'mc_range',
+    'plot_chain_section',
     'AssemblyStep',
     'assembly_steps',
     'StepRenderer',

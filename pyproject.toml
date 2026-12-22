@@ -38,6 +38,7 @@ dependencies = [
 dev = [
     "nbdev==3.3.2",
     "execnb<0.4",
+    "fastcore<2.3.29",  # 2.3.29 dropped fastcore.nbio._dict2obj, which execnb 0.3.x imports
     "jupyter",
     "ezdxf>=1.1",
 ]
@@ -51,6 +52,8 @@ fe = [
 ]
 docs = [
     "nbdev==3.3.2",
+    "execnb<0.4",
+    "fastcore<2.3.29",
     "quarto",
 ]
 
