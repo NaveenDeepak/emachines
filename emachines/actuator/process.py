@@ -65,10 +65,12 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
     return [
         AssemblyStep("stator sub-assembly", "Motor housing",
                      f"Start from the motor housing {info.part_number('motor_housing')}: check the stator seat "
-                     f"Ø{2 * asm.tube['r_out']:.2f} g6 and the bearing seat Ø{b['D']:g} H7, clean and degrease.", S0, S0),
+                     f"Ø{2 * asm.tube['r_out']:.2f} {asm.tube['seat_fit']} and the bearing seat Ø{b['D']:g} H7, clean and degrease.", S0, S0),
         AssemblyStep("stator sub-assembly", "Wound stator onto the stator tube",
                      f"Apply retaining compound to the seat and slide the wound stator ({mi.part_number('stator')} with "
-                     f"{G.Q} coils) from the rear onto the tube, against the collar, leads towards the front wall.",
+                     f"{G.Q} coils) from the rear onto the tube, against the collar, leads towards the front wall. Before the "
+                     "compound sets, centre the stack in the fixture (mandrel expanded in the bearing seat, collet closed on "
+                     "the stator OD) and leave it there until the compound has cured. No heating.",
                      ("stator stack", "coil "), S1, -dz),
         AssemblyStep("stator sub-assembly", "Rear bearing",
                      f"Press the {b['designation']}-2Z from the front, through the stator tube, into the web against its "
@@ -84,7 +86,8 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      f"Bond the {G.P} magnets into the rotor cup with alternate polarity as the motor set "
                      f"{mi.part_number('motor')}; cure.", R1, R1),
         AssemblyStep("rotor sub-assembly", "Rotor cup onto the shaft",
-                     f"Bolt the cup to the shaft's rotor flange: spigot Ø{asm.shaft['spigot']['d']:g} g6 in the hub bore, "
+                     f"Press the cup onto the spigot Ø{asm.shaft['spigot']['d']:g} {asm.shaft['spigot']['fit']} (hub bore H7, cold, "
+                     f"shaft supported at the flange), then bolt it to the rotor flange: "
                      f"{asm.cup.n_bolts} × M3 from the rear with thread locker, 1.3 N·m.", ("motor shaft",), R2, 25),
         AssemblyStep("rotor sub-assembly", "Encoder magnet; balance",
                      "Bond the diametric encoder magnet into the shaft end, 1 mm proud. Check the runout of the magnet bore "

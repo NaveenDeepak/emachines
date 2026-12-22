@@ -556,7 +556,7 @@ def rotor_drawing(m: SPMMotor, info: DrawingInfo | None = None, cup: RotorCup | 
     sh.datum((X(0), Y((cup.r_seat + cup.r_stop) / 2, -1)), "B", direction=(1, -0.6), length=6)
     # GD&T and surfaces
     xf = X(z_hi) + 30
-    _fcf(sh, (X(z_hi * 0.8), Y(cup.r_seat, 1)), (xf, cy + R * s * 0.55), ["runout", "0.03", "A"])
+    _fcf(sh, (X(z_hi * 0.8), Y(cup.r_seat, 1)), (xf, cy + R * s * 0.55), ["runout", "0.02", "A"])
     _fcf(sh, (X(0), Y((cup.r_seat + cup.r_stop) / 2, 1)), (xf, cy + R * s * 0.55 - 8), ["perpendicularity", "0.02", "A"])
     _fcf(sh, (X(z_hi * 0.4), Y(R if outer else cup.r_seat, -1)), (xf, cy - R * s * 0.55), ["runout", "0.05", "A"])
     sh.surf((X(z_hi * 0.3), Y(cup.r_seat, 1)), (X(z_hi * 0.3) + 4, Y(cup.r_seat, 1) - 10 if outer else Y(cup.r_seat, 1) + 4), "Ra 1.6")
