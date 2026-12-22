@@ -491,7 +491,8 @@ def plot_chain_section(a: ActuatorDesign, c: Chain, asm: StackedAssembly | None 
         need = 9.0 * len(sel)
         if need > x1 - x0 - 10:
             x0, x1 = (x0 + x1) / 2 - need / 2 - 5, (x0 + x1) / 2 + need / 2 + 5
-        xs = np.linspace(x0 + 5, x1 - 5, len(sel) + 2)[1:-1] if len(sel) > 1 else [X(sel[0][1].at[0])]
+        xs: list[float] = ([float(v) for v in np.linspace(x0 + 5, x1 - 5, len(sel) + 2)[1:-1]] if len(sel) > 1
+                              else [X(sel[0][1].at[0])])
         y_lab = cy + half * (r_top * s + ((len(axial) + 1) * row if half > 0 else row))
         for (i, l), xl in zip(sel, xs):
             z, r = l.at
