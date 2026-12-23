@@ -15,8 +15,9 @@ from .design import PlanetaryDesign, parts_list
 
 # %% auto #0
 __all__ = ['FLANGE_SIGMA_ALLOW', 'FLANGE_TAU_COMPOUND', 'BALL_BEARINGS', 'DIN471', 'DIN472', 'SHAFT_SEALS', 'ISO4762_LENGTHS',
-           'CROSSED_ROLLER_BEARINGS', 'ISO10642_LENGTHS', 'CSK_HEAD', 'FACE_WEB', 'FACE_FS_MIN', 'HousingDesign',
-           'design_housing', 'segments', 'part_mass', 'assembly_parts', 'part_inertia', 'input_inertia']
+           'CROSSED_ROLLER_BEARINGS', 'ISO10642_LENGTHS', 'CSK_HEAD', 'FACE_LIP', 'CROSSED_ROLLER_BEARINGS_RB',
+           'FACE_WEB', 'FACE_FS_MIN', 'HousingDesign', 'design_housing', 'segments', 'part_mass', 'assembly_parts',
+           'part_inertia', 'input_inertia']
 
 # %% ../../nbs/gears/10_housing.ipynb #3edd5f41
 FLANGE_SIGMA_ALLOW = 650.0     # equivalent stress at the output flange bore [MPa], 42CrMo4+QT (Rp0.2 ≥ 750 at this section)
@@ -65,6 +66,13 @@ CROSSED_ROLLER_BEARINGS = [   # THK RA series (separable outer ring), all B = 8 
 
 ISO10642_LENGTHS = (6, 8, 10, 12, 16, 20, 25, 30, 35, 40)          # countersunk socket screws
 CSK_HEAD = {"M2.5": 5.0, "M3": 6.0, "M4": 8.0, "M5": 10.0, "M6": 12.0}   # ISO 10642 head diameter [mm]
+FACE_LIP = 2.0                 # housing lip in front of the carrier plate that holds a small (inner-ring) bearing [mm]
+CROSSED_ROLLER_BEARINGS_RB = [  # THK RB: (name, d, D, d_p, B, d_s max, D_h min, C [kN], C0 [kN], mass [kg]); d_p = (d_s + D_h)/2
+    ("RB2008", 20, 36, 27.0, 8, 23.5, 30.5, 3.23, 3.10, 0.04), ("RB2508", 25, 41, 32.0, 8, 28.5, 35.5, 3.63, 3.83, 0.05),
+    ("RB3010", 30, 55, 42.0, 10, 37.0, 47.0, 7.35, 8.36, 0.12), ("RB3510", 35, 60, 46.25, 10, 41.0, 51.5, 7.64, 9.12, 0.13),
+    ("RB4010", 40, 65, 52.5, 10, 47.5, 57.5, 8.33, 10.6, 0.16), ("RB4510", 45, 70, 56.25, 10, 51.0, 61.5, 8.62, 11.3, 0.17),
+    ("RB5013", 50, 80, 64.7, 13, 57.4, 72.0, 16.7, 20.9, 0.27),
+]
 FACE_WEB = 2.0                 # web that closes the sun clearance bore of the output plate (face output) [mm]
 FACE_FS_MIN = 2.0              # static safety of the crossed-roller bearing (THK: 1–2 normal, ≥ 2 with shock)
 
@@ -144,13 +152,19 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
         F_r, F_a, M_o = req.output_radial_load, req.output_axial_load, req.output_moment
         p1 = st["plates"][-1][1]
         clear = 2 * r_clear
+        if req.face_ring not in ("inner", "outer"):
+            raise ValueError("face_ring must be 'inner' or 'outer'")
+        inner = req.face_ring == "inner"
+        pin_in = c.carrier["pin_circle_d"] - c.pin["d"]                       # pin holes' inner envelope
         d_x = float(math.ceil(c.carrier["pin_circle_d"] + c.pin["d"] + 1.0))      # extension bore: pin holes stay open (0.5 mm)
         face = None
         # the housing shoulder holds the outer ring only: its bore D_sh clears the carrier plate and the inner ring
         # (D_sh ≥ D_h min) and leaves 0.75 mm of the outer ring face (D_sh ≤ D − 1.5)
-        sh_d = lambda b: max(clear, float(math.ceil(b[6] + 0.5)))
-        cr_all = sorted(CROSSED_ROLLER_BEARINGS, key=lambda b: b[2])
-        fitting = [b for b in cr_all if b[2] >= sh_d(b) + 1.5]
+        # inner ring: the carrier ring lies inside the pin holes (0.5 mm), the bearing on a lip of the housing in front
+        # of the carrier plate; the smallest bearing that carries the loads, with wall for the output threads
+        sh_d = (lambda b: float(math.ceil(b[6] + 0.5))) if inner else (lambda b: max(clear, float(math.ceil(b[6] + 0.5))))
+        cr_all = sorted(CROSSED_ROLLER_BEARINGS_RB if inner else CROSSED_ROLLER_BEARINGS, key=lambda b: b[2])
+        fitting = [b for b in cr_all if b[2] >= sh_d(b) + 1.5 and (not inner or b[1] <= pin_in - 2.5)]
         if not cr_all:
             raise ValueError("no crossed-roller bearing catalogue")
         for cr in (fitting or cr_all[-1:]):
@@ -159,6 +173,17 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
             for bolt in ("M3", "M4", "M5", "M6"):
                 F_M, M_A, d_hole = BOLTS_88[bolt]
                 dt = float(bolt[1:])
+                if inner:
+                    d_x = float(math.floor(d_b - 2 * (0.8 * dt + 3.0)))
+                    if d_x < 8.0:
+                        continue
+                    lev = B / 2 + 0.5 + max(4.0, math.ceil(dt + 1.0))
+                    Mi = M_o + F_r * lev / 1000
+                    Fq = F_r + 2 * Mi * 1000 / d_p
+                    Pi = (Fq + 0.45 * F_a) if F_a <= 1.5 * Fq else 0.67 * (Fq + F_a)
+                    Li = (C * 1000 / Pi) ** (10 / 3) * 1e6 / (60 * max(n_c, 1e-9)) if Pi > 0 else math.inf
+                    if Li < req.life_h or C0 * 1000 / max(Fq + 0.44 * F_a, 1e-9) < FACE_FS_MIN:
+                        break                                 # this bearing is too small: try the next
                 D_bc = round((d_b + d_x) / 2 * 2) / 2
                 if (d_b - d_x) / 2 < 0.8 * dt + 3.0:
                     continue                                  # extension wall too thin for the thread
@@ -176,6 +201,8 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
             cr = (fitting or cr_all[-1:])[-1]
             name, d_b, D_b, d_p, B, ds_max, Dh_min, C, C0, m_b = cr
             bolt, n, dt = "M6", 8, 6.0
+            if inner:
+                d_x = float(max(8.0, math.floor(d_b - 2 * (0.8 * dt + 3.0))))
             F_M, M_A, d_hole = BOLTS_88[bolt]
             D_bc = round((d_b + d_x) / 2 * 2) / 2
             face = (cr, float(math.floor(min(ds_max, Dh_min - 2.0))), bolt, n, D_bc, dt, F_M, M_A, d_hole,
@@ -185,10 +212,11 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
         D_h = float(max(D_h, math.ceil(D_b + 10.0)))              # wall for the retainer screws round the bearing seat
         wall = (D_h - ring_od) / 2
         t_p = float(max(4.0, math.ceil(dt + 1.0)))
-        b0 = p1 + 0.5
+        lip_x0 = p1 + 0.5
+        b0 = lip_x0 + (FACE_LIP if inner else 0.0)
         b1 = b0 + B
         x_end = b1
-        d_sh = float(math.floor(min(ds_max - 0.5, plate_d)))       # carrier step under the inner ring
+        d_sh = float(math.floor(min(ds_max - 0.5, pin_in - 1.0 if inner else plate_d)))   # carrier step under the inner ring
         # loads at the output face, carried to the bearing centre: M = M_o + F_r · lever
         lever = (b1 + t_p) - (b0 + b1) / 2
         M = M_o + F_r * lever / 1000
@@ -215,7 +243,8 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
                    "d": float(d_b), "D": float(D_b), "B": float(B), "dp": float(d_p), "C_r": C, "C0": C0, "qty": 1,
                    "mass": m_b, "x1": (b0, b1), "x2": None, "F_r": F_r, "F_a": F_a, "M": M, "F_eq": F_eq, "P": P,
                    "P0": P0, "fs": fs, "L10h": L10h, "hub_fit": "h6", "housing_fit": "H7", "hub_shoulder_d": d_sh,
-                   "housing_shoulder_d": D_sh, "ds_max": ds_max, "Dh_min": Dh_min}
+                   "housing_shoulder_d": D_sh, "ds_max": ds_max, "Dh_min": Dh_min, "ring": req.face_ring,
+                   "lip_x0": lip_x0 if inner else p1}
         # retainer: clamps the outer ring on its land (≥ D_h min), a lip with a 0.5 mm labyrinth round the plate
         # screws as close to the seat as the tap drill allows (1.1 mm wall); M3 where its head fits, else M2.5
         pcd_of = lambda dd: round(D_b + 2 * (0.42 * dd + 1.1), 1)
@@ -225,11 +254,12 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
         n_r = 6 if D_h < 100 else 8
         t_r = t_p - 0.5
         L_rs = float(next((L for L in ISO10642_LENGTHS if L >= t_r + 1.5 * d_rs), ISO10642_LENGTHS[-1]))
-        retainer = {"D": D_h, "land_d": float(math.ceil(Dh_min + 0.5)), "lip_d": D_p + 1.0, "x0": x_end, "land_t": 0.5,
+        D_r = float(min(D_h, math.ceil(pcd_r + CSK_HEAD[r_scr] + 3.0))) if inner else D_h
+        retainer = {"D": D_r, "land_d": float(math.ceil(Dh_min + 0.5)), "lip_d": D_p + 1.0, "x0": x_end, "land_t": 0.5,
                     "t": t_r, "screws": n_r, "screw": r_scr, "screw_pcd": pcd_r, "screw_len": L_rs,
                     "clearance_hole": BOLTS_88[r_scr][2] if r_scr in BOLTS_88 else d_rs + 0.4,
                     "tapped": f"{n_r} × {r_scr}-6H, {1.5 * d_rs + 1:g} deep, on Ø{pcd_r:g}",
-                    "text": (f"retainer Ø{D_h:g}/Ø{D_p + 1.0:g} × {t_r:g}, {n_r} × ISO 10642 {r_scr} × {L_rs:g} on Ø{pcd_r:g}; "
+                    "text": (f"retainer Ø{D_r:g}/Ø{D_p + 1.0:g} × {t_r:g}, {n_r} × ISO 10642 {r_scr} × {L_rs:g} on Ø{pcd_r:g}; "
                              f"clamps the outer ring of the {name}")}
         seal_out: dict[str, Any] = {"size": None, "x": None, "bore_fit": None, "shaft_fit": None, "counterface": None,
                     "text": (f"{name}CUU sealed on both sides; 0.5 mm radial labyrinth between the output plate and the "
@@ -247,6 +277,8 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
             Check("output bearing static safety f_s", min(fs, 1e3), FACE_FS_MIN, "", upper=False),
             Check("output bolts friction torque / (S·K_A·T_c)", T_slip / (S_slip * K_A * T_c), 1.0, "", upper=False),
             Check("retainer screw heads inside the housing OD", D_h / 2 - (pcd_r / 2 + CSK_HEAD[r_scr] / 2), 0.3, "mm", upper=False),
+            Check("carrier ring clear of the planet pin holes", (pin_in - d_sh) / 2 if inner else (d_x - c.carrier["pin_circle_d"] - c.pin["d"]) / 2,
+                  0.5 if inner else 0.5, "mm", upper=False),
             Check("retainer screw holes outside the bearing seat", pcd_r / 2 - 0.42 * d_rs - D_b / 2, 1.0, "mm", upper=False)]
         if c.ring_mount["bolts"]:
             checks.append(Check("ring bolted through an end wall (no end wall with a face output)", 0.0, 1.0, "", upper=False))
@@ -457,8 +489,9 @@ def segments(d: PlanetaryDesign, h: HousingDesign, part: str) -> list[tuple[floa
         R = H["D"] / 2
         p1 = h.x["plates"][-1][1]
         segs = [(H["x0"], H["ring_seat"][1], c.ring_mount["ring_od"] / 2, R)]
-        if ob["housing_shoulder_d"] > H["clear_d"] + 1e-9:           # shoulder bore beyond the carrier plate
-            segs += [(H["ring_seat"][1], p1, H["clear_d"] / 2, R), (p1, ob["x1"][0], ob["housing_shoulder_d"] / 2, R)]
+        if abs(ob["housing_shoulder_d"] - H["clear_d"]) > 1e-9:       # shoulder or lip beyond the carrier plate
+            xl = ob.get("lip_x0", p1)
+            segs += [(H["ring_seat"][1], xl, H["clear_d"] / 2, R), (xl, ob["x1"][0], ob["housing_shoulder_d"] / 2, R)]
         else:
             segs += [(H["ring_seat"][1], ob["x1"][0], H["clear_d"] / 2, R)]
         return segs + [(ob["x1"][0], H["x_end"], ob["D"] / 2, R)]
