@@ -73,6 +73,9 @@ from emachines.motors.spm_design.drawing import (
     lead_size,
     winding_drawing,
     lamination_dxf,
+    MOTOR_PART_TITLES,
+    motor_datums,
+    motor_inspection_sheets,
     save_drawings,
 )
 
@@ -131,5 +134,8 @@ __all__ = [
     'winding_drawing',
     'lamination_drawing',
     'lamination_dxf',
+    'MOTOR_PART_TITLES',
+    'motor_datums',
+    'motor_inspection_sheets',
     'save_drawings',
 ]

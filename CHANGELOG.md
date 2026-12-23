@@ -6,6 +6,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- `drafting.inspection`: inspection plans for part sheets. `inspection_plan` turns each characteristic a sheet
+  recorded into an `Inspection` (limits read from the text: ISO 286 fits, ± and +/− tolerances, ISO 2768-m,
+  geometrical tolerances, roughness, gear data; class C/M/G; an instrument that meets the rule of ten, rows that
+  can't are flagged; procedure; sampling). `PROCEDURES` are 13 step-by-step measuring procedures.
+  `inspection_sheet` is an A3 sheet with the part's drawing number: characteristics, datum set-ups, the
+  procedures used and the measurement requirements (20 °C, calibration, ISO 14253-1, non-conforming parts).
+  `write_inspection_record` writes the record form (CSV, readings per part). `actuator.parts.inspection_sheets`
+  (with `part_datums`) and `motors.spm_design.motor_inspection_sheets` (with `motor_datums`) give one per part;
+  the actuator `release` and the motor `save_drawings` write them with their record forms.
 - `emachines.actuator.assembly`: the stacked actuator as a buildable assembly, for an actuator with a designed
   outer-rotor motor. `stacked_assembly` lays out the parts that join the motor to the gear unit: a motor housing
   (front wall on the gear unit's cover held by its lengthened cover screws, can, and a stator tube with the stator

@@ -54,6 +54,8 @@ from emachines.actuator.parts import (
     rear_cover_drawing,
     clamp_ring_drawing,
     part_drawings,
+    part_datums,
+    inspection_sheets,
 )
 from emachines.actuator.stackup import (
     Link,
@@ -117,6 +119,8 @@ __all__ = [
     'rear_cover_drawing',
     'clamp_ring_drawing',
     'part_drawings',
+    'part_datums',
+    'inspection_sheets',
     'Link',
     'Chain',
     'BEARING_608',
