@@ -11,10 +11,11 @@ from .rating import PlanetaryRating
 from .manufacturing import iso286_limits
 
 # %% auto #0
-__all__ = ['DIN6885_KEYS', 'E_STEEL', 'NU_STEEL', 'ALPHA_STEEL', 'SPLINE_FITS', 'PRESS_FITS', 'BOLTS_88', 'ParallelKey',
-           'spline_geometry', 'spline_pressure', 'PressFit', 'press_fit', 'select_press_fit', 'adhesive_torque',
-           'hob_runout', 'needle_roller_diameter', 'needle_cage_rating', 'ComponentInputs', 'max_planet_bore',
-           'rim_thicknesses', 'Check', 'PlanetaryComponents', 'lubrication_advice', 'size_components']
+__all__ = ['DIN6885_KEYS', 'E_STEEL', 'NU_STEEL', 'ALPHA_STEEL', 'SPLINE_FITS', 'PRESS_FITS', 'BEARING_BORES', 'SHAPING_RUNOUT',
+           'BOLTS_88', 'ParallelKey', 'spline_geometry', 'spline_pressure', 'PressFit', 'press_fit', 'select_press_fit',
+           'adhesive_torque', 'hob_runout', 'needle_roller_diameter', 'needle_cage_rating', 'ComponentInputs',
+           'max_planet_bore', 'rim_thicknesses', 'Check', 'PlanetaryComponents', 'lubrication_advice',
+           'size_components']
 
 # %% ../../nbs/gears/04_components.ipynb #1195007d
 # DIN 6885-1 parallel keys: (d_min, d_max] → (b, h, t1 shaft groove, t2 hub groove), mm
@@ -139,6 +140,10 @@ def adhesive_torque(d: float, L: float, tau_allow: float) -> float:
     return tau_allow * math.pi * d * L * d / 2 / 1000
 
 
+BEARING_BORES = (6, 7, 8, 9, 10, 12, 15, 17, 20, 25, 30, 35, 40, 45, 50, 55, 60)   # ball bearing bores [mm] (ISO 15)
+SHAPING_RUNOUT = 2.5        # relief groove length for shaped teeth in front of a shoulder [mm]
+
+
 def hob_runout(c: float, hob_d: float) -> float:
     """
     Axial gap [mm] needed between the gear face and a shoulder that stands c [mm] above the root circle, so that a
@@ -205,6 +210,9 @@ class ComponentInputs:
     tau_adhesive_allow : design shear stress of the retaining compound [MPa]
     shrink_T_max     : highest temperature the hardened sun may be heated to for shrinking [°C]
     hob_d            : hob tip diameter, for the run-out of a sun cut on its shaft [mm]
+    bearings_over_sun : 'integral' only: the shaft bearings go on over the sun teeth (the other end of the shaft is
+                       closed, e.g. by a rotor flange): the journals are the smallest standard bearing bore above the tip
+                       diameter, and the teeth are shaped into a relief groove in front of the journal
     carrier          : 'double' (two plates joined by posts, pins supported at both ends) or 'single'
                        (one plate, cantilevered pins, no posts between the planets)
     c_gamma          : mesh stiffness [N/(mm·µm)] for the face load factor from the pin slope ('single')
@@ -231,6 +239,7 @@ class ComponentInputs:
     tau_adhesive_allow: float = 8.0
     shrink_T_max: float = 150.0
     hob_d: float = 40.0
+    bearings_over_sun: bool = False
     carrier: str = "double"
     c_gamma: float = 20.0
     housing_wall: float = 0.0
@@ -281,8 +290,6 @@ def rim_thicknesses(ps: PlanetarySet, ci: ComponentInputs, planet_bore: float | 
     Ew = max_planet_bore(ps, ci) if planet_bore is None else planet_bore
     ring_od = ci.envelope_d - 2 * ci.housing_wall
     return {"sun": sun_rim, "planet": (ps.planet.df - Ew) / 2, "ring": (ring_od - ps.ring.df) / 2}
-
-
 
 # %% ../../nbs/gears/04_components.ipynb #2a2aac62
 @dataclass(frozen=True)
@@ -406,10 +413,19 @@ def size_components(ps: PlanetarySet, rating: PlanetaryRating, ci: ComponentInpu
         checks.append(Check("adhesive torque / (S·K_A·T_sun)", T_cap / (ci.slip_safety * T_s), 1.0, "", upper=False))
     elif ci.hub_joint == "integral":
         tau = 16 * 1000 * T_s / (math.pi * sun.df ** 3)
-        L_ro = hob_runout(ci.shaft_d / 2 - (sun.df / 2 - 0.25 * sun.m), ci.hob_d)
+        dj = ci.shaft_d
+        if ci.bearings_over_sun:
+            dj = float(next(b for b in BEARING_BORES if b >= max(sun.da + 0.2, ci.shaft_d)))
+        L_ro = hob_runout(dj / 2 - (sun.df / 2 - 0.25 * sun.m), ci.hob_d)
+        relief = None
+        if ci.bearings_over_sun:
+            relief = {"d": math.floor((sun.df - 0.3) * 10) / 10, "L": max(SHAPING_RUNOUT, 3.0 * sun.m),
+                      "method": "teeth shaped with a pinion-type cutter into the relief groove"}
         hub.update(bore_fit="none: teeth cut on the shaft", backlash="none", shaft_torsion=tau,
-                   journal_d=ci.shaft_d, hob_runout=L_ro,
-                   note=("shaft beside the sun is below the root: the hob runs out freely" if L_ro == 0 else
+                   journal_d=dj, hob_runout=L_ro, relief=relief,
+                   note=((f"bearings go on over the teeth: journals Ø{dj:g} above the tip Ø{sun.da:.2f}; teeth shaped "
+                          f"into a relief Ø{relief['d']:g} × {relief['L']:g} in front of the journal") if relief else
+                         "shaft beside the sun is below the root: the hob runs out freely" if L_ro == 0 else
                          f"shaft beside the sun is above the root: leave {L_ro:.1f} mm hob run-out (or shape the teeth)")
                         + "; connect the motor with a clamp hub or a torsionally stiff coupling")
         checks.append(Check("torsion in the sun shaft at the root diameter", tau, ci.tau_shaft_allow, "MPa"))
