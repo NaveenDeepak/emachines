@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- **Face output** for the planetary gear unit (`output="face"` in `PlanetaryRequirements`): the carrier itself is the
+  output, on one thin **crossed-roller bearing** (THK RA series, `CROSSED_ROLLER_BEARINGS`) round an output ring on
+  the carrier, so the output face sits close to the housing's front face, the way frameless robot-joint actuators
+  are built. The inner ring is clamped by a new **output plate** (PG-180) held by four countersunk screws, with the
+  output bolts tapped into the carrier through it; the outer ring is clamped into an H7 seat by a new **bearing
+  retainer** (PG-190, `retainer_drawing`) with a 0.5 mm labyrinth to the plate. The bearing is sized for the output's
+  radial and axial force and a new tilting moment (`output_moment`): equivalent load, L10h at the rated speed and
+  static safety f_s ≥ 2, with checks for the shoulders, the bolts' friction torque and the retainer screws. The
+  nose, the two small output bearings, their spacer and retaining ring and the output seal go away. CAD, housing,
+  carrier, plate and retainer sheets, the assembly sheet, parts lists and inspection notes follow; the flange and
+  shaft outputs are unchanged.
+- The stacked actuator uses the face output by default (`ACTUATOR_GEAR_OPTIONS`), sized for assumed output loads of
+  500 N radial, 300 N axial and 10 N·m tilting. For the example actuator the length drops from 122.8 to 105.3 mm.
 ### Changed
 - The motor of the stacked actuator is turned round: the rotor cup's closed end faces the gear unit and its open side
   the controller, so the winding's phase leads go straight back to the controller board, which also carries the

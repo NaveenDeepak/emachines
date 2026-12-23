@@ -15,7 +15,7 @@ from ..drafting.cad import (require_cadquery as _cq, clean as _clean, rot as _ro
                                     has_cadquery as _has_cadquery, cut_away as _cut_away, render_solids as _render_solids)
 from .design import PlanetaryDesign
 from .manufacturing import gear_outline
-from .housing import HousingDesign, design_housing, segments, part_mass
+from .housing import HousingDesign, design_housing, segments, part_mass, FACE_WEB
 from .release import DrawingInfo
 from .drawing import _ds, _stack
 
@@ -25,7 +25,7 @@ __all__ = ['CAD_PARTS', 'SUB_ASSEMBLIES', 'has_cadquery', 'planet_poses', 'part_
            'render_parts', 'render_sub_assemblies', 'render_unit', 'save_renders', 'verification_checks']
 
 # %% ../../nbs/gears/11_cad.ipynb #905c8a1a
-CAD_PARTS = ("sun", "planet", "ring", "pin", "carrier", "housing", "cover", "flange")
+CAD_PARTS = ("sun", "planet", "ring", "pin", "carrier", "housing", "cover", "flange", "retainer")
 
 
 def has_cadquery() -> bool:
@@ -52,6 +52,9 @@ def planet_poses(d: PlanetaryDesign) -> list[tuple[float, float, float]]:
     return out
 
 # %% ../../nbs/gears/11_cad.ipynb #36f41e84
+_CSK = {"M2.5": 5.0, "M3": 6.0, "M4": 8.0, "M5": 10.0, "M6": 12.0}      # ISO 10642 head diameters
+
+
 def _depth(text: str, default: float) -> float:
     m = re.search(r"([\d.]+) deep", text)
     return float(m.group(1)) if m else default
@@ -90,7 +93,11 @@ def part_solid(d: PlanetaryDesign, part: str, h: HousingDesign | None = None) ->
         N, Dc = g.n_planets, c.carrier["plate_d"]
         body: Any = None
         for x0, x1 in st["plates"]:
-            s = _turned([(x0, x1, c.carrier["sun_clearance_bore"] / 2, Dc / 2)])
+            rb = c.carrier["sun_clearance_bore"] / 2
+            if d.req.output == "face" and x1 == st["plates"][-1][1]:     # a web closes the bore: no grease path out
+                s = _turned([(x0, x1 - FACE_WEB, rb, Dc / 2), (x1 - FACE_WEB, x1, 0.0, Dc / 2)])
+            else:
+                s = _turned([(x0, x1, rb, Dc / 2)])
             body = s if body is None else body.union(s)
         if "post_width" in c.carrier and len(st["plates"]) == 2:
             cq = _cq()
@@ -107,7 +114,31 @@ def part_solid(d: PlanetaryDesign, part: str, h: HousingDesign | None = None) ->
         xs = [x for pl in st["plates"] for x in pl]
         for x, y, _ in planet_poses(d):
             body = body.cut(_cyl(c.pin["d"] / 2, min(xs) - 1, max(xs) + 1, (x, y)))
+        o = h.output
+        if o["type"] == "face":                # tapped holes in the output ring: output bolts and plate screws
+            dt, e = float(o["thread"][1:]), o["ext_end"]
+            body = body.cut(_ring_of_holes(0.8 * dt / 2, o["bolt_circle"], o["bolts"], e - o["drill_depth"], e + 1,
+                                           math.pi / o["bolts"]))
+            body = body.cut(_ring_of_holes(0.8 * dt / 2, o["bolt_circle"], 4, e - o["drill_depth"], e + 1, 0.0))
         return body
+    if part == "flange" and h.output["type"] == "face":     # output plate: clamps the inner ring of the bearing
+        o = h.output
+        dt = float(o["thread"][1:])
+        body = _turned(segments(d, h, "flange"))
+        body = body.cut(_ring_of_holes(o["clearance_hole"] / 2, o["bolt_circle"], o["bolts"], o["x0"] - 1, o["x1"] + 1,
+                                       math.pi / o["bolts"]))
+        body = body.cut(_ring_of_holes(o["clearance_hole"] / 2, o["bolt_circle"], 4, o["x0"] - 1, o["x1"] + 1, 0.0))
+        return body.cut(_ring_of_holes(_CSK[o["thread"]] / 2, o["bolt_circle"], 4, o["x1"] - _CSK[o["thread"]] / 2,
+                                       o["x1"] + 1, 0.0))
+    if part == "retainer":                     # clamps the outer ring of the crossed-roller bearing (face output)
+        r = h.retainer
+        if r is None:
+            raise ValueError("only a face output has a bearing retainer")
+        x1 = r["x0"] + r["t"]
+        body = _turned(segments(d, h, "retainer"))
+        body = body.cut(_ring_of_holes(r["clearance_hole"] / 2, r["screw_pcd"], r["screws"], r["x0"] - 1, x1 + 1, 0.0))
+        return body.cut(_ring_of_holes(_CSK[r["screw"]] / 2, r["screw_pcd"], r["screws"], x1 - _CSK[r["screw"]] / 2,
+                                       x1 + 1, 0.0))
     if part == "flange":                       # output flange, pressed onto the hub spigot
         o = h.output
         body = _turned(segments(d, h, "flange"))
@@ -118,8 +149,14 @@ def part_solid(d: PlanetaryDesign, part: str, h: HousingDesign | None = None) ->
         H, C = h.housing, h.cover
         dt = float(C["screw"][1:])
         body = _turned(segments(d, h, "housing"))
-        return body.cut(_ring_of_holes(0.8 * dt / 2, C["screw_pcd"], C["screws"], H["x0"] - 1,
+        body = body.cut(_ring_of_holes(0.8 * dt / 2, C["screw_pcd"], C["screws"], H["x0"] - 1,
                                        H["x0"] + _depth(H["tapped"], 2 * dt), math.pi / 2))
+        if h.retainer is not None:             # tapped holes for the retainer screws in the output end face
+            r = h.retainer
+            dr = float(r["screw"][1:])
+            body = body.cut(_ring_of_holes(0.8 * dr / 2, r["screw_pcd"], r["screws"], H["x_end"] - _depth(r["tapped"], 2 * dr),
+                                           H["x_end"] + 1, 0.0))
+        return body
     C = h.cover
     dt = float(C["screw"][1:])
     cb_d, cb_t = round(1.8 * dt + 1.0, 1), round(1.1 * dt, 1)
@@ -130,7 +167,7 @@ def part_solid(d: PlanetaryDesign, part: str, h: HousingDesign | None = None) ->
 # %% ../../nbs/gears/11_cad.ipynb #4c058cd7
 _COLOURS = {"sun": (0.80, 0.55, 0.20), "planet": (0.35, 0.55, 0.80), "ring": (0.55, 0.55, 0.60), "pin": (0.85, 0.85, 0.85),
             "carrier": (0.40, 0.65, 0.40), "housing": (0.70, 0.70, 0.72), "cover": (0.75, 0.78, 0.85),
-            "flange": (0.30, 0.55, 0.35),
+            "flange": (0.30, 0.55, 0.35), "retainer": (0.72, 0.74, 0.78),
             "bearing": (0.25, 0.25, 0.28), "seal": (0.10, 0.10, 0.10)}
 
 
@@ -139,13 +176,16 @@ def _name(info: DrawingInfo, part: str) -> str:
 
 
 def unit_parts(h: HousingDesign) -> tuple[str, ...]:
-    "The drawn parts that occur once in the unit: housing, cover, ring, carrier, sun and (flange output) the flange."
-    return ("housing", "cover", "ring", "carrier", "sun") + (("flange",) if h.output["type"] == "flange" else ())
+    """The drawn parts that occur once in the unit: housing, cover, ring, carrier, sun, the flange (flange output) or the
+    output plate and the bearing retainer (face output)."""
+    extra = {"flange": ("flange",), "face": ("flange", "retainer")}.get(h.output["type"], ())
+    return ("housing", "cover", "ring", "carrier", "sun") + extra
 
 
 def drawn_parts(h: HousingDesign) -> tuple[str, ...]:
-    "The CAD_PARTS of a design: all of them, without the flange when the output is a shaft."
-    return tuple(p for p in CAD_PARTS if p != "flange" or h.output["type"] == "flange")
+    "The CAD_PARTS of a design: the flange only with a flange or face output, the retainer only with a face output."
+    return tuple(p for p in CAD_PARTS if (p != "flange" or h.output["type"] in ("flange", "face"))
+                 and (p != "retainer" or h.output["type"] == "face"))
 
 
 def bought_parts(d: PlanetaryDesign, h: HousingDesign) -> list[tuple[str, Any, str]]:
@@ -153,9 +193,12 @@ def bought_parts(d: PlanetaryDesign, h: HousingDesign) -> list[tuple[str, Any, s
     c = d.components
     st = _stack(d)
     ob, so, si = h.out_bearing, h.seals["output"], h.seals["input"]
-    out = [(f"output bearing {ob['designation']} ({k + 1})", _turned([(x[0], x[1], ob["d"] / 2, ob["D"] / 2)]), "bearing")
-           for k, x in enumerate((ob["x1"], ob["x2"]))]
-    out.append(("output seal", _turned([(so["x"][0], so["x"][1], so["size"][0] / 2, so["size"][1] / 2)]), "seal"))
+    if h.output["type"] == "face":
+        out = [(f"output bearing {ob['designation']}", _turned([(ob["x1"][0], ob["x1"][1], ob["d"] / 2, ob["D"] / 2)]), "bearing")]
+    else:
+        out = [(f"output bearing {ob['designation']} ({k + 1})", _turned([(x[0], x[1], ob["d"] / 2, ob["D"] / 2)]), "bearing")
+               for k, x in enumerate((ob["x1"], ob["x2"]))]
+        out.append(("output seal", _turned([(so["x"][0], so["x"][1], so["size"][0] / 2, so["size"][1] / 2)]), "seal"))
     out.append(("input seal", _turned([(si["x"][0], si["x"][1], si["size"][0] / 2, si["size"][1] / 2)]), "seal"))
     if h.in_bearing:
         ib = h.in_bearing
@@ -210,7 +253,7 @@ def save_step(d: PlanetaryDesign, folder: str | Path, info: DrawingInfo | None =
 SUB_ASSEMBLIES = ("gear stage", "carrier", "housing", "cover", "unit")
 _SUB = {"gear stage": ("sun", "planet", "ring"),
         "carrier": ("carrier", "flange", "pin", "planet", "needle cage"),
-        "housing": ("housing", "ring", "output bearing", "output seal"),
+        "housing": ("housing", "ring", "output bearing", "output seal", "retainer"),
         "cover": ("cover", "input bearing", "input seal")}
 
 
@@ -343,16 +386,29 @@ def verification_checks(d: PlanetaryDesign, h: HousingDesign | None = None,
              (pn("carrier"), "carrier: plate", f"Ø{c.carrier['plate_d']:g} × {c.carrier['plate_t']:g} mm", "plate diameter and thickness"),
              (pn("carrier"), "carrier: pin holes", f"{g.n_planets} × Ø{c.pin['d']:g} on Ø{2 * g.a_w:.3f} at {360 / g.n_planets:g}°",
               "hole centres: distance to the axis = a_w, angle between holes"),
-             (pn("carrier"), "carrier: output bearing seat", f"Ø{ob['d']:g} mm", "hub diameter under the bearings"),
+             (pn("carrier"), "carrier: output bearing seat", f"Ø{ob['d']:g} mm",
+              "ring diameter under the crossed-roller bearing" if o["type"] == "face" else "hub diameter under the bearings"),
              (pn("housing"), "housing: outside diameter × length", f"Ø{H['D']:g} × {H['x_end'] - H['x0']:g} mm", "outside cylinder, end faces"),
              (pn("housing"), "housing: ring seat", f"Ø{c.ring_mount['ring_od']:g} × {H['ring_seat'][1] - H['ring_seat'][0]:g} mm", "bore at the input end"),
-             (pn("housing"), "housing: bearing seats", f"2 × Ø{ob['D']:g}, shoulder Ø{ob['housing_shoulder_d']:g} × {ob['shoulder'][1] - ob['shoulder'][0]:g} mm",
-              "bores in the neck, width of the shoulder between them"),
+             ((pn("housing"), "housing: bearing seat", f"Ø{ob['D']:g} × {ob['B']:g}, shoulder Ø{ob['housing_shoulder_d']:g}",
+               "bore at the output end, shoulder bore in front of it") if o["type"] == "face" else
+              (pn("housing"), "housing: bearing seats", f"2 × Ø{ob['D']:g}, shoulder Ø{ob['housing_shoulder_d']:g} × {ob['shoulder'][1] - ob['shoulder'][0]:g} mm",
+               "bores in the neck, width of the shoulder between them")),
              (pn("housing"), "housing: cover screw holes", H["tapped"] + " (cores Ø" + f"{0.8 * float(C['screw'][1:]):g})", "hole cores on the screw circle"),
              (pn("cover"), "cover: spigot", f"Ø{C['spigot_d']:g} × {C['spigot_len']:g} mm", "spigot diameter and length"),
              (pn("cover"), "cover: screw holes", f"{C['screws']} × Ø{C['clearance_hole']:g} on Ø{C['screw_pcd']:g}", "hole diameter, circle, counterbores")]
     if h.in_bearing:
         rows.append((pn("cover"), "cover: input bearing seat", f"Ø{h.in_bearing['D']:g} mm", "bore for the input bearing"))
+    if o["type"] == "face":
+        rt = h.retainer
+        rows += [(pn("carrier"), "carrier: output threads", f"{o['bolts']} + 4 × {o['thread']} (cores Ø{0.8 * float(o['thread'][1:]):g}) on Ø{o['bolt_circle']:g}",
+                  "hole cores in the output ring"),
+                 (pn("flange"), "output plate: outside, holes, pilot",
+                  f"Ø{o['D_f']:g} × {o['t_f']:g}, {o['bolts']} + 4 × Ø{o['clearance_hole']:g} on Ø{o['bolt_circle']:g}, pilot Ø{o['pilot_d']:g}",
+                  "plate diameter, holes, bore"),
+                 (pn("retainer"), "retainer: outside, bores, holes",
+                  f"Ø{rt['D']:g} × {rt['t']:g}, land Ø{rt['land_d']:g}, lip Ø{rt['lip_d']:g}, {rt['screws']} × Ø{rt['clearance_hole']:g} on Ø{rt['screw_pcd']:g}",
+                  "diameters, thickness, holes")]
     if o["type"] == "flange":
         rows.append((pn("carrier"), "carrier: flange spigot", f"Ø{o['spigot_d']:g} × {o['spigot_len']:g} mm",
                      "spigot for the pressed-on output flange"))

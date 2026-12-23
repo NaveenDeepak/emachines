@@ -827,9 +827,9 @@ def actuator_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: St
     sh.dim([X(asm.z_cover), yb_], [X(z_hi), yb_], f"{z_hi - asm.z_cover:.1f} (gear unit)", (0, -16))
     sh.dim([X(z_lo) - 6, cy - D / 2 * s], [X(z_lo) - 6, cy + D / 2 * s], f"Ø{D:g}", (0, 0))
     o = h.output
-    if o["type"] == "flange":
+    if o["type"] in ("flange", "face"):
         sh.dim([X(z_hi) + 3, cy - o["D_f"] / 2 * s], [X(z_hi) + 3, cy + o["D_f"] / 2 * s], f"Ø{o['D_f']:g}", (3, 0))
-    r_o = o["D_f"] / 2 if o["type"] == "flange" else o["d"] / 2
+    r_o = o["D_f"] / 2 if o["type"] in ("flange", "face") else o["d"] / 2
     sh.text(X(z_hi), cy - r_o * s - 5, "output", size=2.5, ha="right")
     yt = cy + D / 2 * s
     sh.dim([X(asm.motor_z0 - G.L * 1e3), yt], [X(asm.motor_z0), yt], f"{G.L * 1e3:.1f} (stack)", (0, 6))
