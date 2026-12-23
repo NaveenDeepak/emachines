@@ -181,7 +181,7 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
             gap_min: float = 0.5, clearance: float = 0.2, centring: float = 0.3,
             spring: tuple[float, float] = (0.4, 1.3)) -> StackUp:
     """
-    Tolerance stack-up of a stacked actuator from the tolerances on its part sheets (ACT-130 … 160, the motor's
+    Tolerance stack-up of a stacked actuator from the tolerances on its part sheets (ACT-130 … 170, the motor's
     MOT- sheets, the gear unit's cover) and the catalogue data of the shaft bearings (`BEARING_DATA`). Limits: the rotor's eccentricity
     to the stator stays within `ecc_rss` of the air gap statistically and `ecc_wc` in the worst case; the smallest
     air gap keeps `gap_min` of the nominal; axial running clearances keep `clearance` mm; the magnets' centre stays
@@ -190,39 +190,48 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
     asm = asm or stacked_assembly(a)
     m = _spm(a)
     G, k = m.geometry, 1e3
-    b, t, w, cl, sh_, cup = asm.bearing, asm.tube, asm.wall, asm.clamp, asm.shaft, asm.cup
+    b, t, w, cl, sh_, cup, cr, c = asm.bearing, asm.tube, asm.wall, asm.clamp, asm.shaft, asm.cup, asm.carrier, asm.can
     hb: dict[str, Any] = a.gearbox.housing.in_bearing or {}
     L = G.L * k
     g = (G.r_magnet_gap - G.r_stator_gap) * k
-    # where the magnets sit between the two bearings: rear (locating, in the web) and front (in the gear cover)
+    # where the magnets sit relative to the two bearings: rear (locating, in the carrier's web) and front (in the gear
+    # cover). The motor is turned round, so the magnets' centre lies behind the rear bearing (lam < 0: overhung).
     z_r, z_f = sum(b["x"]) / 2, sum(hb["x"]) / 2
     span = z_f - z_r
-    lam = ((asm.motor_z0 + L / 2) - z_r) / span
-    # places on the section (z, r) [mm] for the chain pictures
     Z0 = asm.motor_z0
-    zm = Z0 + L / 2
+    zm = Z0 - L / 2
+    lam = (zm - z_r) / span
+    # places on the section (z, r) [mm] for the chain pictures
     r_sg, r_mg = G.r_stator_gap * k, G.r_magnet_gap * k
     p_rs, p_rp = (z_r, b["D"] / 2), (z_r, (b["d"] + b["D"]) / 4)            # rear seat, rear bearing
     p_fs, p_fp = (z_f, hb["D"] / 2), (z_f, (hb["d"] + hb["D"]) / 4)         # cover seat, front bearing
-    z_sp = sum(sh_["segments"][0][:2]) / 2
+    z_sp = sum(sh_["spigot"]["z"]) / 2
     if b["designation"] not in BEARING_DATA:
         raise ValueError(f"no stack-up data for bearing {b['designation']}; add it to BEARING_DATA")
     B = BEARING_DATA[b["designation"]]
-    D_up, D_lo = iso286_limits(b["D"], "H7")
+    D_up, D_lo = iso286_limits(b["D"], b["housing_fit"])
     e_seat = (0.0, (D_up - B["D_tol"][1]) / 2)                 # outer ring in its H7 seat
+    e_fseat = (iso286_limits(hb["D"], "H7")[0] - B["D_tol"][1]) / 2   # front outer ring in the cover's H7 seat
     e_play = (0.0, B["dr"][1] / 2)                             # radial internal clearance
     d_bore = 2 * t["r_out"]
-    rear = 1 - lam
-    # 1. front bearing seat to the housing's axis: the housing is pinned to the gear cover, the pin holes reamed with
-    #    both bearing seats on one mandrel
+    rear, front = 1 - lam, abs(lam)
+    # 1. front bearing seat to the rear bearing seat: the rear seat is on the stator carrier, which pilots in the can;
+    #    the housing is pinned to the gear cover, the pin holes reamed with the can bore and the cover bearing seat on
+    #    one mandrel
     pn = w["pins"]
-    mandrel = _ecc_fit(b["D"], "H7", "h5")[1]
+    mandrel = _ecc_fit(hb["D"], "H7", "h5")[1]
     p_up, p_lo = iso286_limits(pn["d"], "H7")
     m_up, m_lo = iso286_limits(pn["d"], "m6")
     pin = max(0.0, (p_up - m_lo) / 2)
     tilt = math.radians(B["misalignment"])
-    align = Chain("front bearing offset to the housing axis", (
-        Link(f"rear seat Ø{b['D']:g} H7 on the alignment mandrel (h5)", "ACT-130, tooling", 0, mandrel, 0, at=p_rs, radial=True),
+    d_can = 2 * c["r_in"]
+    z_sg = sum(cr["spigot"]) / 2
+    align = Chain("front bearing offset to the rear bearing axis", (
+        Link(f"rear seat to the carrier spigot (runout 0.02)", "ACT-170", 0, 0.01, 0, at=p_rs, radial=True),
+        Link(f"carrier spigot Ø{d_can:g} {cr['fit_class']} in the can bore H7", "ACT-130, ACT-170", 0,
+             _ecc_fit(d_can, "H7", cr["fit_class"])[1], 0, at=(z_sg, c["r_in"]), radial=True),
+        Link(f"can bore Ø{d_can:g} on an expanding alignment mandrel (0.005)", "ACT-130, tooling", 0, 0.0025, 0,
+             at=(z_sg + 4.0, c["r_in"]), radial=True),
         Link(f"cover bearing seat Ø{hb['D']:g} H7 on the mandrel (h5)", "gear cover, tooling", 0, mandrel, 0, at=p_fs, radial=True),
         Link("mandrel runout (0.005)", "tooling", 0, 0.005, 0, at=((z_r + z_f) / 2, 0.0), radial=True),
         Link(f"dowel pins Ø{pn['d']:g} m6 in the wall's reamed H7 holes", "ACT-130, ISO 8734", 0, pin, 0,
@@ -244,105 +253,121 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
         fit = t.get("seat_fit", "g6")
         stator = (
             Link("stator air-gap Ø runout to its bore (0.03)", "MOT stator core", 0, 0.015, 0, at=(zm, r_sg), radial=True),
-            Link(f"stator on its seat Ø{d_bore:.2f} H7/{fit}", "ACT-130, MOT stator core", 0,
+            Link(f"stator on its seat Ø{d_bore:.2f} H7/{fit}", "ACT-170, MOT stator core", 0,
                  _ecc_fit(d_bore, "H7", fit)[1], 0, at=(zm, d_bore / 2), radial=True),
-            Link("stator seat runout to A (0.02)", "ACT-130", 0, 0.01, 0, at=(zm - L / 4, d_bore / 2), radial=True))
+            Link("stator seat runout to A (0.02)", "ACT-170", 0, 0.01, 0, at=(zm + L / 4, d_bore / 2), radial=True))
     cf = sh_["spigot"]["fit"].split()[0]
     ecc: tuple[Link, ...] = stator + (
-        Link(f"rear bearing in its Ø{b['D']:g} H7 seat × {rear:.2f}", "ACT-130, ISO 492", 0, e_seat[1] * rear, 0,
+        Link(f"rear bearing in its Ø{b['D']:g} {b['housing_fit']} seat × {rear:.2f}", "ACT-170, ISO 492", 0, e_seat[1] * rear, 0,
              at=p_rs, radial=True),
         Link(f"rear bearing radial play × {rear:.2f}", "ISO 5753-1 group N", 0, e_play[1] * rear, 0, at=p_rp, radial=True),
-        Link(f"front bearing in the cover's H7 seat × {lam:.2f}", "gear cover, ISO 492", 0, e_seat[1] * lam, 0,
+        Link(f"front bearing in the cover's H7 seat × {front:.2f}", "gear cover, ISO 492", 0, e_fseat * front, 0,
              at=p_fs, radial=True),
-        Link(f"front bearing radial play × {lam:.2f}", "ISO 5753-1 group N", 0, e_play[1] * lam, 0, at=p_fp, radial=True),
-        Link(f"front bearing offset (chain 1) × {lam:.2f}", "chain 1", 0, align.worst[1] * lam, 0,
+        Link(f"front bearing radial play × {front:.2f}", "ISO 5753-1 group N", 0, e_play[1] * front, 0, at=p_fp, radial=True),
+        Link(f"front bearing offset (chain 1) × {front:.2f}", "chain 1", 0, align.worst[1] * front, 0,
              at=(z_f, hb["D"] / 2 + 1.5), radial=True),
         Link("journal runout to A-B (0.010)", "ACT-140", 0, 0.005, 0, at=(z_r, b["d"] / 2), radial=True),
         Link(f"cup on the spigot Ø{cup.d_hub:g} H7/{cf}", "ACT-140, MOT rotor cup", 0, _ecc_fit(cup.d_hub, "H7", cf)[1], 0,
              at=(z_sp, cup.d_hub / 2), radial=True),
-        Link("spigot runout to A-B (0.02)", "ACT-140", 0, 0.01, 0, at=(z_sp - 0.6, cup.d_hub / 2), radial=True),
+        Link("spigot runout to A-B (0.02)", "ACT-140", 0, 0.01, 0, at=(z_sp + 0.6, cup.d_hub / 2), radial=True),
         Link("magnet seat runout to the hub bore (0.02)", "MOT rotor cup", 0, 0.01, 0, at=(zm, cup.r_seat), radial=True),
     )
     eccentricity = Chain("rotor eccentricity to the stator", ecc, upper=ecc_wc * g, rss_upper=ecc_rss * g,
                          purpose=f"static eccentricity at the magnets; it sets the unbalanced magnetic pull and adds "
                                  f"torque ripple; limit {ecc_rss:.0%} of the gap statistically, {ecc_wc:.0%} worst case")
     gap = Chain("radial air gap, minimum", (
-        Link("nominal air gap", "motor design", g, 0, 0, at=(zm + L / 4, (r_sg + r_mg) / 2)),
-        Link("stator Ø at the air gap (core −0.02/−0.08)", "MOT stator core", 0, 0.04, 0.01, at=(zm + L / 4, r_sg)),
-        Link("magnet thickness ±0.03", "MOT magnet", 0, 0.03, -0.03, -1, at=(zm + L / 4, (r_mg + cup.r_seat) / 2)),
+        Link("nominal air gap", "motor design", g, 0, 0, at=(zm - L / 4, (r_sg + r_mg) / 2)),
+        Link("stator Ø at the air gap (core −0.02/−0.08)", "MOT stator core", 0, 0.04, 0.01, at=(zm - L / 4, r_sg)),
+        Link("magnet thickness ±0.03", "MOT magnet", 0, 0.03, -0.03, -1, at=(zm - L / 4, (r_mg + cup.r_seat) / 2)),
         Link(f"magnet seat Ø{2 * cup.r_seat:.2f} H8", "MOT rotor cup", 0, iso286_limits(2 * cup.r_seat, "H8")[0] / 2, 0,
-             at=(zm + L / 4, cup.r_seat)),
+             at=(zm - L / 4, cup.r_seat)),
     ) + tuple(replace(l, sense=-1.0) for l in ecc), lower=gap_min * g,
         purpose=f"smallest gap between the magnets and the stator teeth, every eccentricity in one direction; it keeps "
                 f"{gap_min:.0%} of the nominal gap for deflection and growth")
-    # axial: distances measured rearward from datum B (front face of the wall)
-    collar = w["z1"] - t["collar"][0]
-    web = w["z1"] - t["z_end"]
-    d_sh = w["z1"] - b["x"][0]                       # bearing shoulder (outer ring's rear face) to B
-    d_gr = w["z1"] - b["groove_housing_x"][0]        # rear flank of the DIN 472 groove to B
+    # axial: distances measured forward from the carrier's datum B (its face against the can's rear face)
+    zB = cr["z_face"]
+    zc = t["collar"][1]                              # collar face: the stack's rear face
+    collar = zc - zB
+    web = t["z_end"] - zB
+    d_sh = b["x"][1] - zB                            # bearing shoulder (outer ring's front face) to B
+    d_gr = b["groove_housing_x"][1] - zB             # front flank of the DIN 472 groove to B
     t_r = b["groove_housing"][1]
     sa = _ball_axial_play(B["Dw"], B["dr"])
     play = Link("bearing internal axial play (inner ring to outer ring)", "ISO 5753-1", 0, sa[1] / 2, -sa[1] / 2, at=p_rp)
-    zc = t["collar"][0]
     r_k = t["r_out"] + 1.5                          # where the stack's axial lengths are drawn
     protr = Chain("stator stack beyond the tube end", (
-        Link("collar face to B", "ACT-130", collar, 0.02, -0.02, at=(zc, w["z1"], t["collar"][2])),
-        Link("stack length", "MOT stator core", L, 0.10, -0.10, at=(zc - L, zc, r_k)),
-        Link("tube end (web rear face) to B", "ACT-130", web, 0.05, -0.05, -1, at=(t["z_end"], w["z1"], t["r_out"] - 1.0)),
+        Link("collar face to B", "ACT-170", collar, 0.02, -0.02, at=(zB, zc, t["collar"][2])),
+        Link("stack length", "MOT stator core", L, 0.10, -0.10, at=(zc, zc + L, r_k)),
+        Link("tube end (web front face) to B", "ACT-170", web, 0.05, -0.05, -1, at=(zB, t["z_end"], t["r_out"] - 1.0)),
     ), lower=0.0, purpose="the clamp ring must bear on the stack, not on the tube end, or the stack is not clamped")
+    gx0, gx1 = b["groove_housing_x"]
     seat = Chain("wave spring working height", (
-        Link("bearing shoulder to B", "ACT-130", d_sh, 0.02, -0.02, at=(b["x"][0], w["z1"], b["D"] / 2)),
-        Link("groove rear flank to B", "ACT-130", d_gr, 0.05, -0.05, -1, at=(b["groove_housing_x"][0], w["z1"], b["D"] / 2)),
+        Link("bearing shoulder to B", "ACT-170", d_sh, 0.02, -0.02, at=(zB, b["x"][1], b["D"] / 2)),
+        Link("groove front flank to B", "ACT-170", d_gr, 0.05, -0.05, -1, at=(zB, gx1, b["D"] / 2)),
         Link("bearing width", "ISO 492", b["B"], B["B_tol"][0], B["B_tol"][1], -1, at=(b["x"][0], b["x"][1], p_rp[1])),
-        Link("groove width (H13)", "ACT-130", t_r, 0.14, 0.0, at=(*b["groove_housing_x"], b["D"] / 2)),
-        Link("DIN 472 ring thickness", "DIN 472", t_r, 0.0, -0.06, -1,
-             at=(b["groove_housing_x"][0], b["groove_housing_x"][0] + t_r, b["D"] / 2 - 0.5)),
+        Link("groove width (H13)", "ACT-170", t_r, 0.14, 0.0, at=(gx0, gx1, b["D"] / 2)),
+        Link("DIN 472 ring thickness", "DIN 472", t_r, 0.0, -0.06, -1, at=(gx0, gx0 + t_r, b["D"] / 2 - 0.5)),
     ), lower=spring[0], upper=spring[1],
         purpose="the spring must neither go solid nor lose its force: it holds the outer ring on the shoulder")
-    z_C = b["x"][0]
-    fl = z_C - sh_["flange"]["z"][0]
+    z_C = b["x"][1]                                  # shoulder C on the shaft: the inner ring's front face
+    f = sh_["flange"]
+    lf0, lf1 = f["z"][0] - z_C, f["z"][1] - z_C      # shoulder C to the flange's rear and front faces
+    z_dc = f["z"][1]
     centre = Chain("magnet centre to stator stack centre (axial)", (
-        Link("collar face to B", "ACT-130", collar, 0.02, -0.02, at=(zc, w["z1"], t["collar"][2])),
-        Link("half the stack length", "MOT stator core", L / 2, 0.05, -0.05, at=(zc - L / 2, zc, r_k)),
-        Link("bearing shoulder to B (= shoulder C)", "ACT-130", d_sh, 0.02, -0.02, -1, at=(z_C, w["z1"], b["D"] / 2)),
+        Link("bearing shoulder to B (= shoulder C)", "ACT-170", d_sh, 0.02, -0.02, at=(zB, z_C, b["D"] / 2)),
         play,
-        Link("flange rear face to C", "ACT-140", fl, 0.05, -0.05, -1, at=(sh_["flange"]["z"][0], z_C, sh_["flange"]["D"] / 2)),
-        Link("cup: end disc to magnet stop", "MOT rotor cup", -cup.z_closed, 0.05, -0.05, at=(Z0 + cup.z_closed, Z0, cup.r_seat)),
-        Link("half the magnet length", "MOT magnet", L / 2, 0.025, -0.025, at=(Z0, zm, r_mg)),
+        Link("shoulder C to flange front face", "ACT-140", lf1, 0.05, -0.05, at=(z_C, z_dc, f["D"] / 2)),
+        Link("cup: end disc to magnet stop", "MOT rotor cup", z_dc - Z0, 0.05, -0.05, -1, at=(Z0, z_dc, cup.r_seat)),
+        Link("half the magnet length", "MOT magnet", L / 2, 0.025, -0.025, -1, at=(zm, Z0, r_mg)),
+        Link("collar face to B", "ACT-170", collar, 0.02, -0.02, -1, at=(zB, zc, t["collar"][2])),
+        Link("half the stack length", "MOT stator core", L / 2, 0.05, -0.05, -1, at=(zc, zc + L / 2, r_k)),
     ), lower=-centring, upper=centring, purpose="the magnets' axial pull centres the rotor; an offset loads the locating bearing")
     flange = Chain("rotor flange to clamp ring", (
-        Link("bearing shoulder to B (= shoulder C)", "ACT-130", d_sh, 0.02, -0.02, at=(z_C, w["z1"], b["D"] / 2)),
+        Link("bearing shoulder to B (= shoulder C)", "ACT-170", d_sh, 0.02, -0.02, at=(zB, z_C, b["D"] / 2)),
         play,
-        Link("land: shoulder C to flange front face", "ACT-140", z_C - sh_["flange"]["z"][1], 0.05, -0.05,
-             at=(sh_["flange"]["z"][1], z_C, sh_["land"] / 2)),
-        Link("collar face to B", "ACT-130", collar, 0.02, -0.02, -1, at=(zc, w["z1"], t["collar"][2])),
-        Link("stack length", "MOT stator core", L, 0.10, -0.10, -1, at=(zc - L, zc, r_k)),
+        Link("land: shoulder C to flange rear face", "ACT-140", lf0, 0.05, -0.05, at=(z_C, f["z"][0], sh_["land"] / 2)),
+        Link("collar face to B", "ACT-170", collar, 0.02, -0.02, -1, at=(zB, zc, t["collar"][2])),
+        Link("stack length", "MOT stator core", L, 0.10, -0.10, -1, at=(zc, zc + L, r_k)),
         Link("clamp ring thickness", "ACT-160", cl["t"], 0.02, -0.02, -1, at=(cl["z"][0], cl["z"][1], cl["r_out"] - 1.0)),
-    ), lower=clearance, purpose="running clearance behind the stator")
-    z_open = asm.motor_z0 + cup.z_open
-    front = Chain("rotor cup to front wall", (
-        Link("bearing shoulder to B (= shoulder C)", "ACT-130", d_sh, 0.02, -0.02, at=(z_C, w["z1"], b["D"] / 2)),
+    ), lower=clearance, purpose="running clearance in front of the stator")
+    z_do = sh_["spigot"]["z"][1]
+    l_h = w["z1"] - c["z0"]
+    heads = Chain("rotor screw heads to front wall", (
+        Link("housing: rear face C to front face B", "ACT-130", l_h, 0.03, -0.03, at=(c["z0"], w["z1"], c["r_out"])),
+        Link("front wall thickness", "ACT-130", w["t"], 0.05, -0.05, -1, at=(w["z0"], w["z1"], c["r_in"] - 2.0)),
+        Link("bearing shoulder to B (= shoulder C)", "ACT-170", d_sh, 0.02, -0.02, -1, at=(zB, z_C, b["D"] / 2)),
+        replace(play, sense=-1.0),
+        Link("shoulder C to flange front face", "ACT-140", lf1, 0.05, -0.05, -1, at=(z_C, z_dc, f["D"] / 2)),
+        Link("cup end disc thickness", "MOT rotor cup", cup.t_end, 0.05, -0.05, -1, at=(z_dc, z_do, cup.pcd / 2 + 4.0)),
+        Link("rotor screw head height (ISO 7380-1)", "ISO 7380-1", 1.65, 0.0, -0.25, -1, at=(z_do, z_do + 1.65, cup.pcd / 2)),
+    ), lower=clearance, purpose="running clearance between the rotor and the front wall")
+    z_open = asm.mz(cup.z_open)
+    z_pf = cr["plate"][1]
+    rcup = Chain("rotor cup to carrier plate", (
+        Link("bearing shoulder to B (= shoulder C)", "ACT-170", d_sh, 0.02, -0.02, at=(zB, z_C, b["D"] / 2)),
         play,
-        Link("flange rear face to C", "ACT-140", fl, 0.05, -0.05, at=(sh_["flange"]["z"][0], z_C, sh_["flange"]["D"] / 2)),
-        Link("cup: end disc to open end", "MOT rotor cup", z_open - (asm.motor_z0 + cup.z_closed), 0.15, -0.15, -1,
-             at=(Z0 + cup.z_closed, z_open, cup.r_wall)),
-        Link("wall thickness (rear face to B)", "ACT-130", w["t"], 0.05, -0.05, -1, at=(w["z0"], w["z1"], asm.can["r_in"] - 2.0)),
-    ), lower=clearance, purpose="running clearance in front of the rotor")
-    rc = asm.rear_cover
+        Link("shoulder C to flange front face", "ACT-140", lf1, 0.05, -0.05, at=(z_C, z_dc, f["D"] / 2)),
+        Link("cup: end disc to open end", "MOT rotor cup", z_dc - z_open, 0.15, -0.15, -1, at=(z_open, z_dc, cup.r_wall)),
+        Link("plate front face to B", "ACT-170", z_pf - zB, 0.05, -0.05, -1, at=(zB, z_pf, c["r_in"] - 2.0)),
+    ), lower=clearance, purpose="running clearance between the rotor cup's open end and the carrier plate")
     z_se = sh_["segments"][0][0]
-    rcov = Chain("rear cover to rotor cup", (
-        Link("can end to B", "ACT-130", w["z1"] - rc["z0"], 0.10, -0.10, at=(rc["z0"], w["z1"], asm.can["r_out"])),
-        Link("rear cover: outer face to spigot end", "ACT-150", rc["spigot"][1] - rc["z0"], 0.10, -0.10, -1,
-             at=(rc["z0"], rc["spigot"][1], rc["r"] - 1.0)),
-        Link("radial screws in the can's holes", "ACT-130/150", 0, 0.2, -0.2, at=(rc["screw_z"], asm.can["r_out"])),
-        Link("bearing shoulder to B (= shoulder C)", "ACT-130", d_sh, 0.02, -0.02, -1, at=(z_C, w["z1"], b["D"] / 2)),
+    pcb = asm.encoder["pcb"]
+    tp = cr["t_p"]
+    standoff = (z_pf - tp) - pcb["z"][1]
+    chip = Chain("encoder magnet to chip (air gap)", (
+        Link("bearing shoulder to B (= shoulder C)", "ACT-170", d_sh, 0.02, -0.02, at=(zB, z_C, b["D"] / 2)),
         play,
-        Link("shaft: shoulder C to rear end", "ACT-140", z_C - z_se, 0.10, -0.10, -1, at=(z_se, z_C, sh_["d"] / 2)),
-    ), lower=clearance, purpose="running clearance behind the rotor")
+        Link("shaft: shoulder C to rear end", "ACT-140", z_C - z_se, 0.10, -0.10, -1, at=(z_se, z_C, sh_["rear_d"] / 2)),
+        Link("magnet proud of the shaft end", "ACT-120", 1.0, 0.10, -0.10, -1, at=(z_se - 1.0, z_se, asm.encoder["magnet"]["d"] / 2)),
+        Link("plate front face to B", "ACT-170", z_pf - zB, 0.05, -0.05, -1, at=(zB, z_pf, c["r_in"] - 2.0)),
+        Link("plate thickness", "ACT-170", tp, 0.05, -0.05, at=(z_pf - tp, z_pf, cr["r_bay"] - 2.0)),
+        Link("PCB standoff from the plate", "PCB mounting", standoff, 0.10, -0.10, at=(pcb["z"][1], z_pf - tp, pcb["r"] - 3.0)),
+    ), lower=0.5, upper=2.5, purpose="the encoder chip reads the magnet's field reliably between about 0.5 and 2.5 mm "
+                                     "(check the chip's data sheet)")
     shaft_play = Chain("shaft axial play", (Link("bearing internal axial play", "ISO 5753-1", 0, sa[1], sa[0], at=p_rp),),
                        upper=0.15, purpose="how far the rotor and sun move axially: only the bearing's own play, since "
                                            "the outer ring is sprung onto its shoulder and the inner ring pressed onto shoulder C")
-    return StackUp((align, eccentricity, gap, protr, seat, centre, flange, front, rcov, shaft_play), span, lam)
+    return StackUp((align, eccentricity, gap, protr, seat, centre, flange, heads, rcup, chip, shaft_play), span, lam)
 
 # %% ../../nbs/actuator/06_stackup.ipynb #fd45d887
 def chain_markdown(c: Chain) -> str:
@@ -391,7 +416,7 @@ def plot_chain(c: Chain, ax: Any = None) -> Any:
 def stackup_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: StackedAssembly | None = None,
                     su: StackUp | None = None) -> Figure:
     """
-    A3 sheet of the tolerance stack-up (ACT-170): one row per chain with its nominal, worst-case and RSS results,
+    A3 sheet of the tolerance stack-up (ACT-180): one row per chain with its nominal, worst-case and RSS results,
     limit and largest contributor, then the links of every chain that fails.
     """
     asm = asm or stacked_assembly(a)
@@ -517,10 +542,11 @@ def plot_chain_section(a: ActuatorDesign, c: Chain, asm: StackedAssembly | None 
             ax.annotate(str(i), p, (xl, y_lab), ha="center", va="center", fontsize=7, color="white", weight="bold",
                         family="DejaVu Sans", bbox=dict(boxstyle="circle,pad=0.25", fc=col, ec="none"),
                         arrowprops=dict(arrowstyle="-", color=col, lw=0.6, shrinkA=0, shrinkB=1))
-    if any(l.at[1] == w["z1"] for _, l in axial):           # datum B, where the axial lengths start
+    zB = asm.carrier["z_face"]                              # datum B, where most axial lengths start
+    if any(abs(l.at[0] - zB) < 1e-9 or abs(l.at[1] - zB) < 1e-9 for _, l in axial):
         yb = Y(r_top) + (len(axial) + 0.6) * row
-        ax.plot([X(w["z1"])] * 2, [cy, yb], lw=0.6, color="k", ls=(0, (8, 2, 2, 2)))
-        ax.text(X(w["z1"]) + 1, yb, "B", fontsize=8, weight="bold", va="top")
+        ax.plot([X(zB)] * 2, [cy, yb], lw=0.6, color="k", ls=(0, (8, 2, 2, 2)))
+        ax.text(X(zB) + 1, yb, "B", fontsize=8, weight="bold", va="top")
     lo_r = min(rs + [0.0])
     y0 = cy - r_top * s - 2 * row if lo_r < 0 else cy - 6
     y1 = Y(r_top) + (len(axial) + (2.2 if any(l.at[1] >= 0 for _, l in point) else 1.2)) * row

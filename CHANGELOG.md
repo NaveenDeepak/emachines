@@ -5,6 +5,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Changed
+- The motor of the stacked actuator is turned round: the rotor cup's closed end faces the gear unit and its open side
+  the controller, so the winding's phase leads go straight back to the controller board, which also carries the
+  encoder chip facing a magnet in the shaft's rear end. The stator now sits on a new **stator carrier** (ACT-170,
+  `actuator.parts.carrier_drawing`): plate with three lead holes and the collar, stator tube with the rear bearing's
+  web at its front end, spigot pressed into the housing's can bore (k6/H7) and held by radial screws, and a rim for
+  the electronics bay and the rear cover. The motor housing is the front wall and the can. The clamp ring sits on
+  the stack's front face; the rear bearing goes in from the rear into an H6 seat against a front shoulder, held by
+  the wave spring and DIN 472 ring behind it. `stacked_assembly` adds `carrier` and `thermal` (conduction from the
+  stator through the carrier and can into the gear unit) with checks for the cup's open end to the carrier plate,
+  the rotor screw heads to the front wall, the lead holes, the rear cover against the carrier and the PCB, the
+  carrier screws in shear and the two temperature rises. The CAD, section, sub-assembly and part sheets, parts
+  lists, assembly steps (now eleven) and inspection plans follow. The tolerance stack-up (now sheet ACT-180) is
+  rebuilt for the new layout with datum B on the carrier: eleven chains, with new ones for the rotor screw heads,
+  the cup to the carrier plate and the encoder magnet to chip; all pass.
 ### Fixed
 - Two parts could not be assembled as drawn. **Carrier:** the output flange was cut on the hub, so the output bearings,
   spacer, retaining ring and seal had no free end to go on from. The flange is now its own part (`flange`, sheet
