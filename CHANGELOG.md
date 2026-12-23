@@ -20,6 +20,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   bearing data by designation (`actuator.BEARING_DATA`). The assembly steps say how the teeth pass the bearings.
 
 ### Added
+- `drafting.inspection`: inspection plans for part sheets. `inspection_plan` turns each characteristic a sheet
+  recorded into an `Inspection` (limits read from the text: ISO 286 fits, ± and +/− tolerances, ISO 2768-m,
+  geometrical tolerances, roughness, gear data; class C/M/G; an instrument that meets the rule of ten, rows that
+  can't are flagged; procedure; sampling). `PROCEDURES` are 13 step-by-step measuring procedures.
+  `inspection_sheet` is an A3 sheet with the part's drawing number: characteristics, datum set-ups, the
+  procedures used and the measurement requirements (20 °C, calibration, ISO 14253-1, non-conforming parts).
+  `write_inspection_record` writes the record form (CSV, readings per part). `actuator.parts.inspection_sheets`
+  (with `part_datums`) and `motors.spm_design.motor_inspection_sheets` (with `motor_datums`) give one per part;
+  the actuator `release` and the motor `save_drawings` write them with their record forms.
 - `emachines.actuator.assembly`: the stacked actuator as a buildable assembly, for an actuator with a designed
   outer-rotor motor. `stacked_assembly` lays out the parts that join the motor to the gear unit: a motor housing
   (front wall on the gear unit's cover held by its lengthened cover screws, can, and a stator tube with the stator
@@ -128,6 +137,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   takes a fixed `MotorCharacteristic` or `SPMMotor`, or an `SPMRequirements` template to search the motor and
   the gearbox together (`motor_candidates`, optional MEC verification).
 ### Changed
+- `actuator.stackup`: each link has its place on the section (`Link.at`) and eccentricities are marked `radial`;
+  `plot_chain_section` draws a chain on section A–A with numbered links that match the table (`chain_markdown`, now
+  numbered) and the bars of `plot_chain`; `monte_carlo` and `mc_range` cross-check every chain with random
+  assemblies, eccentricities added as vectors. The stack-up notebook shows the picture and the Monte Carlo range
+  for each chain and explains how to verify the stack-up, on paper and on parts.
 - Rotor eccentricity within limit: a fixture centres the stator stack on the rear bearing seat while the
   retaining compound cures (`stacked_assembly(stator_seat="e7")`, with checks that the seat clearance lets the
   stack reach the centre and stays fillable), the rotor cup is pressed cold onto the spigot with k6/H7

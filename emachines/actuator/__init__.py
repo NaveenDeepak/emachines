@@ -54,6 +54,8 @@ from emachines.actuator.parts import (
     rear_cover_drawing,
     clamp_ring_drawing,
     part_drawings,
+    part_datums,
+    inspection_sheets,
 )
 from emachines.actuator.stackup import (
     Link,
@@ -66,6 +68,9 @@ from emachines.actuator.stackup import (
     stackup_markdown,
     plot_chain,
     stackup_drawing,
+    monte_carlo,
+    mc_range,
+    plot_chain_section,
 )
 from emachines.actuator.process import (
     AssemblyStep,
@@ -115,6 +120,8 @@ __all__ = [
     'rear_cover_drawing',
     'clamp_ring_drawing',
     'part_drawings',
+    'part_datums',
+    'inspection_sheets',
     'Link',
     'Chain',
     'BEARING_608',
@@ -125,6 +132,9 @@ __all__ = [
     'stackup_markdown',
     'plot_chain',
     'stackup_drawing',
+    'monte_carlo',
+    'mc_range',
+    'plot_chain_section',
     'AssemblyStep',
     'assembly_steps',
     'StepRenderer',
