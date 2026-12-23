@@ -27,7 +27,10 @@ def run(path: str, timeout: int) -> str:
             c.metadata.setdefault("tags", []).append(TAG)
             tagged.append(c)
     try:
+        # --matplotlib=inline: a matplotlib Figure that a cell returns (the drawing sheets are Figures made without
+        # pyplot) shows as a picture; without it, recent ipykernel shows only "<Figure size ...>"
         NotebookClient(nb, timeout=timeout, kernel_name="python3", skip_cells_with_tag=TAG,
+                       extra_arguments=["--matplotlib=inline"],
                        resources={"metadata": {"path": str(p.parent)}}).execute()
     except Exception as e:                                      # report, keep going
         return f"FAILED {p}: {type(e).__name__}: {str(e).splitlines()[-1] if str(e) else ''}"
