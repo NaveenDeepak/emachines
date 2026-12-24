@@ -233,7 +233,18 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
         thread_depth, drill_depth = 1.5 * dt, 1.5 * dt + 0.5 * dt + 1
         ext_end = b1 - 0.2                                        # the plate clamps the inner ring, not the carrier
         L_ps = float(next((L for L in ISO10642_LENGTHS if L >= t_p + 1.2 * dt), ISO10642_LENGTHS[-1]))
-        output = {"type": "face", "D_f": D_p, "t_f": t_p, "bolt_circle": float(D_bc), "bolts": n, "thread": bolt,
+        # peak torque beyond the bolts' friction: two dowels on the bolt circle take the rest in shear (ISO 8734 m6,
+        # 150 MPa allowed at the occasional peak), through the plate into the carrier
+        T_pk = req.output_peak_torque
+        dowels = None
+        if T_pk > T_slip:
+            for dd in (2.0, 2.5, 3.0, 4.0, 5.0):
+                T_dw = 2 * 150.0 * math.pi / 4 * dd ** 2 * D_bc / 2 / 1000
+                if T_slip + T_dw >= T_pk and dd <= dt + 1.0:
+                    break
+            dowels = {"n": 2, "d": dd, "fit": "m6", "T": T_dw, "depth": t_p + 1.5 * dd, "angle": math.pi / 2 / max(n, 4),
+                      "text": f"2 × ISO 8734 Ø{dd:g} m6 on Ø{D_bc:g}, {T_dw:.1f} N·m in shear"}
+        output = {"dowels": dowels, "type": "face", "D_f": D_p, "t_f": t_p, "bolt_circle": float(D_bc), "bolts": n, "thread": bolt,
                   "thread_depth": thread_depth, "drill_depth": drill_depth, "clearance_hole": d_hole,
                   "pilot_d": d_x, "pilot_fit": "H7", "pilot_depth": t_p, "x0": b1, "x1": b1 + t_p, "T_slip": T_slip,
                   "tightening_torque": M_A, "ext_bore": d_x, "ext_end": ext_end, "step_d": d_sh,
@@ -241,7 +252,7 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
                   "finish": "output face Ra 1.6, flat 0.010, perpendicular to the bearing axis; pilot Ra 0.8",
                   "text": (f"output face Ø{D_p:g} (output plate on the carrier); {n} × {bolt}-6H ↧{thread_depth:g} in the "
                            f"carrier through the plate, on Ø{D_bc:g}; pilot Ø{d_x:g} H7; friction torque {T_slip:.1f} N·m "
-                           f"with 8.8 bolts at {M_A:g} N·m")}
+                           f"with 8.8 bolts at {M_A:g} N·m" + (f"; {dowels['text']} for the peak" if dowels else ""))}
         out_brg = {"designation": name, "kind": "crossed roller",
                    "type": f"crossed roller bearing {name}CUU, sealed both sides, clearance C0 ({d_b:g} × {D_b:g} × {B:g}), THK or equivalent",
                    "d": float(d_b), "D": float(D_b), "B": float(B), "dp": float(d_p), "C_r": C, "C0": C0, "qty": 1,
@@ -280,6 +291,9 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
             Check("output bearing L10h", min(L10h, 1e9), req.life_h, "h", upper=False),
             Check("output bearing static safety f_s", min(fs, 1e3), FACE_FS_MIN, "", upper=False),
             Check("output bolts friction torque / (S·K_A·T_c)", T_slip / (S_slip * K_A * T_c), 1.0, "", upper=False),
+            *([Check("output joint at peak: (friction + dowels) / peak torque",
+                     (T_slip + (dowels["T"] if dowels else 0.0)) / req.output_peak_torque, 1.0, "", upper=False)]
+              if req.output_peak_torque > 0 else []),
             Check("retainer screw heads inside the housing OD", D_h / 2 - (pcd_r / 2 + CSK_HEAD[r_scr] / 2), 0.3, "mm", upper=False),
             Check("carrier ring clear of the planet pin holes", (pin_in - d_sh) / 2 if inner else (d_x - c.carrier["pin_circle_d"] - c.pin["d"]) / 2,
                   0.5 if inner else 0.5, "mm", upper=False),
@@ -452,6 +466,40 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
                                  "(housing_wall = 0)" if D_h > req.envelope_d + 1e-9 else "")}
     if req.housing_wall > 0:
         checks.append(Check("housing OD within envelope", D_h, req.envelope_d, "mm"))
+    if req.output == "face" and retainer is not None:
+        # mounting holes for the fixed side in the output end face, between the retainer and the housing OD; the link
+        # is centred on the housing OD (h7) and clamped on the end face, right at the output bearing
+        # a retainer that covers the whole face (outer ring) leaves no free face: the mounting screws then pass through
+        # it on its own screw circle, between its screws, and help clamp it
+        through = retainer["D"] >= D_h - 2.0
+        edge = retainer["D"]
+        n_m = retainer["screws"] if through else (8 if D_h < 120 else 12)
+        for mt_ in (("M5", "M4", "M3", "M2.5") if D_h >= 150 else ("M4", "M3", "M2.5") if D_h >= 100 else ("M3", "M2.5")):
+            dm = float(mt_[1:])
+            pcd_m = retainer["screw_pcd"] if through else round((edge + D_h) / 2 * 2) / 2
+            if ((D_h - pcd_m) / 2 - 0.4 * dm >= 1.5 and (through or (pcd_m - edge) / 2 - 0.4 * dm >= 1.0)
+                    and pcd_m / 2 - 0.4 * dm - out_brg["D"] / 2 >= 1.0):
+                break
+        dep_m, drl_m = 2 * dm, 2 * dm + 2
+        bm = BOLTS_88.get(mt_, (1_500, 0.6, 2.9))          # M2.5 8.8: preload, torque, hole
+        F_Mm = bm[0]
+        T_mount = n_m * F_Mm * mu * pcd_m / 2 / 1000
+        if T_mount < max(S_slip * K_A * T_c, req.output_peak_torque):       # twice as many screws, still between the others
+            n_m, T_mount = 2 * n_m, 2 * T_mount
+        housing["mount"] = {"n": n_m, "thread": mt_, "pcd": pcd_m, "depth": dep_m, "drill": drl_m, "angle": math.pi / n_m if through else math.pi / n_m,
+                            "pilot_d": D_h, "pilot_fit": "h7", "pilot_len": 4.0, "T_slip": T_mount,
+                            "tightening_torque": bm[1], "through_retainer": through,
+                            "text": (f"fixed side: {n_m} × {mt_}-6H ↧{dep_m:g} on Ø{pcd_m:g} in the output end face"
+                                     + (" through the retainer, between its screws" if through else "") + ", the link "
+                                     f"centred on the housing OD Ø{D_h:g} h7 (front {4.0:g} mm) and clamped on the end face; "
+                                     f"friction torque {T_mount:.0f} N·m with 8.8 screws at {bm[1]:g} N·m")}
+        checks += [
+            Check("mounting thread wall to the housing OD", (D_h - pcd_m) / 2 - 0.4 * dm, 1.5, "mm", upper=False),
+            *([] if through else [Check("mounting holes outside the retainer", (pcd_m - edge) / 2 - 0.4 * dm, 1.0, "mm", upper=False)]),
+            Check("mounting holes outside the bearing seat", pcd_m / 2 - 0.4 * dm - out_brg["D"] / 2, 1.0, "mm", upper=False),
+            Check("mounting drill ends before the ring seat", (x_end - drl_m) - x_g1, 1.0, "mm", upper=False),
+            Check("mounting screws friction torque / max(S·K_A·T_c, peak)", T_mount / max(S_slip * K_A * T_c, req.output_peak_torque),
+                  1.0, "", upper=False)]
     # --- ring fixing -------------------------------------------------------------------------------
     rm = c.ring_mount
     if rm["bolts"]:

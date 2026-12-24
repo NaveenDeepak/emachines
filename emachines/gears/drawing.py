@@ -687,9 +687,11 @@ def _carrier_section(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, cx: float
         hole = any(abs((a - ang + 180) % 360 - 180) < 1 for a in ang_hole)
         post = any(abs((a - ang + 180) % 360 - 180) < 1 for a in ang_post)
         for (p0, p1) in st["plates"]:
-            segs = [(rb, g.a_w - rh), (g.a_w + rh, Rp)] if hole else [(rb, Rp)]
-            for r0, r1 in segs:
-                P = np.array([[X(p0), cy + sg * r0 * s], [X(p1), cy + sg * r0 * s], [X(p1), cy + sg * r1 * s], [X(p0), cy + sg * r1 * s]])
+            pk = c.carrier.get("pockets")
+            segs = [(rb, g.a_w - rh, p0), (g.a_w + rh, Rp, p0)] if hole else (
+                [(rb, pk["r_hub"], p0), (pk["r_hub"], Rp, p0 + pk["depth"])] if pk else [(rb, Rp, p0)])
+            for r0, r1, a0 in segs:
+                P = np.array([[X(a0), cy + sg * r0 * s], [X(p1), cy + sg * r0 * s], [X(p1), cy + sg * r1 * s], [X(a0), cy + sg * r1 * s]])
                 sh.poly(P); sh.hatch(P)
             if hole:
                 sh.chain([[X(p0) - 3, cy + sg * g.a_w * s], [X(p1) + 3, cy + sg * g.a_w * s]])
@@ -990,7 +992,12 @@ def _asm_section(sh: _Sheet, d: PlanetaryDesign, x_in: float, cy: float, s: floa
         Rp = c.carrier["plate_d"] / 2
         rh = c.pin["d"] / 2
         for i, (p0, p1) in enumerate(st["plates"]):
+            pk = c.carrier.get("pockets")
             for r0, r1 in ([(rb, g.a_w - rh), (g.a_w + rh, Rp)] if planet else [(rb, Rp)]):
+                if pk and not planet:          # cut between two pins: pocket from the planet side, web behind it
+                    for q0, q1, a0 in ((r0, pk["r_hub"], p0), (pk["r_hub"], r1, p0 + pk["depth"])):
+                        P = rect(a0, p1, q0, q1, sg); sh.poly(P); sh.hatch(P, "////")
+                    continue
                 P = rect(p0, p1, r0, r1, sg); sh.poly(P); sh.hatch(P, "////")
             if d.req.output == "face" and i == len(st["plates"]) - 1:      # web closing the sun clearance bore
                 P = rect(p1 - FACE_WEB, p1, 0.0, rb, sg); sh.poly(P); sh.hatch(P, "////")
@@ -1550,6 +1557,10 @@ def _housing_face_drawing(d: PlanetaryDesign, info: DrawingInfo, h: HousingDesig
             ("Bearing seat", f"{_lim(ob['D'], ob['housing_fit'])} × {ob['B']:g} for the {ob['designation']} outer ring"),
             ("Bearing shoulder", f"Ø{ob['housing_shoulder_d']:g}: holds the outer ring only (≥ D_h min {ob['Dh_min']:g}), clears the carrier"),
             ("Retainer seat", f"output end face, {rt['tapped']} ({info.part_number('retainer')})"),
+            *((("Mounting", f"{H['mount']['n']} × {H['mount']['thread']}-6H ↧{H['mount']['depth']:g} (drill ↧{H['mount']['drill']:g}) "
+                            f"on Ø{H['mount']['pcd']:g} in the output end face, offset {180 / H['mount']['n']:g}°; pilot OD "
+                            f"{_lim(H['mount']['pilot_d'], 'h7')} over the front {H['mount']['pilot_len']:g} mm; end face flat 0.02"),)
+              if H.get("mount") else ()),
             ("Cover seat", f"face B, {H['tapped']}; cover spigot g6 in the ring seat bore"),
             ("Ring fixing", h.ring_fixing["method"]),
             ("Material", mat.text())]
@@ -1618,6 +1629,9 @@ def _plate_drawing(d: PlanetaryDesign, info: DrawingInfo, h: HousingDesign) -> F
             ("Output bolts", f"{o['bolts']} × Ø{dh:g} on Ø{o['bolt_circle']:g}: {o['thread']}-8.8 into the carrier at "
                              f"{o['tightening_torque']:g} N·m; friction torque {o['T_slip']:.1f} N·m"),
             ("Plate screws", f"4 × {o['plate_screw']} into the carrier, clamp the inner ring before the output is fitted"),
+            *((("Dowels", f"{o['dowels']['n']} × Ø{o['dowels']['d']:g} H7 through, on Ø{o['bolt_circle']:g} at "
+                          f"{math.degrees(o['dowels']['angle']):g}° and {math.degrees(o['dowels']['angle']) + 180:g}°: "
+                          f"{o['dowels']['text']}; drill and ream with the carrier"),) if o.get("dowels") else ()),
             ("Material", d.req.part_material("flange").text())]
     _table(sh, "OUTPUT PLATE DATA", rows, (35.0, 90.0), (20, 55))
     mat = d.req.part_material("flange")

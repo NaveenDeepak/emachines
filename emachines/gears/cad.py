@@ -133,6 +133,10 @@ def part_solid(d: PlanetaryDesign, part: str, h: HousingDesign | None = None) ->
             body = body.cut(_ring_of_holes(0.8 * dt / 2, o["bolt_circle"], o["bolts"], e - o["drill_depth"], e + 1,
                                            math.pi / o["bolts"]))
             body = body.cut(_ring_of_holes(0.8 * dt / 2, o["bolt_circle"], 4, e - o["drill_depth"], e + 1, 0.0))
+            if o.get("dowels"):
+                dw = o["dowels"]
+                body = body.cut(_ring_of_holes(dw["d"] / 2, o["bolt_circle"], dw["n"], e - (dw["depth"] - o["t_f"]), e + 1,
+                                               dw["angle"]))
         return body
     if part == "flange" and h.output["type"] == "face":     # output plate: clamps the inner ring of the bearing
         o = h.output
@@ -141,8 +145,12 @@ def part_solid(d: PlanetaryDesign, part: str, h: HousingDesign | None = None) ->
         body = body.cut(_ring_of_holes(o["clearance_hole"] / 2, o["bolt_circle"], o["bolts"], o["x0"] - 1, o["x1"] + 1,
                                        math.pi / o["bolts"]))
         body = body.cut(_ring_of_holes(o["clearance_hole"] / 2, o["bolt_circle"], 4, o["x0"] - 1, o["x1"] + 1, 0.0))
-        return body.cut(_ring_of_holes(_CSK[o["thread"]] / 2, o["bolt_circle"], 4, o["x1"] - _CSK[o["thread"]] / 2,
+        body = body.cut(_ring_of_holes(_CSK[o["thread"]] / 2, o["bolt_circle"], 4, o["x1"] - _CSK[o["thread"]] / 2,
                                        o["x1"] + 1, 0.0))
+        if o.get("dowels"):                    # dowel holes for the peak torque, through the plate
+            dw = o["dowels"]
+            body = body.cut(_ring_of_holes(dw["d"] / 2, o["bolt_circle"], dw["n"], o["x0"] - 1, o["x1"] + 1, dw["angle"]))
+        return body
     if part == "retainer":                     # clamps the outer ring of the crossed-roller bearing (face output)
         r = h.retainer
         if r is None:
@@ -150,6 +158,9 @@ def part_solid(d: PlanetaryDesign, part: str, h: HousingDesign | None = None) ->
         x1 = r["x0"] + r["t"]
         body = _turned(segments(d, h, "retainer"))
         body = body.cut(_ring_of_holes(r["clearance_hole"] / 2, r["screw_pcd"], r["screws"], r["x0"] - 1, x1 + 1, 0.0))
+        m = h.housing.get("mount")
+        if m and m["through_retainer"]:        # the fixed side's mounting screws pass through the retainer
+            body = body.cut(_ring_of_holes((float(m["thread"][1:]) + 0.4) / 2, m["pcd"], m["n"], r["x0"] - 1, x1 + 1, m["angle"]))
         return body.cut(_ring_of_holes(_CSK[r["screw"]] / 2, r["screw_pcd"], r["screws"], x1 - _CSK[r["screw"]] / 2,
                                        x1 + 1, 0.0))
     if part == "flange":                       # output flange, pressed onto the hub spigot
@@ -169,6 +180,10 @@ def part_solid(d: PlanetaryDesign, part: str, h: HousingDesign | None = None) ->
             dr = float(r["screw"][1:])
             body = body.cut(_ring_of_holes(0.8 * dr / 2, r["screw_pcd"], r["screws"], H["x_end"] - _depth(r["tapped"], 2 * dr),
                                            H["x_end"] + 1, 0.0))
+        if H.get("mount"):                     # mounting holes for the fixed side in the output end face
+            m = H["mount"]
+            body = body.cut(_ring_of_holes(0.8 * float(m["thread"][1:]) / 2, m["pcd"], m["n"], H["x_end"] - m["drill"],
+                                           H["x_end"] + 1, m["angle"]))
         return body
     C = h.cover
     dt = float(C["screw"][1:])

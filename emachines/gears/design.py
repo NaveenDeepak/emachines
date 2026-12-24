@@ -58,6 +58,8 @@ class PlanetaryRequirements:
                                       bearing in the housing mouth)
     output_radial_load, output_axial_load : external loads on the output [N] for the output bearings
     output_moment                   : external tilting moment at the output face [N·m] (face output)
+    output_peak_torque              : peak output torque [N·m] the output bolts must hold by friction (face output;
+                                      0: only the service torque S·K_A·T)
     face_ring                       : where a face output's carrier ring sits: 'inner' (inside the planet pins, on a
                                       small RB crossed-roller bearing) or 'outer' (round the pins, thin RA bearing)
     cover                           : 'own' (the unit's input cover with a lip seal) or 'host' (the host, e.g. a motor
@@ -93,6 +95,7 @@ class PlanetaryRequirements:
     output_radial_load: float = 0.0
     output_axial_load: float = 0.0
     output_moment: float = 0.0
+    output_peak_torque: float = 0.0
     face_ring: str = "outer"
     cover: str = "own"
 

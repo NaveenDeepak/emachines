@@ -141,6 +141,7 @@ class ActuatorRequirements:
         opts = dict(self.gear_options)
         wall = self.layout.gearbox_wall if gearbox_wall is None else gearbox_wall
         opts.setdefault("housing_wall", wall * 1e3)
+        opts.setdefault("output_peak_torque", self.peak_torque)     # the output bolts hold the peak by friction
         return PlanetaryRequirements(ratio=ratio, torque_out=self.gear_torque, n_in=max(self.gear_speed, 1e-6) * ratio,
                                      envelope_d=self.envelope_od * 1e3, shaft_d=round(motor.shaft_d * 1e3, 3),
                                      life_h=self.life_h, **opts)

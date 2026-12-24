@@ -25,6 +25,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   mills pockets into it from the planet side between the pins, leaving a boss round each pin, an arm to the hub and a
   web on the output side, with checks for the arm stress and the planets' thrust face. The housing bore round the
   plate keeps its size. The actuator uses both: carrier Ø69 → Ø54 and 266 g → 113 g; the actuator weighs 1428 g.
+- **Mounting interfaces** for a face output. Fixed side: tapped holes in the gear housing's output end face between
+  the retainer and the OD (8 × M3 on Ø79 for the example), the link centred on the housing OD (h7); where the
+  retainer covers the whole face, the screws pass through it between its own screws. Rotating side: the output
+  joint now also holds the peak torque (`PlanetaryRequirements.output_peak_torque`, set by the actuator): two
+  dowels on the output bolt circle take what the bolts' friction does not. Checks for thread walls, drill depth and
+  both joints' torque; CAD, housing and output plate sheets follow. The carrier pockets show in the sections.
 ### Changed (integrated actuator)
 - The stator carrier's spigot fits the can bore m6/H7 (was k6) and the shaft's cup spigot runout is 0.010 (was 0.02),
   so the shorter bearing span keeps the bearing alignment and eccentricity chains inside their limits.
