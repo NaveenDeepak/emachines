@@ -782,6 +782,10 @@ def carrier_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Hous
             ("Sun clearance", f"Ø{math.ceil(c.carrier['sun_clearance_bore']):g} mm min, "
                               + (f"blind, {FACE_WEB:g} mm web on the output side (no grease path)" if face else "through the plate")),
             ("Pin retention", c.pin["fit_in_plates"]),
+            *((("Pockets", f"from the planet side, {c.carrier['pockets']['depth']:g} deep ({c.carrier['pockets']['web']:g} mm web): "
+                           f"boss R{c.carrier['pockets']['r_boss']:g} round each pin, arms {c.carrier['pockets']['arm_w']:g} wide to "
+                           f"the hub Ø{2 * c.carrier['pockets']['r_hub']:g}; R1 in the corners"),)
+              if "pockets" in c.carrier else ()),
             *((("Output bearing", f"{ob['designation']} crossed roller on Ø{ob['d']:g} {ob['hub_fit']} (datum A), against the "
                                 f"step Ø{ob['hub_shoulder_d']:g}; clamped by the output plate {info.part_number('flange')}"),
                ("Output", f"{o['bolts']} × {o['thread']}-6H for the output bolts and 4 × {o['thread']}-6H for the plate screws "

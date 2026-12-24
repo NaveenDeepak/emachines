@@ -145,7 +145,10 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
     D_h = float(max(math.ceil(ring_od + 2 * max(req.housing_wall, d_th + 3.0)),
                     math.ceil(pcd_c + round(1.8 * d_th + 1.0, 1) + 2.0)))   # 1 mm outside the cover counterbores
     wall = (D_h - ring_od) / 2
-    r_clear = min(plate_d / 2 + 1.0, ring_od / 2 - 0.5)
+    # the bore round the carrier plate: as for the largest plate (just inside the ring's teeth), so a smaller plate
+    # (`carrier_plate="min"`) leaves a pocket rather than adding housing material
+    plate_room = max(plate_d, float(math.floor(g.ring.da - 2.0)))
+    r_clear = min(plate_room / 2 + 1.0, ring_od / 2 - 0.5)
     K_A, mu, S_slip = req.K_A, 0.15, 1.5
     if req.output == "face":
         # --- face output: the carrier is the output, on one crossed-roller bearing in the housing mouth ---------
@@ -612,7 +615,8 @@ def part_mass(d: PlanetaryDesign, h: HousingDesign, part: str) -> float:
         posts = (N * c.carrier["post_width"] * c.carrier["post_height"] * c.carrier["post_length"]
                  if "post_width" in c.carrier else 0.0)
         web = math.pi / 4 * math.ceil(c.carrier["sun_clearance_bore"]) ** 2 * FACE_WEB if h.output["type"] == "face" else 0.0
-        V = n_pl * plate + posts + web + _seg_volume(segments(d, h, "hub"))
+        pockets = c.carrier["pockets"]["volume"] if "pockets" in c.carrier else 0.0
+        V = n_pl * plate + posts + web + _seg_volume(segments(d, h, "hub")) - pockets
     elif part in ("housing", "cover"):
         V = _seg_volume(segments(d, h, part))
     elif part == "flange":

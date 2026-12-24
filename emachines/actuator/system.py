@@ -18,7 +18,9 @@ __all__ = ['ACTUATOR_GEAR_OPTIONS', 'StackedLayout', 'ActuatorRequirements', 'Ac
 ACTUATOR_GEAR_OPTIONS = {"hub_joint": "integral", "carrier": "single",
                          "part_materials": {"housing": "EN_AW_6082_T6"},
                          # the rotor flange closes the motor end of the shaft: its bearings go on over the sun teeth
-                         "joint_options": {"bearings_over_sun": True},
+                         # the carrier plate only as large as the pins need ("max": just inside the ring's teeth), with
+                         # pockets between the pins (bosses round the pins, arms to the hub, a web on the output side)
+                         "joint_options": {"bearings_over_sun": True, "carrier_plate": "min", "carrier_pockets": True},
                          # the carrier is the output face, on one crossed-roller bearing; the output loads are assumed
                          # for a ~30 N·m joint actuator (pass your own through gear_options)
                          "output": "face", "output_radial_load": 500.0, "output_axial_load": 300.0, "output_moment": 10.0,

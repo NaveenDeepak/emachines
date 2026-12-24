@@ -111,6 +111,19 @@ def part_solid(d: PlanetaryDesign, part: str, h: HousingDesign | None = None) ->
                                               (c.carrier["pin_circle_d"] / 2 * math.cos(a), c.carrier["pin_circle_d"] / 2 * math.sin(a), 1),
                                               math.degrees(a)))
         body = body.union(_turned(segments(d, h, "hub")))
+        pk = c.carrier.get("pockets")
+        if pk:                                 # pockets from the planet side: boss round each pin, arm to the hub
+            cq = _cq()
+            x0 = st["plates"][0][0]
+            keep = _cyl(pk["r_hub"], x0 - 1, x0 + pk["depth"] + 1)
+            for x, y, _ in planet_poses(d):
+                r_p, ang = math.hypot(x, y), math.atan2(y, x)
+                keep = keep.union(_cyl(pk["r_boss"], x0 - 1, x0 + pk["depth"] + 1, (x, y)))
+                arm = (cq.Workplane("XY").workplane(offset=x0 - 1).center(r_p / 2, 0)
+                       .rect(r_p, pk["arm_w"]).extrude(pk["depth"] + 2).rotate((0, 0, 0), (0, 0, 1), math.degrees(ang)))
+                keep = keep.union(arm)
+            pocket = _cyl(Dc / 2 + 1, x0 - 1, x0 + pk["depth"]).cut(keep)
+            body = body.cut(pocket)
         xs = [x for pl in st["plates"] for x in pl]
         for x, y, _ in planet_poses(d):
             body = body.cut(_cyl(c.pin["d"] / 2, min(xs) - 1, max(xs) + 1, (x, y)))

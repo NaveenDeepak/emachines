@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import math
+
+import numpy as np
 from dataclasses import dataclass, field
 
 from .layout import PlanetarySet
@@ -220,6 +222,10 @@ class ComponentInputs:
     planet_rim       : rim over the planet bore, in tooth depths (1.2: no rim penalty)
     bearing_life_h   : required L10h of the planet bearings (None: same as the gear life)
     plate_t          : carrier plate thickness (None: max(4, ceil(0.5·d_pin)) double, max(4, ceil(1.2·d_pin)) single)
+    carrier_pockets  : 'single' only: pockets machined into the plate from the planet side between the pins, leaving
+                       a boss round each pin, an arm from each boss to the hub, and a web on the output side
+    carrier_plate    : carrier plate diameter: 'max' (just inside the ring's tip circle, covering the planets) or 'min'
+                       (the smallest the pins need: pin circle + pin + 2 walls of max(3, d_pin/2), rounded up)
     washer_t         : thrust washer thickness per side
     axial_clearance  : running clearance per side
     bolt             : bolt size for clamping the ring ('M3' … 'M12')
@@ -246,6 +252,8 @@ class ComponentInputs:
     planet_rim: float = 1.2
     bearing_life_h: float | None = None
     plate_t: float | None = None
+    carrier_plate: str = "max"
+    carrier_pockets: bool = False
     washer_t: float = 1.0
     axial_clearance: float = 0.5
     bolt: str = "M5"
@@ -290,6 +298,32 @@ def rim_thicknesses(ps: PlanetarySet, ci: ComponentInputs, planet_bore: float | 
     Ew = max_planet_bore(ps, ci) if planet_bore is None else planet_bore
     ring_od = ci.envelope_d - 2 * ci.housing_wall
     return {"sun": sun_rim, "planet": (ps.planet.df - Ew) / 2, "ring": (ring_od - ps.ring.df) / 2}
+
+# %% ../../nbs/gears/04_components.ipynb #c4rp0ck3
+def _carrier_pockets(Dc: float, t: float, a_w: float, d_pin: float, e: float, sun_bore: float, N: int) -> dict:
+    """Pockets in a single carrier plate, from the planet side: everything outside the hub (radius `r_hub`) and away
+    from the pins is machined out to `depth`, leaving a boss of radius `r_boss` round each pin, an arm as wide as the
+    boss from the boss to the hub, and a `web` on the output side. `area` is the pocket area [mm²]."""
+    web = max(2.0, round(0.3 * t, 1))
+    r_hub, r_boss = sun_bore / 2 + 2.0, d_pin / 2 + e
+    R = Dc / 2
+    n = 600                                          # area by sampling the plate face on a grid
+    xs = np.linspace(-R, R, n)
+    X, Y = np.meshgrid(xs, xs)
+    r = np.hypot(X, Y)
+    keep = r <= r_hub
+    for k in range(N):
+        ang = 2 * np.pi * k / N
+        ux, uy = np.cos(ang), np.sin(ang)
+        s_ = X * ux + Y * uy                         # along the arm
+        q = np.abs(-X * uy + Y * ux)                 # across it
+        keep |= (s_ >= 0) & (s_ <= a_w) & (q <= r_boss)
+        keep |= np.hypot(X - a_w * ux, Y - a_w * uy) <= r_boss
+    pocket = (r <= R) & ~keep
+    area = float(pocket.sum()) * (xs[1] - xs[0]) ** 2
+    return {"depth": t - web, "web": web, "r_hub": r_hub, "r_boss": r_boss, "arm_w": 2 * r_boss, "area": area,
+            "volume": area * (t - web)}
+
 
 # %% ../../nbs/gears/04_components.ipynb #2a2aac62
 @dataclass(frozen=True)
@@ -518,7 +552,10 @@ def size_components(ps: PlanetarySet, rating: PlanetaryRating, ci: ComponentInpu
     e = max(3.0, 0.5 * Fw)
     Dc_min = 2 * ps.a_w + Fw + 2 * e
     Dc_max = ring.da - 2.0
-    Dc = math.floor(Dc_max) if Dc_max >= Dc_min else Dc_min
+    if ci.carrier_plate not in ("max", "min"):
+        raise ValueError(f"carrier_plate must be 'max' or 'min', not {ci.carrier_plate!r}")
+    Dc = (float(math.ceil(Dc_min)) if ci.carrier_plate == "min" else
+          math.floor(Dc_max) if Dc_max >= Dc_min else Dc_min)
     w_post = 2 * ps.a_w * math.sin(math.pi / N) - pl.da - 2.0
     r_in = sun.da / 2 + 1.0
     h_post = Dc / 2 - r_in
@@ -545,6 +582,17 @@ def size_components(ps: PlanetarySet, rating: PlanetaryRating, ci: ComponentInpu
     else:
         checks += [Check("carrier post width between planets", w_post, 3.0, "mm", upper=False),
                    Check("carrier post bending stress", sig_post, ci.sigma_post_allow, "MPa")]
+    if ci.carrier_pockets:
+        if not single:
+            raise ValueError("carrier_pockets needs carrier='single'")
+        carrier["pockets"] = _carrier_pockets(Dc, t_c, ps.a_w, Fw, e, carrier["sun_clearance_bore"], N)
+        pk = carrier["pockets"]
+        F_arm = K_A * T_c * 1000 / (N * ps.a_w)                              # N, tangential, per pin
+        sig_arm = 6 * F_arm * (ps.a_w - pk["r_hub"]) / (t_c * pk["arm_w"] ** 2)
+        pk["stress"] = sig_arm
+        checks += [Check("carrier arm bending stress (pocketed plate)", sig_arm, ci.sigma_post_allow, "MPa"),
+                   Check("pin boss covers the planet's thrust face (boss Ø − planet bore)", 2 * pk["r_boss"] - Ew, 2.0,
+                         "mm", upper=False)]
 
     # --- ring fixing --------------------------------------------------------------------
     ring_od = ci.envelope_d - 2 * ci.housing_wall
