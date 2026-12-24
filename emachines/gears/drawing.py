@@ -631,6 +631,24 @@ def _carrier_front(sh: _Sheet, d: PlanetaryDesign, cx: float, cy: float, s: floa
             u, v = np.array([math.cos(tp), math.sin(tp)]), np.array([-math.sin(tp), math.cos(tp)])
             o = np.array([cx, cy]) + g.a_w * s * u
             sh.poly([o - hh * u - hw * v, o + hh * u - hw * v, o + hh * u + hw * v, o - hh * u + hw * v], lw=_THIN, ls="--")
+    pk = c.carrier.get("pockets")
+    if pk:                          # pocket edges, seen from the planet side: arms, bosses round the pins, hub
+        rb_, rhub = pk["r_boss"] * s, pk["r_hub"] * s
+        t_hub = math.sqrt(max(rhub ** 2 - rb_ ** 2, 0.0))
+        da = math.asin(min(rb_ / rhub, 1.0))
+        for k in range(N):
+            th = np.pi / 2 + 2 * np.pi * k / N
+            u, v = np.array([math.cos(th), math.sin(th)]), np.array([-math.sin(th), math.cos(th)])
+            o, pc = np.array([cx, cy]), np.array([cx, cy]) + g.a_w * s * u
+            for sg in (1, -1):
+                sh.line([o + t_hub * u + sg * rb_ * v, pc + sg * rb_ * v], lw=_THIN)
+            ang = np.linspace(th + np.pi / 2, th - np.pi / 2, 24)
+            sh.line(np.c_[pc[0] + rb_ * np.cos(ang), pc[1] + rb_ * np.sin(ang)], lw=_THIN)
+            ang = np.linspace(th + da, th + 2 * np.pi / N - da, 24)
+            sh.line(np.c_[cx + rhub * np.cos(ang), cy + rhub * np.sin(ang)], lw=_THIN)
+        tp = np.pi / 2 + np.pi / N
+        q = (cx + (rhub + Rp) / 2 * math.cos(tp), cy + (rhub + Rp) / 2 * math.sin(tp))
+        sh.leader(q, (cx - Rp - 4, cy - Rp * 0.55), f"{N} pockets ↧{pk['depth']:g}, R1", ha="right")
     # cutting plane A–A (vertical)
     for sg in (1, -1):
         y = cy + sg * (Rp + 9)

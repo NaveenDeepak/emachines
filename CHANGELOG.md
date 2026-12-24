@@ -20,6 +20,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   The actuator uses it by default (`ACTUATOR_GEAR_OPTIONS`).
 - For the example actuator: 91.6 mm long instead of 105.3 mm, 1590 g instead of 1839 g; output bearing RB3010
   (30 × 55 × 10) instead of RA6008, L10h 19,300 h, static safety 6.3.
+- **Lighter planet carrier**: `ComponentInputs.carrier_plate="min"` makes the plate only as large as the pins need
+  (pin circle + pin + two walls) instead of just inside the ring's teeth, and `carrier_pockets=True` (single carrier)
+  mills pockets into it from the planet side between the pins, leaving a boss round each pin, an arm to the hub and a
+  web on the output side, with checks for the arm stress and the planets' thrust face. The housing bore round the
+  plate keeps its size. The actuator uses both: carrier Ø69 → Ø54 and 266 g → 113 g; the actuator weighs 1428 g.
 ### Changed (integrated actuator)
 - The stator carrier's spigot fits the can bore m6/H7 (was k6) and the shaft's cup spigot runout is 0.010 (was 0.02),
   so the shorter bearing span keeps the bearing alignment and eccentricity chains inside their limits.
