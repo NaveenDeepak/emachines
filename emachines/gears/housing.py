@@ -15,8 +15,8 @@ from .design import PlanetaryDesign, parts_list
 
 # %% auto #0
 __all__ = ['FLANGE_SIGMA_ALLOW', 'FLANGE_TAU_COMPOUND', 'BALL_BEARINGS', 'DIN471', 'DIN472', 'SHAFT_SEALS', 'ISO4762_LENGTHS',
-           'HousingDesign', 'design_housing', 'segments', 'part_mass', 'assembly_parts', 'part_inertia',
-           'input_inertia']
+           'CROSSED_ROLLER_BEARINGS', 'ISO10642_LENGTHS', 'CSK_HEAD', 'FACE_WEB', 'FACE_FS_MIN', 'HousingDesign',
+           'design_housing', 'segments', 'part_mass', 'assembly_parts', 'part_inertia', 'input_inertia']
 
 # %% ../../nbs/gears/10_housing.ipynb #3edd5f41
 FLANGE_SIGMA_ALLOW = 650.0     # equivalent stress at the output flange bore [MPa], 42CrMo4+QT (Rp0.2 ≥ 750 at this section)
@@ -53,10 +53,26 @@ SHAFT_SEALS = [(6, 16, 7), (7, 22, 7), (8, 22, 7), (10, 22, 7), (10, 26, 7), (12
 
 ISO4762_LENGTHS = (5, 6, 8, 10, 12, 16, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 80, 90, 100)
 
+CROSSED_ROLLER_BEARINGS = [   # THK RA series (separable outer ring), all B = 8 mm:
+    # (designation, d, D, d_p (roller pitch circle), B, d_s max (shaft shoulder), D_h min (housing shoulder), C [kN], C0 [kN], mass [kg])
+    ("RA5008", 50, 66, 57, 8, 53.5, 60.5, 5.10, 7.19, 0.08), ("RA6008", 60, 76, 67, 8, 63.5, 70.5, 5.68, 8.68, 0.09),
+    ("RA7008", 70, 86, 77, 8, 73.5, 80.5, 5.98, 9.80, 0.10), ("RA8008", 80, 96, 87, 8, 83.5, 90.5, 6.37, 11.3, 0.11),
+    ("RA9008", 90, 106, 97, 8, 93.5, 100.5, 6.76, 12.4, 0.12), ("RA10008", 100, 116, 107, 8, 103.5, 110.5, 7.15, 13.9, 0.14),
+    ("RA11008", 110, 126, 117, 8, 113.5, 120.5, 7.45, 15.0, 0.15), ("RA12008", 120, 136, 127, 8, 123.5, 130.5, 7.84, 16.5, 0.17),
+    ("RA13008", 130, 146, 137, 8, 133.5, 140.5, 7.94, 17.6, 0.18), ("RA14008", 140, 156, 147, 8, 143.5, 150.5, 8.33, 19.1, 0.19),
+    ("RA15008", 150, 166, 157, 8, 153.5, 160.5, 8.82, 20.6, 0.20),
+]
+
+ISO10642_LENGTHS = (6, 8, 10, 12, 16, 20, 25, 30, 35, 40)          # countersunk socket screws
+CSK_HEAD = {"M2.5": 5.0, "M3": 6.0, "M4": 8.0, "M5": 10.0, "M6": 12.0}   # ISO 10642 head diameter [mm]
+FACE_WEB = 2.0                 # web that closes the sun clearance bore of the output plate (face output) [mm]
+FACE_FS_MIN = 2.0              # static safety of the crossed-roller bearing (THK: 1–2 normal, ≥ 2 with shock)
+
 # %% ../../nbs/gears/10_housing.ipynb #753e391f
 @dataclass
 class HousingDesign:
-    "Housing, cover, output interface, bearings, seals, fasteners and their axial positions (mm, N, N·m)."
+    """Housing, cover, output interface, bearings, seals, fasteners and their axial positions (mm, N, N·m); `retainer`
+    is the ring that clamps the crossed-roller bearing of a face output (None for the other outputs)."""
     output: dict
     out_bearing: dict
     in_bearing: dict | None
@@ -68,6 +84,7 @@ class HousingDesign:
     x: dict
     lubricant: dict
     checks: tuple = ()
+    retainer: Any = None
 
     @property
     def ok(self) -> bool:
@@ -120,116 +137,233 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
     D_h = float(max(math.ceil(ring_od + 2 * max(req.housing_wall, d_th + 3.0)),
                     math.ceil(pcd_c + round(1.8 * d_th + 1.0, 1) + 2.0)))   # 1 mm outside the cover counterbores
     wall = (D_h - ring_od) / 2
-    # --- output bearings ---------------------------------------------------------------------
-    d_min = math.ceil(c.carrier["output_shaft_min_d"])
-    F_r, F_a = req.output_radial_load, req.output_axial_load
-    cands = sorted([b for b in BALL_BEARINGS if b[1] >= d_min and b[2] <= ring_od - 2 and b[1] > 9],
-                   key=lambda b: (b[0].startswith("6") and not b[0].startswith("618"), b[2], b[1]))
-    if not cands:
-        raise ValueError("no output bearing fits: the hub torsion diameter needs a bearing larger than the ring")
-    chosen = None
-    for b in cands:
-        name, d_b, D_b, B, C = b
-        w_sh = float(max(2, round(0.15 * d_b)))
-        e = B + w_sh
-        t_f_est = 2 * d_th + 2
-        a = 0.5 * B + 0.5 + 7 + 1.0 + 1.0 + t_f_est        # outer bearing centre to the flange face (estimate)
-        F1, F2 = F_r * a / e, F_r * (a + e) / e
-        P = max(F2, 0.56 * F2 + 1.6 * F_a)
-        L10h = (C * 1000 / P) ** 3 * 1e6 / (60 * max(n_c, 1e-9)) if P > 0 else math.inf
-        chosen = (b, w_sh, e, F1, F2, P, L10h)
-        if L10h >= req.life_h:
-            break
-    assert chosen is not None
-    (name, d_b, D_b, B, C), w_sh, e, F1, F2, P, L10h = chosen
-    # seal on the hub: shaft diameter ≤ bearing bore (≥ torsion diameter), outside ≥ bearing OD (bearing 2 passes)
-    seal_opts = [s for s in SHAFT_SEALS if d_min <= s[0] <= d_b and s[1] >= D_b]
-    so = max(seal_opts, key=lambda s: (s[0], -s[1])) if seal_opts else _seal_for(d_b, D_b)
-    d_s, D_s, b_s = so
-    g471 = DIN471.get(int(d_b), (d_b * 0.95, 1.1))
-    # --- axial positions on the output side ---------------------------------------------------
-    b1 = (S + 0.5, S + 0.5 + B)
-    sh = (b1[1], b1[1] + w_sh)
-    b2 = (sh[1], sh[1] + B)
-    grv = (b2[1], b2[1] + g471[1])
-    s0 = b2[1] + 0.5
-    x_end = math.ceil((s0 + b_s + 0.5) * 2) / 2
-    d_hs = round(d_b + 0.4 * (D_b - d_b), 1)                  # hub shoulder for inner ring 1
-    D_hsh = round(D_b - 0.3 * (D_b - d_b), 1)                 # housing shoulder bore between the outer rings
     r_clear = min(plate_d / 2 + 1.0, ring_od / 2 - 0.5)
-    checks.append(Check("housing shoulder over the carrier plate (ring OD − clearance bore)", ring_od - 2 * r_clear, 1.0, "mm", upper=False))
-    checks.append(Check("output bearing L10h", min(L10h, 1e9), req.life_h, "h", upper=False))
-    checks.append(Check("hub at the seal / torsion diameter", d_s / max(c.carrier["output_shaft_min_d"], 1e-9), 1.0, "", upper=False))
-    # --- output interface ------------------------------------------------------------------------
-    x_o0 = x_end + 1.0
     K_A, mu, S_slip = req.K_A, 0.15, 1.5
-    if req.output == "flange":
-        flange = None
-        for bolt in ("M3", "M4", "M5", "M6", "M8", "M10", "M12"):
-            F_M, M_A, d_h = BOLTS_88[bolt]
-            dt = float(bolt[1:])
-            for n in (4, 6, 8):
-                need = 2 * S_slip * K_A * T_c * 1000 / (n * F_M * mu)
-                D_bc = max(math.ceil(need), math.ceil(d_s + 2 * dt + 4))
-                D_f = D_bc + 2 * (dt + 2)
-                if D_f <= D_h:
-                    flange = (bolt, n, D_bc, D_f, dt, F_M, M_A)
+    if req.output == "face":
+        # --- face output: the carrier is the output, on one crossed-roller bearing in the housing mouth ---------
+        F_r, F_a, M_o = req.output_radial_load, req.output_axial_load, req.output_moment
+        p1 = st["plates"][-1][1]
+        clear = 2 * r_clear
+        d_x = float(math.ceil(c.carrier["pin_circle_d"] + c.pin["d"] + 1.0))      # extension bore: pin holes stay open (0.5 mm)
+        face = None
+        # the housing shoulder holds the outer ring only: its bore D_sh clears the carrier plate and the inner ring
+        # (D_sh ≥ D_h min) and leaves 0.75 mm of the outer ring face (D_sh ≤ D − 1.5)
+        sh_d = lambda b: max(clear, float(math.ceil(b[6] + 0.5)))
+        cr_all = sorted(CROSSED_ROLLER_BEARINGS, key=lambda b: b[2])
+        fitting = [b for b in cr_all if b[2] >= sh_d(b) + 1.5]
+        if not cr_all:
+            raise ValueError("no crossed-roller bearing catalogue")
+        for cr in (fitting or cr_all[-1:]):
+            name, d_b, D_b, d_p, B, ds_max, Dh_min, C, C0, m_b = cr
+            D_p = float(math.floor(min(ds_max, Dh_min - 2.0)))         # output plate clamps the inner ring only
+            for bolt in ("M3", "M4", "M5", "M6"):
+                F_M, M_A, d_hole = BOLTS_88[bolt]
+                dt = float(bolt[1:])
+                D_bc = round((d_b + d_x) / 2 * 2) / 2
+                if (d_b - d_x) / 2 < 0.8 * dt + 3.0:
+                    continue                                  # extension wall too thin for the thread
+                for n in (4, 8):
+                    T_slip = n * F_M * mu * D_bc / 2 / 1000
+                    pitch = math.pi * D_bc / (2 * n if n == 4 else n + 4)
+                    if T_slip >= S_slip * K_A * T_c and pitch >= max(CSK_HEAD[bolt], 2.5 * dt):
+                        face = (cr, D_p, bolt, n, D_bc, dt, F_M, M_A, d_hole, T_slip)
+                        break
+                if face:
                     break
-            if flange:
+            if face:
                 break
-        if flange is None:
-            bolt, n, dt = "M12", 8, 12.0
-            F_M, M_A, _ = BOLTS_88[bolt]
-            D_bc = math.ceil(2 * S_slip * K_A * T_c * 1000 / (n * F_M * mu))
-            D_f = D_bc + 2 * (dt + 2)
-            flange = (bolt, n, D_bc, D_f, dt, F_M, M_A)
-        bolt, n, D_bc, D_f, dt, F_M, M_A = flange
-        t_f = math.ceil(2 * dt + 2)
-        d_p = math.floor(D_bc - dt - 3)
-        T_slip = n * F_M * mu * D_bc / 2 / 1000
-        # the flange is a separate part, pressed cold onto a spigot at the hub end after the output bearings, spacer,
-        # retaining ring and seal are fitted (they cannot pass a flange cut on the hub); the spigot is 1 mm below the
-        # seal counterface, so the flange seats on that step; the spigot ends at the bottom of the pilot recess. The press
-        # fit alone carries K_A·T_c; a retaining compound in the joint brings it to S·K_A·T_c
-        d_sp, L_sp = float(d_s - 1.0), float(t_f - 2.0)
-        pf = select_press_fit(d_sp, float(d_p), L_sp, K_A * T_c, FLANGE_SIGMA_ALLOW, fits=("H6/r5", "H6/s5", "H6/u5"))
-        T_glue = adhesive_torque(d_sp, L_sp, FLANGE_TAU_COMPOUND)
-        output = {"type": "flange", "D_f": float(D_f), "t_f": float(t_f), "bolt_circle": float(D_bc), "bolts": n,
-                  "thread": f"{bolt}", "thread_depth": 1.5 * dt, "drill_depth": 1.5 * dt + 0.5 * dt + 1,
-                  "pilot_d": float(d_p), "pilot_fit": "H7", "pilot_depth": 2.0, "x0": x_o0, "x1": x_o0 + t_f,
-                  "T_slip": T_slip, "tightening_torque": M_A,
-                  "spigot_d": d_sp, "spigot_len": L_sp, "press": {"fit": pf.fit, "hole": pf.fit.split("/")[0], "shaft": pf.fit.split("/")[1],
-                                              "delta": (pf.delta_min, pf.delta_max), "p": (pf.p_min, pf.p_max),
-                                              "T_press": pf.T_slip, "T_compound": T_glue, "sigma": pf.sigma_hub,
-                                              "text": (f"pressed cold on the hub spigot Ø{d_sp:g} {pf.fit} with retaining "
-                                                       f"compound, against the step at the seal counterface")},
-                  "finish": "flange face Ra 1.6, flat 0.010, perpendicular to the bearing axis; pilot Ra 0.8",
-                  "text": (f"flange Ø{D_f:g}, {n} × {bolt}-6H, {1.5 * dt:g} deep, on Ø{D_bc:g}; pilot Ø{d_p:g} H7 × 2 deep; "
-                           f"friction torque {T_slip:.1f} N·m with 8.8 bolts at {M_A:g} N·m")}
-        checks.append(Check("flange friction torque / (S·K_A·T_c)", T_slip / (S_slip * K_A * T_c), 1.0, "", upper=False))
-        checks += [Check("flange press fit alone / (K_A·T_c)", pf.T_slip / (K_A * T_c), 1.0, "", upper=False),
-                   Check("flange press fit with compound / (S·K_A·T_c)", (pf.T_slip + T_glue) / (S_slip * K_A * T_c), 1.0, "",
-                         upper=False),
-                   Check("flange press fit stress at the bore", pf.sigma_hub, FLANGE_SIGMA_ALLOW, "MPa")]
-    elif req.output == "shaft":
-        d_o = d_s if d_s < d_b else d_b
-        L_o = max(2.0 * d_o, 12.0)
-        out_key = ParallelKey.for_shaft(d_o) if d_o > 6 else None
-        output = {"type": "shaft", "d": float(d_o), "fit": "k6", "length": L_o, "x0": x_o0, "x1": x_o0 + L_o,
-                  "key": (f"DIN 6885-1 A {out_key.b:g} × {out_key.h:g} × {ParallelKey.standard_length(L_o - 2):g}" if out_key else "none"),
-                  "finish": "shaft Ra 0.8, chamfer 1 × 45°, centre hole DIN 332-1 form A",
-                  "text": f"shaft Ø{d_o:g} k6 × {L_o:g}" + (f", key {out_key.b:g} × {out_key.h:g}" if out_key else "")}
-        if out_key:
-            output["key_b"], output["key_t1"] = out_key.b, out_key.t1
+        if face is None:                                     # no bolt pattern carries the torque: take the largest and flag it
+            cr = (fitting or cr_all[-1:])[-1]
+            name, d_b, D_b, d_p, B, ds_max, Dh_min, C, C0, m_b = cr
+            bolt, n, dt = "M6", 8, 6.0
+            F_M, M_A, d_hole = BOLTS_88[bolt]
+            D_bc = round((d_b + d_x) / 2 * 2) / 2
+            face = (cr, float(math.floor(min(ds_max, Dh_min - 2.0))), bolt, n, D_bc, dt, F_M, M_A, d_hole,
+                    n * F_M * mu * D_bc / 2 / 1000)
+        (name, d_b, D_b, d_p, B, ds_max, Dh_min, C, C0, m_b), D_p, bolt, n, D_bc, dt, F_M, M_A, d_hole, T_slip = face
+        D_sh = sh_d(cr)
+        D_h = float(max(D_h, math.ceil(D_b + 10.0)))              # wall for the retainer screws round the bearing seat
+        wall = (D_h - ring_od) / 2
+        t_p = float(max(4.0, math.ceil(dt + 1.0)))
+        b0 = p1 + 0.5
+        b1 = b0 + B
+        x_end = b1
+        d_sh = float(math.floor(min(ds_max - 0.5, plate_d)))       # carrier step under the inner ring
+        # loads at the output face, carried to the bearing centre: M = M_o + F_r · lever
+        lever = (b1 + t_p) - (b0 + b1) / 2
+        M = M_o + F_r * lever / 1000
+        F_eq = F_r + 2 * M * 1000 / d_p
+        X, Y = (1.0, 0.45) if F_a <= 1.5 * F_eq else (0.67, 0.67)
+        P = X * F_eq + Y * F_a
+        L10h = (C * 1000 / P) ** (10 / 3) * 1e6 / (60 * max(n_c, 1e-9)) if P > 0 else math.inf
+        P0 = F_eq + 0.44 * F_a
+        fs = C0 * 1000 / P0 if P0 > 0 else math.inf
+        thread_depth, drill_depth = 1.5 * dt, 1.5 * dt + 0.5 * dt + 1
+        ext_end = b1 - 0.2                                        # the plate clamps the inner ring, not the carrier
+        L_ps = float(next((L for L in ISO10642_LENGTHS if L >= t_p + 1.2 * dt), ISO10642_LENGTHS[-1]))
+        output = {"type": "face", "D_f": D_p, "t_f": t_p, "bolt_circle": float(D_bc), "bolts": n, "thread": bolt,
+                  "thread_depth": thread_depth, "drill_depth": drill_depth, "clearance_hole": d_hole,
+                  "pilot_d": d_x, "pilot_fit": "H7", "pilot_depth": t_p, "x0": b1, "x1": b1 + t_p, "T_slip": T_slip,
+                  "tightening_torque": M_A, "ext_bore": d_x, "ext_end": ext_end, "step_d": d_sh,
+                  "plate_screws": 4, "plate_screw": f"ISO 10642 {bolt} × {L_ps:g}", "plate_screw_len": L_ps,
+                  "finish": "output face Ra 1.6, flat 0.010, perpendicular to the bearing axis; pilot Ra 0.8",
+                  "text": (f"output face Ø{D_p:g} (output plate on the carrier); {n} × {bolt}-6H ↧{thread_depth:g} in the "
+                           f"carrier through the plate, on Ø{D_bc:g}; pilot Ø{d_x:g} H7; friction torque {T_slip:.1f} N·m "
+                           f"with 8.8 bolts at {M_A:g} N·m")}
+        out_brg = {"designation": name, "kind": "crossed roller",
+                   "type": f"crossed roller bearing {name}CUU, sealed both sides, clearance C0 ({d_b:g} × {D_b:g} × {B:g}), THK or equivalent",
+                   "d": float(d_b), "D": float(D_b), "B": float(B), "dp": float(d_p), "C_r": C, "C0": C0, "qty": 1,
+                   "mass": m_b, "x1": (b0, b1), "x2": None, "F_r": F_r, "F_a": F_a, "M": M, "F_eq": F_eq, "P": P,
+                   "P0": P0, "fs": fs, "L10h": L10h, "hub_fit": "h6", "housing_fit": "H7", "hub_shoulder_d": d_sh,
+                   "housing_shoulder_d": D_sh, "ds_max": ds_max, "Dh_min": Dh_min}
+        # retainer: clamps the outer ring on its land (≥ D_h min), a lip with a 0.5 mm labyrinth round the plate
+        # screws as close to the seat as the tap drill allows (1.1 mm wall); M3 where its head fits, else M2.5
+        pcd_of = lambda dd: round(D_b + 2 * (0.42 * dd + 1.1), 1)
+        r_scr = "M3" if D_h / 2 - (pcd_of(3.0) / 2 + CSK_HEAD["M3"] / 2) >= 0.3 else "M2.5"
+        d_rs = float(r_scr[1:])
+        pcd_r = pcd_of(d_rs)
+        n_r = 6 if D_h < 100 else 8
+        t_r = t_p - 0.5
+        L_rs = float(next((L for L in ISO10642_LENGTHS if L >= t_r + 1.5 * d_rs), ISO10642_LENGTHS[-1]))
+        retainer = {"D": D_h, "land_d": float(math.ceil(Dh_min + 0.5)), "lip_d": D_p + 1.0, "x0": x_end, "land_t": 0.5,
+                    "t": t_r, "screws": n_r, "screw": r_scr, "screw_pcd": pcd_r, "screw_len": L_rs,
+                    "clearance_hole": BOLTS_88[r_scr][2] if r_scr in BOLTS_88 else d_rs + 0.4,
+                    "tapped": f"{n_r} × {r_scr}-6H, {1.5 * d_rs + 1:g} deep, on Ø{pcd_r:g}",
+                    "text": (f"retainer Ø{D_h:g}/Ø{D_p + 1.0:g} × {t_r:g}, {n_r} × ISO 10642 {r_scr} × {L_rs:g} on Ø{pcd_r:g}; "
+                             f"clamps the outer ring of the {name}")}
+        seal_out: dict[str, Any] = {"size": None, "x": None, "bore_fit": None, "shaft_fit": None, "counterface": None,
+                    "text": (f"{name}CUU sealed on both sides; 0.5 mm radial labyrinth between the output plate and the "
+                             "retainer lip")}
+        neck_d, end_wall, s0 = D_h, 0.0, None
+        checks += [
+            Check("housing shoulder over the carrier plate (ring OD − clearance bore)", ring_od - 2 * r_clear, 1.0, "mm", upper=False),
+            Check("housing shoulder clear of the inner ring (shoulder bore − D_h min)", D_sh - Dh_min, 0.0, "mm", upper=False),
+            Check("housing shoulder height under the outer ring", (D_b - D_sh) / 2, 0.75, "mm", upper=False),
+            Check("carrier step within the bearing's d_s max", ds_max - d_sh, 0.0, "mm", upper=False),
+            Check("carrier extension wall for the output threads / (0.8 d + 3)", (d_b - d_x) / 2 / (0.8 * dt + 3.0), 1.0, "",
+                  upper=False),
+            Check("output thread drill inside the carrier", (ext_end - p1 + c.carrier["plate_t"]) - drill_depth, 1.0, "mm", upper=False),
+            Check("output bearing L10h", min(L10h, 1e9), req.life_h, "h", upper=False),
+            Check("output bearing static safety f_s", min(fs, 1e3), FACE_FS_MIN, "", upper=False),
+            Check("output bolts friction torque / (S·K_A·T_c)", T_slip / (S_slip * K_A * T_c), 1.0, "", upper=False),
+            Check("retainer screw heads inside the housing OD", D_h / 2 - (pcd_r / 2 + CSK_HEAD[r_scr] / 2), 0.3, "mm", upper=False),
+            Check("retainer screw holes outside the bearing seat", pcd_r / 2 - 0.42 * d_rs - D_b / 2, 1.0, "mm", upper=False)]
+        if c.ring_mount["bolts"]:
+            checks.append(Check("ring bolted through an end wall (no end wall with a face output)", 0.0, 1.0, "", upper=False))
     else:
-        raise ValueError("output must be 'flange' or 'shaft'")
-    out_brg = {"designation": name, "type": f"deep groove ball bearing {name}-2Z, ISO 15 ({d_b:g} × {D_b:g} × {B:g})",
-               "d": float(d_b), "D": float(D_b), "B": float(B), "C_r": C, "qty": 2, "spacing": e, "F_r1": F1,
-               "F_r2": F2, "P": P, "L10h": L10h, "x1": b1, "x2": b2, "shoulder": sh, "hub_fit": "k5",
-               "housing_fit": "H7", "hub_shoulder_d": d_hs, "housing_shoulder_d": D_hsh,
-               "spacer": f"inner spacer Ø{d_b + 0.2:g}/Ø{d_hs:g} × {w_sh:g} +0.02/0", "spacer_len": w_sh,
-               "retaining_ring": f"DIN 471 – {int(d_b)} × {g471[1]:g}", "groove": (g471[0], g471[1]),
-               "groove_x": grv}
+        # --- output bearings ---------------------------------------------------------------------
+        d_min = math.ceil(c.carrier["output_shaft_min_d"])
+        F_r, F_a = req.output_radial_load, req.output_axial_load
+        cands = sorted([b for b in BALL_BEARINGS if b[1] >= d_min and b[2] <= ring_od - 2 and b[1] > 9],
+                       key=lambda b: (b[0].startswith("6") and not b[0].startswith("618"), b[2], b[1]))
+        if not cands:
+            raise ValueError("no output bearing fits: the hub torsion diameter needs a bearing larger than the ring")
+        chosen = None
+        for b in cands:
+            name, d_b, D_b, B, C = b
+            w_sh = float(max(2, round(0.15 * d_b)))
+            e = B + w_sh
+            t_f_est = 2 * d_th + 2
+            a = 0.5 * B + 0.5 + 7 + 1.0 + 1.0 + t_f_est        # outer bearing centre to the flange face (estimate)
+            F1, F2 = F_r * a / e, F_r * (a + e) / e
+            P = max(F2, 0.56 * F2 + 1.6 * F_a)
+            L10h = (C * 1000 / P) ** 3 * 1e6 / (60 * max(n_c, 1e-9)) if P > 0 else math.inf
+            chosen = (b, w_sh, e, F1, F2, P, L10h)
+            if L10h >= req.life_h:
+                break
+        assert chosen is not None
+        (name, d_b, D_b, B, C), w_sh, e, F1, F2, P, L10h = chosen
+        # seal on the hub: shaft diameter ≤ bearing bore (≥ torsion diameter), outside ≥ bearing OD (bearing 2 passes)
+        seal_opts = [s for s in SHAFT_SEALS if d_min <= s[0] <= d_b and s[1] >= D_b]
+        so = max(seal_opts, key=lambda s: (s[0], -s[1])) if seal_opts else _seal_for(d_b, D_b)
+        d_s, D_s, b_s = so
+        g471 = DIN471.get(int(d_b), (d_b * 0.95, 1.1))
+        # --- axial positions on the output side ---------------------------------------------------
+        b1 = (S + 0.5, S + 0.5 + B)
+        sh = (b1[1], b1[1] + w_sh)
+        b2 = (sh[1], sh[1] + B)
+        grv = (b2[1], b2[1] + g471[1])
+        s0 = b2[1] + 0.5
+        x_end = math.ceil((s0 + b_s + 0.5) * 2) / 2
+        d_hs = round(d_b + 0.4 * (D_b - d_b), 1)                  # hub shoulder for inner ring 1
+        D_hsh = round(D_b - 0.3 * (D_b - d_b), 1)                 # housing shoulder bore between the outer rings
+        checks.append(Check("housing shoulder over the carrier plate (ring OD − clearance bore)", ring_od - 2 * r_clear, 1.0, "mm", upper=False))
+        checks.append(Check("output bearing L10h", min(L10h, 1e9), req.life_h, "h", upper=False))
+        checks.append(Check("hub at the seal / torsion diameter", d_s / max(c.carrier["output_shaft_min_d"], 1e-9), 1.0, "", upper=False))
+        # --- output interface ------------------------------------------------------------------------
+        x_o0 = x_end + 1.0
+        K_A, mu, S_slip = req.K_A, 0.15, 1.5
+        if req.output == "flange":
+            flange = None
+            for bolt in ("M3", "M4", "M5", "M6", "M8", "M10", "M12"):
+                F_M, M_A, d_h = BOLTS_88[bolt]
+                dt = float(bolt[1:])
+                for n in (4, 6, 8):
+                    need = 2 * S_slip * K_A * T_c * 1000 / (n * F_M * mu)
+                    D_bc = max(math.ceil(need), math.ceil(d_s + 2 * dt + 4))
+                    D_f = D_bc + 2 * (dt + 2)
+                    if D_f <= D_h:
+                        flange = (bolt, n, D_bc, D_f, dt, F_M, M_A)
+                        break
+                if flange:
+                    break
+            if flange is None:
+                bolt, n, dt = "M12", 8, 12.0
+                F_M, M_A, _ = BOLTS_88[bolt]
+                D_bc = math.ceil(2 * S_slip * K_A * T_c * 1000 / (n * F_M * mu))
+                D_f = D_bc + 2 * (dt + 2)
+                flange = (bolt, n, D_bc, D_f, dt, F_M, M_A)
+            bolt, n, D_bc, D_f, dt, F_M, M_A = flange
+            t_f = math.ceil(2 * dt + 2)
+            d_p = math.floor(D_bc - dt - 3)
+            T_slip = n * F_M * mu * D_bc / 2 / 1000
+            # the flange is a separate part, pressed cold onto a spigot at the hub end after the output bearings, spacer,
+            # retaining ring and seal are fitted (they cannot pass a flange cut on the hub); the spigot is 1 mm below the
+            # seal counterface, so the flange seats on that step; the spigot ends at the bottom of the pilot recess. The press
+            # fit alone carries K_A·T_c; a retaining compound in the joint brings it to S·K_A·T_c
+            d_sp, L_sp = float(d_s - 1.0), float(t_f - 2.0)
+            pf = select_press_fit(d_sp, float(d_p), L_sp, K_A * T_c, FLANGE_SIGMA_ALLOW, fits=("H6/r5", "H6/s5", "H6/u5"))
+            T_glue = adhesive_torque(d_sp, L_sp, FLANGE_TAU_COMPOUND)
+            output = {"type": "flange", "D_f": float(D_f), "t_f": float(t_f), "bolt_circle": float(D_bc), "bolts": n,
+                      "thread": f"{bolt}", "thread_depth": 1.5 * dt, "drill_depth": 1.5 * dt + 0.5 * dt + 1,
+                      "pilot_d": float(d_p), "pilot_fit": "H7", "pilot_depth": 2.0, "x0": x_o0, "x1": x_o0 + t_f,
+                      "T_slip": T_slip, "tightening_torque": M_A,
+                      "spigot_d": d_sp, "spigot_len": L_sp, "press": {"fit": pf.fit, "hole": pf.fit.split("/")[0], "shaft": pf.fit.split("/")[1],
+                                                  "delta": (pf.delta_min, pf.delta_max), "p": (pf.p_min, pf.p_max),
+                                                  "T_press": pf.T_slip, "T_compound": T_glue, "sigma": pf.sigma_hub,
+                                                  "text": (f"pressed cold on the hub spigot Ø{d_sp:g} {pf.fit} with retaining "
+                                                           f"compound, against the step at the seal counterface")},
+                      "finish": "flange face Ra 1.6, flat 0.010, perpendicular to the bearing axis; pilot Ra 0.8",
+                      "text": (f"flange Ø{D_f:g}, {n} × {bolt}-6H, {1.5 * dt:g} deep, on Ø{D_bc:g}; pilot Ø{d_p:g} H7 × 2 deep; "
+                               f"friction torque {T_slip:.1f} N·m with 8.8 bolts at {M_A:g} N·m")}
+            checks.append(Check("flange friction torque / (S·K_A·T_c)", T_slip / (S_slip * K_A * T_c), 1.0, "", upper=False))
+            checks += [Check("flange press fit alone / (K_A·T_c)", pf.T_slip / (K_A * T_c), 1.0, "", upper=False),
+                       Check("flange press fit with compound / (S·K_A·T_c)", (pf.T_slip + T_glue) / (S_slip * K_A * T_c), 1.0, "",
+                             upper=False),
+                       Check("flange press fit stress at the bore", pf.sigma_hub, FLANGE_SIGMA_ALLOW, "MPa")]
+        elif req.output == "shaft":
+            d_o = d_s if d_s < d_b else d_b
+            L_o = max(2.0 * d_o, 12.0)
+            out_key = ParallelKey.for_shaft(d_o) if d_o > 6 else None
+            output = {"type": "shaft", "d": float(d_o), "fit": "k6", "length": L_o, "x0": x_o0, "x1": x_o0 + L_o,
+                      "key": (f"DIN 6885-1 A {out_key.b:g} × {out_key.h:g} × {ParallelKey.standard_length(L_o - 2):g}" if out_key else "none"),
+                      "finish": "shaft Ra 0.8, chamfer 1 × 45°, centre hole DIN 332-1 form A",
+                      "text": f"shaft Ø{d_o:g} k6 × {L_o:g}" + (f", key {out_key.b:g} × {out_key.h:g}" if out_key else "")}
+            if out_key:
+                output["key_b"], output["key_t1"] = out_key.b, out_key.t1
+        else:
+            raise ValueError("output must be 'flange', 'shaft' or 'face'")
+        out_brg = {"designation": name, "type": f"deep groove ball bearing {name}-2Z, ISO 15 ({d_b:g} × {D_b:g} × {B:g})",
+                   "d": float(d_b), "D": float(D_b), "B": float(B), "C_r": C, "qty": 2, "spacing": e, "F_r1": F1,
+                   "F_r2": F2, "P": P, "L10h": L10h, "x1": b1, "x2": b2, "shoulder": sh, "hub_fit": "k5",
+                   "housing_fit": "H7", "hub_shoulder_d": d_hs, "housing_shoulder_d": D_hsh,
+                   "spacer": f"inner spacer Ø{d_b + 0.2:g}/Ø{d_hs:g} × {w_sh:g} +0.02/0", "spacer_len": w_sh,
+                   "retaining_ring": f"DIN 471 – {int(d_b)} × {g471[1]:g}", "groove": (g471[0], g471[1]),
+                   "groove_x": grv}
+        seal_out = {"size": (d_s, D_s, b_s), "x": (s0, s0 + b_s), "bore_fit": "H8", "shaft_fit": "h11",
+                    "counterface": "Ra 0.2–0.8 µm, Rz 1–4 µm, plunge ground without lead (0 ± 0.05°)"}
+        neck_d = float(min(2 * math.ceil((max(D_s, D_b) / 2 + max(3.0, 0.12 * D_b))), D_h))
+        end_wall, retainer = max(3.0, wall / 2), None
     # --- input side --------------------------------------------------------------------------------
     hub = c.sun_hub
     l_sp = 3.0
@@ -266,8 +400,7 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
              "screws": n_cs, "screw": screw, "screw_pcd": pcd_c, "clearance_hole": BOLTS_88[screw][2],
              "screw_len": _screw_length(t_c - l_sp + 1.5 * d_th), "shoulder": shoulder,
              "motor": None if hub["joint"] == "integral" else "motor flange and pilot to suit the motor (not dimensioned)"}
-    neck_d = 2 * math.ceil((max(D_s, D_b) / 2 + max(3.0, 0.12 * D_b)))
-    housing = {"D": D_h, "wall": wall, "x0": -l_sp, "x_end": x_end, "neck_d": float(min(neck_d, D_h)), "end_wall": max(3.0, wall / 2), "ring_seat": (-l_sp, x_g1), "ring_bore_fit": "H7",
+    housing = {"D": D_h, "wall": wall, "x0": -l_sp, "x_end": x_end, "neck_d": neck_d, "end_wall": end_wall, "ring_seat": (-l_sp, x_g1), "ring_bore_fit": "H7",
                "clear_d": 2 * r_clear, "tapped": f"{n_cs} × {screw}-6H, {1.5 * d_th + 1:g} deep, on Ø{pcd_c:g}",
                "envelope_note": (f"housing Ø{D_h:g} is outside the Ø{req.envelope_d:g} envelope: the ring OD uses the envelope "
                                  "(housing_wall = 0)" if D_h > req.envelope_d + 1e-9 else "")}
@@ -301,19 +434,48 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
                  "text": f"{lub_txt}; fill ≈ {0.4 * V_free if 'grease' in lub_txt else 0.3 * V_free:.0f} cm³"}
     fasteners = {"cover_screws": f"{n_cs} × ISO 4762 {screw} × {cover['screw_len']:g}-8.8, {BOLTS_88[screw][1]:g} N·m",
                  "flange_bolts": (f"{output['bolts']} × {output['thread']}-8.8 (customer side) at {output['tightening_torque']:g} N·m"
-                                  if output["type"] == "flange" else "")}
+                                  if output["type"] in ("flange", "face") else "")}
+    if retainer is not None:
+        fasteners["retainer_screws"] = (f"{retainer['screws']} × ISO 10642 {retainer['screw']} × {retainer['screw_len']:g}-8.8, "
+                                        f"{BOLTS_88.get(retainer['screw'], (0, 0.9))[1]:g} N·m")
+        fasteners["plate_screws"] = f"4 × {output['plate_screw']}-8.8, {output['tightening_torque']:g} N·m"
     x = {"S": S, "x_g0": x_g0, "x_g1": x_g1, "plates": st["plates"], "x_end": x_end, "cover_x0": x_c0, "spigot": (-l_sp, 0.0),
-         "seal_out": (s0, s0 + b_s), "hub_end": output["x1"]}
-    seals = {"output": {"size": (d_s, D_s, b_s), "x": (s0, s0 + b_s), "bore_fit": "H8", "shaft_fit": "h11",
-                        "counterface": "Ra 0.2–0.8 µm, Rz 1–4 µm, plunge ground without lead (0 ± 0.05°)"},
-             "input": {**in_seal, "bore_fit": "H8", "shaft_fit": "h11"}}
-    return HousingDesign(output, out_brg, in_brg, seals, housing, cover, ring_fix, fasteners, x, lubricant, tuple(checks))
+         "seal_out": seal_out["x"], "hub_end": output["x1"]}
+    seals = {"output": seal_out, "input": {**in_seal, "bore_fit": "H8", "shaft_fit": "h11"}}
+    return HousingDesign(output, out_brg, in_brg, seals, housing, cover, ring_fix, fasteners, x, lubricant, tuple(checks),
+                         retainer)
 
 # %% ../../nbs/gears/10_housing.ipynb #3880d8c3
 def segments(d: PlanetaryDesign, h: HousingDesign, part: str) -> list[tuple[float, float, float, float]]:
     """Annular segments (x0, x1, r_in, r_out) of 'housing', 'cover', 'hub' (carrier output hub, with the flange spigot
-    or the output shaft) or 'flange' (the output flange pressed onto the hub)."""
+    or the output shaft; for a face output the extension that carries the crossed-roller bearing), 'flange' (the output
+    flange pressed onto the hub, or the output plate of a face output) or 'retainer' (face output only)."""
     c = d.components
+    face = h.output["type"] == "face"
+    if part == "housing" and face:
+        H, ob = h.housing, h.out_bearing
+        R = H["D"] / 2
+        p1 = h.x["plates"][-1][1]
+        segs = [(H["x0"], H["ring_seat"][1], c.ring_mount["ring_od"] / 2, R)]
+        if ob["housing_shoulder_d"] > H["clear_d"] + 1e-9:           # shoulder bore beyond the carrier plate
+            segs += [(H["ring_seat"][1], p1, H["clear_d"] / 2, R), (p1, ob["x1"][0], ob["housing_shoulder_d"] / 2, R)]
+        else:
+            segs += [(H["ring_seat"][1], ob["x1"][0], H["clear_d"] / 2, R)]
+        return segs + [(ob["x1"][0], H["x_end"], ob["D"] / 2, R)]
+    if part == "hub" and face:
+        ob, o = h.out_bearing, h.output
+        p1 = h.x["plates"][-1][1]
+        return [(p1, ob["x1"][0], o["ext_bore"] / 2, ob["hub_shoulder_d"] / 2),
+                (ob["x1"][0], o["ext_end"], o["ext_bore"] / 2, ob["d"] / 2)]
+    if part == "flange" and face:
+        o = h.output
+        return [(o["x0"], o["x1"], o["pilot_d"] / 2, o["D_f"] / 2)]
+    if part == "retainer":
+        r = h.retainer
+        if r is None:
+            raise ValueError("only a face output has a bearing retainer")
+        return [(r["x0"], r["x0"] + r["land_t"], r["land_d"] / 2, r["D"] / 2),
+                (r["x0"] + r["land_t"], r["x0"] + r["t"], r["lip_d"] / 2, r["D"] / 2)]
     if part == "housing":
         H, ob, so = h.housing, h.out_bearing, h.seals["output"]
         R, Rn, x_n = H["D"] / 2, H["neck_d"] / 2, h.x["S"] + H["end_wall"]
@@ -366,7 +528,7 @@ def segments(d: PlanetaryDesign, h: HousingDesign, part: str) -> list[tuple[floa
         if o["type"] != "flange":
             raise ValueError("the design has an output shaft, no flange")
         return [(o["x0"], o["x1"], o["spigot_d"] / 2, o["D_f"] / 2)]
-    raise ValueError("part must be 'housing', 'cover', 'hub' or 'flange'")
+    raise ValueError("part must be 'housing', 'cover', 'hub', 'flange' or 'retainer'")
 
 # %% ../../nbs/gears/10_housing.ipynb #69a94df0
 def _area(P: np.ndarray) -> float:
@@ -379,11 +541,11 @@ def _seg_volume(segs) -> float:
 
 
 def part_mass(d: PlanetaryDesign, h: HousingDesign, part: str) -> float:
-    "Mass [kg] of a drawn part: 'sun', 'planet', 'ring', 'pin', 'carrier', 'housing', 'cover' or 'flange'."
+    "Mass [kg] of a drawn part: 'sun', 'planet', 'ring', 'pin', 'carrier', 'housing', 'cover', 'flange' or 'retainer'."
     g, c, al = d.gears, d.components, d.allowances["allowances"]
     ds = lambda k: (al[k].A_sne + al[k].A_sni) / 2
     rho = d.req.part_material({"housing": "housing", "cover": "cover", "pin": "pin", "carrier": "carrier",
-                               "flange": "flange"}.get(part, part)).density
+                               "flange": "flange", "retainer": "cover"}.get(part, part)).density
     if part == "sun":
         A = _area(gear_outline(g.sun, ds("sun")))
         if c.sun_hub["joint"] == "integral":
@@ -403,11 +565,14 @@ def part_mass(d: PlanetaryDesign, h: HousingDesign, part: str) -> float:
         plate = math.pi / 4 * (Dc ** 2 - math.ceil(c.carrier["sun_clearance_bore"]) ** 2 - N * c.pin["d"] ** 2) * t
         posts = (N * c.carrier["post_width"] * c.carrier["post_height"] * c.carrier["post_length"]
                  if "post_width" in c.carrier else 0.0)
-        V = n_pl * plate + posts + _seg_volume(segments(d, h, "hub"))
+        web = math.pi / 4 * math.ceil(c.carrier["sun_clearance_bore"]) ** 2 * FACE_WEB if h.output["type"] == "face" else 0.0
+        V = n_pl * plate + posts + web + _seg_volume(segments(d, h, "hub"))
     elif part in ("housing", "cover"):
         V = _seg_volume(segments(d, h, part))
     elif part == "flange":
-        V = _seg_volume(segments(d, h, "flange")) if h.output["type"] == "flange" else 0.0
+        V = _seg_volume(segments(d, h, "flange")) if h.output["type"] in ("flange", "face") else 0.0
+    elif part == "retainer":
+        V = _seg_volume(segments(d, h, "retainer")) if h.retainer is not None else 0.0
     else:
         raise ValueError(f"no mass for part {part!r}")
     return V * rho * 1e-6
@@ -417,8 +582,14 @@ def assembly_parts(d: PlanetaryDesign, h: HousingDesign) -> list[tuple[int, str,
     "Complete parts list of the unit: (item, part, qty, description, material/standard)."
     rows: list[list[Any]] = [list(r[1:]) for r in parts_list(d)]
     mt = lambda p: d.req.part_material(p).text()
+    face = h.output["type"] == "face"
     for r in rows:
         if r[0].startswith("Carrier") and ("output" in r[0]):
+            if face:
+                r[0] = "Carrier with output ring"
+                r[2] += (f"; bearing seat Ø{h.out_bearing['d']:g} {h.out_bearing['hub_fit']}, {h.output['bolts']} × "
+                         f"{h.output['thread']} for the output, 4 × {h.output['thread']} for the plate")
+                continue
             r[0] = "Carrier with output " + ("hub" if h.output["type"] == "flange" else "shaft")
             r[2] += f"; hub Ø{h.out_bearing['d']:g} k5, " + (f"spigot Ø{h.output['spigot_d']:g} {h.output['press']['shaft']}"
                                                             if h.output["type"] == "flange" else h.output["text"].split(";")[0])
@@ -431,11 +602,21 @@ def assembly_parts(d: PlanetaryDesign, h: HousingDesign) -> list[tuple[int, str,
             r[2] = f"{h.ring_fixing['bolt']} × {h.ring_fixing['bolt_len']:g} socket head, ISO 4762, from the output side"
     ob, so, si = h.out_bearing, h.seals["output"]["size"], h.seals["input"]["size"]
     rows += [["Housing", 1, f"Ø{h.housing['D']:g} × {h.housing['x_end'] - h.housing['x0']:g}, ring seat Ø{d.components.ring_mount['ring_od']:g} H7", mt("housing")],
-             ["Input cover", 1, f"Ø{h.cover['D']:g} × {h.cover['t']:g}, spigot Ø{h.cover['spigot_d']:g} g6", mt("cover")],
-             ["Output bearing", 2, ob["type"], "ISO 15, 100Cr6 rings, 2Z shields, normal clearance CN"],
-             ["Bearing spacer", 1, ob["spacer"], mt("carrier")],
-             ["Retaining ring, hub", 1, ob["retaining_ring"], "C75S (1.1248), DIN 471, spring hardened, phosphated"],
-             ["Output seal", 1, f"radial shaft seal {so[0]:g} × {so[1]:g} × {so[2]:g} form AS, ISO 6194-1", "NBR 70, spring 1.4310"]]
+             ["Input cover", 1, f"Ø{h.cover['D']:g} × {h.cover['t']:g}, spigot Ø{h.cover['spigot_d']:g} g6", mt("cover")]]
+    if face:
+        o, rt = h.output, h.retainer
+        rows += [["Output bearing", 1, ob["type"], "bearing steel, NBR seals, grease filled (maker's)"],
+                 ["Output plate", 1, f"Ø{o['D_f']:g} × {o['t_f']:g}, pilot Ø{o['pilot_d']:g} {o['pilot_fit']}; clamps the "
+                                     f"bearing's inner ring; {o['bolts']} × Ø{o['clearance_hole']:g} for the output bolts", mt("flange")],
+                 ["Plate screw", 4, f"{o['plate_screw']}, countersunk", "property class 8.8, zinc flake coated"],
+                 ["Bearing retainer", 1, rt["text"].split(";")[0] + "; clamps the bearing's outer ring", mt("cover")],
+                 ["Retainer screw", rt["screws"], f"ISO 10642 {rt['screw']} × {rt['screw_len']:g}, countersunk",
+                  "property class 8.8, zinc flake coated"]]
+    else:
+        rows += [["Output bearing", 2, ob["type"], "ISO 15, 100Cr6 rings, 2Z shields, normal clearance CN"],
+                 ["Bearing spacer", 1, ob["spacer"], mt("carrier")],
+                 ["Retaining ring, hub", 1, ob["retaining_ring"], "C75S (1.1248), DIN 471, spring hardened, phosphated"],
+                 ["Output seal", 1, f"radial shaft seal {so[0]:g} × {so[1]:g} × {so[2]:g} form AS, ISO 6194-1", "NBR 70, spring 1.4310"]]
     if h.in_bearing:
         ib = h.in_bearing
         rows += [["Input bearing", 1, ib["type"], "ISO 15, 100Cr6 rings, 2Z shields, normal clearance CN"],
@@ -475,13 +656,14 @@ def _seg_polar(segs) -> float:
 def part_inertia(d: PlanetaryDesign, h: HousingDesign, part: str) -> float:
     """
     Mass moment of inertia [kg·m²] of a part about its own axis: 'sun', 'planet', 'ring', 'pin', 'carrier'
-    (about the stage axis, plates, posts and hub, without the planets and pins), 'housing', 'cover' or 'flange'.
+    (about the stage axis, plates, posts and hub, without the planets and pins), 'housing', 'cover', 'flange' or
+    'retainer'.
     Same volumes as `part_mass`.
     """
     g, c, al = d.gears, d.components, d.allowances["allowances"]
     ds = lambda k: (al[k].A_sne + al[k].A_sni) / 2
     rho = d.req.part_material({"housing": "housing", "cover": "cover", "pin": "pin", "carrier": "carrier",
-                               "flange": "flange"}.get(part, part)).density
+                               "flange": "flange", "retainer": "cover"}.get(part, part)).density
     if part == "sun":
         Jr = _polar(gear_outline(g.sun, ds("sun"))) * g.sun.b
         if c.sun_hub["joint"] == "integral":
@@ -504,11 +686,14 @@ def part_inertia(d: PlanetaryDesign, h: HousingDesign, part: str) -> float:
                  - N * (_disc_polar(r_hole) + hole * a ** 2)) * t
         posts = (N * c.carrier["post_width"] * c.carrier["post_height"] * c.carrier["post_length"] * a ** 2
                  if "post_width" in c.carrier else 0.0)
-        Jr = n_pl * plate + posts + _seg_polar(segments(d, h, "hub"))
+        web = _disc_polar(math.ceil(c.carrier["sun_clearance_bore"]) / 2) * FACE_WEB if h.output["type"] == "face" else 0.0
+        Jr = n_pl * plate + posts + web + _seg_polar(segments(d, h, "hub"))
     elif part in ("housing", "cover"):
         Jr = _seg_polar(segments(d, h, part))
     elif part == "flange":
-        Jr = _seg_polar(segments(d, h, "flange")) if h.output["type"] == "flange" else 0.0
+        Jr = _seg_polar(segments(d, h, "flange")) if h.output["type"] in ("flange", "face") else 0.0
+    elif part == "retainer":
+        Jr = _seg_polar(segments(d, h, "retainer")) if h.retainer is not None else 0.0
     else:
         raise ValueError(f"no inertia for part {part!r}")
     return Jr * rho * 1e-6 * 1e-6          # ρ [kg/dm³] = 1e-6 kg/mm³; mm² → m²

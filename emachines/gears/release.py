@@ -18,7 +18,7 @@ __all__ = ['SHEET_ORDER', 'Revision', 'C_GAMMA', 'DrawingInfo', 'FlankModificati
            'inspection_notes']
 
 # %% ../../nbs/gears/09_release.ipynb #8772305c
-SHEET_ORDER = ("assembly", "sun", "planet", "ring", "pin", "carrier", "housing", "cover", "flange")
+SHEET_ORDER = ("assembly", "sun", "planet", "ring", "pin", "carrier", "housing", "cover", "flange", "retainer")
 
 Revision = _Revision                 # one line of the revision table (`drafting.Revision`)
 
@@ -180,6 +180,12 @@ def inspection_notes(d: PlanetaryDesign, part: str) -> list[str]:
                 "instrument (ISO 21920-3); nital etch per ISO 14104 class FB1.",
                 "Hardness: HRC (ISO 6508-1) on the end face at 'H', 3 readings.",
                 fai + ", heat-treatment certificate."]
+    face = d.req.output == "face"
+    if part == "carrier" and face:
+        return ["Pin hole position and perpendicularity on a CMM (datum A: bearing seat, B: plate face); bearing seat with an "
+                "air gauge or a bench comparator; step face perpendicularity to A on a run-out tester.",
+                "Hardness: HBW or HRC on the plate face at 'H' (QT condition).",
+                fai + "."]
     if part == "carrier":
         return ["Pin hole position and perpendicularity on a CMM (datum A: bearing seats, B: plate face); hub seats with an "
                 "air gauge; seal counterface Ra/Rz and lead-free (0 ± 0.05°) ground surface.",
@@ -187,6 +193,16 @@ def inspection_notes(d: PlanetaryDesign, part: str) -> list[str]:
                 fai + "."]
     if part in ("housing", "cover"):
         return ["Bores, coaxiality and face run-outs on a CMM in one clamping; bore diameters with a plug or air gauge.",
+                fai + "."]
+    if part == "flange" and face:
+        return ["Pilot bore with a plug gauge or a bore comparator (IT7); face B flatness on a surface plate or a CMM; hole "
+                "positions on a CMM to the pilot.",
+                "After assembly: output face total run-out to the bearing axis on a run-out tester.",
+                fai + "."]
+    if part == "retainer":
+        return ["Face B (land) flatness on a surface plate; lip bore with a plug gauge (H9); hole positions on a CMM.",
+                "After assembly: the land touches the outer ring all round (0.02 mm feeler does not enter); retainer to "
+                "housing gap 0.02–0.05 mm.",
                 fai + "."]
     if part == "flange":
         return ["Bore with an air gauge or a bore comparator (IT6); face B perpendicularity, output face run-out and pilot "

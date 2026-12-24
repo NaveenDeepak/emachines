@@ -18,7 +18,10 @@ __all__ = ['ACTUATOR_GEAR_OPTIONS', 'StackedLayout', 'ActuatorRequirements', 'Ac
 ACTUATOR_GEAR_OPTIONS = {"hub_joint": "integral", "carrier": "single",
                          "part_materials": {"housing": "EN_AW_6082_T6"},
                          # the rotor flange closes the motor end of the shaft: its bearings go on over the sun teeth
-                         "joint_options": {"bearings_over_sun": True}}
+                         "joint_options": {"bearings_over_sun": True},
+                         # the carrier is the output face, on one crossed-roller bearing; the output loads are assumed
+                         # for a ~30 N·m joint actuator (pass your own through gear_options)
+                         "output": "face", "output_radial_load": 500.0, "output_axial_load": 300.0, "output_moment": 10.0}
 
 
 @dataclass(frozen=True)
@@ -71,7 +74,9 @@ class ActuatorRequirements:
     ratios           : target ratios to search (single stage: about 3 … 10)
     layout           : StackedLayout
     gear_options     : further `gears.PlanetaryRequirements` fields; by default the sun is cut on the motor
-                       shaft, the pins are cantilevered from one carrier plate and the housing is aluminium
+                       shaft, the pins are cantilevered from one carrier plate, the housing is aluminium and the
+                       output is a face on a crossed-roller bearing sized for assumed output loads (500 N radial,
+                       300 N axial, 10 N·m tilting)
     lubricant        : key of `gears.LUBRICANTS` for the gearbox efficiency
     gearbox_drag     : load-independent gearbox drag (bearings, seals, churning) at the sun [N·m]
     rank_by          : 'mass', 'length', 'inertia', 'backlash' or 'efficiency'

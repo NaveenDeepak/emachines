@@ -53,8 +53,11 @@ class PlanetaryRequirements:
     zs_range                        : sun tooth counts to search
     part_materials                  : {'pin'|'carrier'|'thrust_washer'|'housing'|'cover'|'output_shaft':
                                       key of gears.rating.PART_MATERIALS}: one material per part
-    output                          : carrier output interface, 'flange' (bolted face with pilot) or 'shaft' (keyed)
+    output                          : carrier output interface: 'flange' (pressed-on flange beyond the housing),
+                                      'shaft' (keyed) or 'face' (the carrier is the output face, on one crossed-roller
+                                      bearing in the housing mouth)
     output_radial_load, output_axial_load : external loads on the output [N] for the output bearings
+    output_moment                   : external tilting moment at the output face [N·m] (face output)
     """
     ratio: float
     torque_out: float
@@ -85,6 +88,7 @@ class PlanetaryRequirements:
     output: str = "flange"
     output_radial_load: float = 0.0
     output_axial_load: float = 0.0
+    output_moment: float = 0.0
 
     def rating_inputs(self) -> RatingInputs:
         return RatingInputs(torque_out=self.torque_out, n_in=self.n_in, life_h=self.life_h, K_A=self.K_A,
