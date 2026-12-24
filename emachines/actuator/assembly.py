@@ -386,6 +386,8 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
               Check("stator clamp friction torque / (2 × motor peak torque)", T_clamp / (2 * a.motor.T_peak), 1.0, "", upper=False),
               Check("rotor to motor can, radial", r_ci - cup.r_wall, 0.5, "mm", upper=False),
               Check("rotor screw heads to front wall", zw - (z_do + head), 0.5, "mm", upper=False),
+              *([Check("cover screw heads (ISO 7380-1, k 1.65) to the rotor cup's end disc", (wall["z_head"] - 1.65) - z_do,
+                       0.5, "mm", upper=False)] if host else []),
               Check("cover screw thread inside the gear housing's tapped depth", (C["spigot_len"] + 1.5 * dt + 1.0)
                     - (z_head + L_cs - (-C["spigot_len"])) - C["spigot_len"] if host else 1.0, 0.0, "mm", upper=False),
               Check("rotor flange to clamp ring", z_fr - clamp["z"][1], 0.5, "mm", upper=False),
@@ -747,10 +749,11 @@ def _section(sh: Sheet, a: ActuatorDesign, asm: StackedAssembly, x_in: float, cy
     if "cover screw" in show:
         dt = float(w["screw"][1:])
         r_s, zh = w["pcd"] / 2, w["z_head"]
-        sh.poly(R(zh - dt, zh, r_s - 0.8 * dt, r_s + 0.8 * dt, 1), lw=INK, fc="white")
+        hk, hr = (1.65, 2.85) if w.get("host") else (dt, 0.8 * dt)   # ISO 7380-1 button head / ISO 4762 cap head
+        sh.poly(R(zh - hk, zh, r_s - hr, r_s + hr, 1), lw=INK, fc="white")
         sh.poly(R(zh, zh + w["screw_len"], r_s - dt / 2, r_s + dt / 2, 1), lw=INK, fc="white")
-        sh.chain([[X(zh - dt) - 1, Y(r_s, 1)], [X(zh + w["screw_len"]) + 1, Y(r_s, 1)]])
-        pts["cover screw"] = (X(zh - dt / 2), Y(r_s, 1))
+        sh.chain([[X(zh - hk) - 1, Y(r_s, 1)], [X(zh + w["screw_len"]) + 1, Y(r_s, 1)]])
+        pts["cover screw"] = (X(zh - hk / 2), Y(r_s, 1))
     if "dowel pin" in show and w["pins"] is not None:  # rotated into the section plane, lower half
         pn = w["pins"]
         sh.poly(R(w["z0"], w["z0"] + pn["len"], pn["pcd"] / 2 - pn["d"] / 2, pn["pcd"] / 2 + pn["d"] / 2, -1), lw=INK, fc="white")
