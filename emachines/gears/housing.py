@@ -163,7 +163,8 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
         # inner ring: the carrier ring lies inside the pin holes (0.5 mm), the bearing on a lip of the housing in front
         # of the carrier plate; the smallest bearing that carries the loads, with wall for the output threads
         sh_d = (lambda b: float(math.ceil(b[6] + 0.5))) if inner else (lambda b: max(clear, float(math.ceil(b[6] + 0.5))))
-        cr_all = sorted(CROSSED_ROLLER_BEARINGS_RB if inner else CROSSED_ROLLER_BEARINGS, key=lambda b: b[2])
+        cr_src: Any = CROSSED_ROLLER_BEARINGS_RB if inner else CROSSED_ROLLER_BEARINGS
+        cr_all = sorted(cr_src, key=lambda b: b[2])
         fitting = [b for b in cr_all if b[2] >= sh_d(b) + 1.5 and (not inner or b[1] <= pin_in - 2.5)]
         if not cr_all:
             raise ValueError("no crossed-roller bearing catalogue")
@@ -399,6 +400,11 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
     # --- input side --------------------------------------------------------------------------------
     hub = c.sun_hub
     l_sp = 3.0
+    host = req.cover == "host"
+    if req.cover not in ("own", "host"):
+        raise ValueError("cover must be 'own' or 'host'")
+    if host and hub["joint"] != "integral":
+        raise NotImplementedError("a host-closed input side needs the integral sun pinion shaft")
     if hub["joint"] == "integral":
         dj = hub["journal_d"]
         ib = [b for b in BALL_BEARINGS if abs(b[1] - dj) < 1e-9]
@@ -409,14 +415,18 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
         g472 = DIN472.get(int(iD), (iD * 1.06, 1.1))
         x_b1 = -(g472[1] + 0.5)
         x_b0 = x_b1 - iB
-        shoulder_needed = si[1] >= iD
+        shoulder_needed = si[1] >= iD or host
         x_s1 = x_b0 - (1.0 if shoulder_needed else 0.0)
-        x_c0 = math.floor((x_s1 - si[2] - 0.5) * 2) / 2
-        in_brg = {"designation": iname, "type": f"deep groove ball bearing {iname}-2Z, ISO 15 ({id_:g} × {iD:g} × {iB:g})",
+        # host: no seal; the bearing is sealed and the host's wall needs only the seat and its shoulder
+        x_c0 = x_s1 if host else math.floor((x_s1 - si[2] - 0.5) * 2) / 2
+        sfx = "-2RS" if host else "-2Z"
+        in_brg = {"designation": iname, "type": f"deep groove ball bearing {iname}{sfx}, ISO 15 ({id_:g} × {iD:g} × {iB:g})",
                   "d": float(id_), "D": float(iD), "B": float(iB), "C_r": iC, "x": (x_b0, x_b1), "shaft_fit": "k5",
                   "housing_fit": "H7", "retaining_ring": f"DIN 472 – {int(iD)} × {g472[1]:g}", "groove": (g472[0], g472[1]),
                   "groove_x": (x_b1, x_b1 + g472[1]), "role": "floating bearing; the sun is axially located by the motor shaft"}
-        in_seal = {"size": si, "x": (x_c0, x_c0 + si[2]), "shaft": "journal of the sun pinion shaft"}
+        in_seal: dict[str, Any] = ({"size": None, "x": None, "shaft": "journal of the sun pinion shaft",
+                    "text": f"none: the input bearing {iname}-2RS is sealed on both sides"} if host else
+                   {"size": si, "x": (x_c0, x_c0 + si[2]), "shaft": "journal of the sun pinion shaft"})
         shoulder = (x_b0 - 1.0, x_b0) if shoulder_needed else None
         if hub.get("relief"):
             checks.append(Check("room for the sun relief groove (gear face − input bearing)", x_g0 - x_b1,
@@ -431,7 +441,8 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
     cover = {"D": D_h, "t": t_c, "spigot_d": ring_od, "spigot_fit": "g6", "spigot_len": l_sp, "x0": x_c0,
              "screws": n_cs, "screw": screw, "screw_pcd": pcd_c, "clearance_hole": BOLTS_88[screw][2],
              "screw_len": _screw_length(t_c - l_sp + 1.5 * d_th), "shoulder": shoulder,
-             "motor": None if hub["joint"] == "integral" else "motor flange and pilot to suit the motor (not dimensioned)"}
+             "motor": None if hub["joint"] == "integral" else "motor flange and pilot to suit the motor (not dimensioned)",
+             "host": host}
     housing = {"D": D_h, "wall": wall, "x0": -l_sp, "x_end": x_end, "neck_d": neck_d, "end_wall": end_wall, "ring_seat": (-l_sp, x_g1), "ring_bore_fit": "H7",
                "clear_d": 2 * r_clear, "tapped": f"{n_cs} × {screw}-6H, {1.5 * d_th + 1:g} deep, on Ø{pcd_c:g}",
                "envelope_note": (f"housing Ø{D_h:g} is outside the Ø{req.envelope_d:g} envelope: the ring OD uses the envelope "
@@ -533,8 +544,10 @@ def segments(d: PlanetaryDesign, h: HousingDesign, part: str) -> list[tuple[floa
         segs = []
         if h.in_bearing:
             ib = h.in_bearing
-            segs.append((x0, si["x"][1] + 0.5, si["size"][1] / 2, R))
-            xs = si["x"][1] + 0.5
+            xs = x0
+            if si["size"] is not None:
+                segs.append((x0, si["x"][1] + 0.5, si["size"][1] / 2, R))
+                xs = si["x"][1] + 0.5
             if C["shoulder"]:
                 segs.append((xs, C["shoulder"][1], (ib["D"] - 0.3 * (ib["D"] - ib["d"])) / 2, R))
                 xs = C["shoulder"][1]
@@ -634,8 +647,10 @@ def assembly_parts(d: PlanetaryDesign, h: HousingDesign) -> list[tuple[int, str,
         if r[0] == "Ring clamping bolt":
             r[2] = f"{h.ring_fixing['bolt']} × {h.ring_fixing['bolt_len']:g} socket head, ISO 4762, from the output side"
     ob, so, si = h.out_bearing, h.seals["output"]["size"], h.seals["input"]["size"]
-    rows += [["Housing", 1, f"Ø{h.housing['D']:g} × {h.housing['x_end'] - h.housing['x0']:g}, ring seat Ø{d.components.ring_mount['ring_od']:g} H7", mt("housing")],
-             ["Input cover", 1, f"Ø{h.cover['D']:g} × {h.cover['t']:g}, spigot Ø{h.cover['spigot_d']:g} g6", mt("cover")]]
+    host = h.cover.get("host", False)
+    rows += [["Housing", 1, f"Ø{h.housing['D']:g} × {h.housing['x_end'] - h.housing['x0']:g}, ring seat Ø{d.components.ring_mount['ring_od']:g} H7", mt("housing")]]
+    if not host:
+        rows.append(["Input cover", 1, f"Ø{h.cover['D']:g} × {h.cover['t']:g}, spigot Ø{h.cover['spigot_d']:g} g6", mt("cover")])
     if face:
         o, rt = h.output, h.retainer
         rows += [["Output bearing", 1, ob["type"], "bearing steel, NBR seals, grease filled (maker's)"],
@@ -652,11 +667,14 @@ def assembly_parts(d: PlanetaryDesign, h: HousingDesign) -> list[tuple[int, str,
                  ["Output seal", 1, f"radial shaft seal {so[0]:g} × {so[1]:g} × {so[2]:g} form AS, ISO 6194-1", "NBR 70, spring 1.4310"]]
     if h.in_bearing:
         ib = h.in_bearing
-        rows += [["Input bearing", 1, ib["type"], "ISO 15, 100Cr6 rings, 2Z shields, normal clearance CN"],
-                 ["Retaining ring, cover", 1, ib["retaining_ring"], "C75S (1.1248), DIN 472, spring hardened, phosphated"]]
-    rows += [["Input seal", 1, f"radial shaft seal {si[0]:g} × {si[1]:g} × {si[2]:g} form AS, ISO 6194-1", "NBR 70, spring 1.4310"],
-             ["Cover screw", h.cover["screws"], f"ISO 4762 {h.cover['screw']} × {h.cover['screw_len']:g}", "property class 8.8, zinc flake coated"],
-             ["Lubricant", 1, h.lubricant["text"], "fill at assembly"]]
+        rows += [["Input bearing", 1, ib["type"] + ("; seat in the host's wall" if host else ""),
+                  "ISO 15, 100Cr6 rings, " + ("2RS NBR seals" if host else "2Z shields") + ", normal clearance CN"],
+                 ["Retaining ring, " + ("input bearing" if host else "cover"), 1, ib["retaining_ring"],
+                  "C75S (1.1248), DIN 472, spring hardened, phosphated"]]
+    if not host:
+        rows += [["Input seal", 1, f"radial shaft seal {si[0]:g} × {si[1]:g} × {si[2]:g} form AS, ISO 6194-1", "NBR 70, spring 1.4310"],
+                 ["Cover screw", h.cover["screws"], f"ISO 4762 {h.cover['screw']} × {h.cover['screw_len']:g}", "property class 8.8, zinc flake coated"]]
+    rows += [["Lubricant", 1, h.lubricant["text"], "fill at assembly"]]
     if h.output["type"] == "flange":
         o = h.output
         rows += [["Output flange", 1, f"Ø{o['D_f']:g} × {o['t_f']:g}, bore Ø{o['spigot_d']:g} {o['press']['hole']}; "

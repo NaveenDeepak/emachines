@@ -219,26 +219,36 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
     #    the housing is pinned to the gear cover, the pin holes reamed with the can bore and the cover bearing seat on
     #    one mandrel
     pn = w["pins"]
-    mandrel = _ecc_fit(hb["D"], "H7", "h5")[1]
-    p_up, p_lo = iso286_limits(pn["d"], "H7")
-    m_up, m_lo = iso286_limits(pn["d"], "m6")
-    pin = max(0.0, (p_up - m_lo) / 2)
+    host = bool(w.get("host"))
+    seat_on = "ACT-130" if host else "gear cover"
     tilt = math.radians(B["misalignment"])
     d_can = 2 * c["r_in"]
     z_sg = sum(cr["spigot"]) / 2
-    align = Chain("front bearing offset to the rear bearing axis", (
-        Link(f"rear seat to the carrier spigot (runout 0.02)", "ACT-170", 0, 0.01, 0, at=p_rs, radial=True),
-        Link(f"carrier spigot Ø{d_can:g} {cr['fit_class']} in the can bore H7", "ACT-130, ACT-170", 0,
-             _ecc_fit(d_can, "H7", cr["fit_class"])[1], 0, at=(z_sg, c["r_in"]), radial=True),
-        Link(f"can bore Ø{d_can:g} on an expanding alignment mandrel (0.005)", "ACT-130, tooling", 0, 0.0025, 0,
-             at=(z_sg + 4.0, c["r_in"]), radial=True),
-        Link(f"cover bearing seat Ø{hb['D']:g} H7 on the mandrel (h5)", "gear cover, tooling", 0, mandrel, 0, at=p_fs, radial=True),
-        Link("mandrel runout (0.005)", "tooling", 0, 0.005, 0, at=((z_r + z_f) / 2, 0.0), radial=True),
-        Link(f"dowel pins Ø{pn['d']:g} m6 in the wall's reamed H7 holes", "ACT-130, ISO 8734", 0, pin, 0,
-             at=(w["z0"] + (w["z1"] - w["z0"]) / 2, -pn["pcd"] / 2), radial=True),
-        Link(f"dowel pins Ø{pn['d']:g} m6 in the cover's reamed H7 holes", "gear cover, ISO 8734", 0, pin, 0,
-             at=(w["z0"] + pn["len"] - 1.0, -pn["pcd"] / 2), radial=True),
-    ), upper=span * math.tan(tilt),
+    if host:   # the front seat is turned with the can bore in one clamping: the pins and the mandrel drop out
+        align_links: tuple[Link, ...] = (
+            Link(f"rear seat to the carrier spigot (runout 0.02)", "ACT-170", 0, 0.01, 0, at=p_rs, radial=True),
+            Link(f"carrier spigot Ø{d_can:g} {cr['fit_class']} in the can bore H7", "ACT-130, ACT-170", 0,
+                 _ecc_fit(d_can, "H7", cr["fit_class"])[1], 0, at=(z_sg, c["r_in"]), radial=True),
+            Link(f"input bearing seat Ø{hb['D']:g} H7 coaxial to the can bore (Ø0.02)", "ACT-130", 0, 0.01, 0, at=p_fs,
+                 radial=True))
+    else:
+        mandrel = _ecc_fit(hb["D"], "H7", "h5")[1]
+        p_up, p_lo = iso286_limits(pn["d"], "H7")
+        m_up, m_lo = iso286_limits(pn["d"], "m6")
+        pin = max(0.0, (p_up - m_lo) / 2)
+        align_links = (
+            Link(f"rear seat to the carrier spigot (runout 0.02)", "ACT-170", 0, 0.01, 0, at=p_rs, radial=True),
+            Link(f"carrier spigot Ø{d_can:g} {cr['fit_class']} in the can bore H7", "ACT-130, ACT-170", 0,
+                 _ecc_fit(d_can, "H7", cr["fit_class"])[1], 0, at=(z_sg, c["r_in"]), radial=True),
+            Link(f"can bore Ø{d_can:g} on an expanding alignment mandrel (0.005)", "ACT-130, tooling", 0, 0.0025, 0,
+                 at=(z_sg + 4.0, c["r_in"]), radial=True),
+            Link(f"cover bearing seat Ø{hb['D']:g} H7 on the mandrel (h5)", "gear cover, tooling", 0, mandrel, 0, at=p_fs, radial=True),
+            Link("mandrel runout (0.005)", "tooling", 0, 0.005, 0, at=((z_r + z_f) / 2, 0.0), radial=True),
+            Link(f"dowel pins Ø{pn['d']:g} m6 in the wall's reamed H7 holes", "ACT-130, ISO 8734", 0, pin, 0,
+                 at=(w["z0"] + (w["z1"] - w["z0"]) / 2, -pn["pcd"] / 2), radial=True),
+            Link(f"dowel pins Ø{pn['d']:g} m6 in the cover's reamed H7 holes", "gear cover, ISO 8734", 0, pin, 0,
+                 at=(w["z0"] + pn["len"] - 1.0, -pn["pcd"] / 2), radial=True))
+    align = Chain("front bearing offset to the rear bearing axis", align_links, upper=span * math.tan(tilt),
         purpose=f"misalignment of the two shaft bearings over their {span:.1f} mm span; the {b['designation']} tolerates "
                 f"{B['misalignment'] * 60:.0f}′ ({span * math.tan(tilt):.3f} mm)")
     # 2.–3. eccentricity of the magnets to the stator, and the smallest air gap
@@ -261,7 +271,8 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
         Link(f"rear bearing in its Ø{b['D']:g} {b['housing_fit']} seat × {rear:.2f}", "ACT-170, ISO 492", 0, e_seat[1] * rear, 0,
              at=p_rs, radial=True),
         Link(f"rear bearing radial play × {rear:.2f}", "ISO 5753-1 group N", 0, e_play[1] * rear, 0, at=p_rp, radial=True),
-        Link(f"front bearing in the cover's H7 seat × {front:.2f}", "gear cover, ISO 492", 0, e_fseat * front, 0,
+        Link(f"front bearing in the {'bulkhead' if host else 'cover'}'s H7 seat × {front:.2f}", f"{seat_on}, ISO 492", 0,
+             e_fseat * front, 0,
              at=p_fs, radial=True),
         Link(f"front bearing radial play × {front:.2f}", "ISO 5753-1 group N", 0, e_play[1] * front, 0, at=p_fp, radial=True),
         Link(f"front bearing offset (chain 1) × {front:.2f}", "chain 1", 0, align.worst[1] * front, 0,
@@ -269,7 +280,7 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
         Link("journal runout to A-B (0.010)", "ACT-140", 0, 0.005, 0, at=(z_r, b["d"] / 2), radial=True),
         Link(f"cup on the spigot Ø{cup.d_hub:g} H7/{cf}", "ACT-140, MOT rotor cup", 0, _ecc_fit(cup.d_hub, "H7", cf)[1], 0,
              at=(z_sp, cup.d_hub / 2), radial=True),
-        Link("spigot runout to A-B (0.02)", "ACT-140", 0, 0.01, 0, at=(z_sp + 0.6, cup.d_hub / 2), radial=True),
+        Link("spigot runout to A-B (0.010)", "ACT-140", 0, 0.005, 0, at=(z_sp + 0.6, cup.d_hub / 2), radial=True),
         Link("magnet seat runout to the hub bore (0.02)", "MOT rotor cup", 0, 0.01, 0, at=(zm, cup.r_seat), radial=True),
     )
     eccentricity = Chain("rotor eccentricity to the stator", ecc, upper=ecc_wc * g, rss_upper=ecc_rss * g,
@@ -339,7 +350,9 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
         replace(play, sense=-1.0),
         Link("shoulder C to flange front face", "ACT-140", lf1, 0.05, -0.05, -1, at=(z_C, z_dc, f["D"] / 2)),
         Link("cup end disc thickness", "MOT rotor cup", cup.t_end, 0.05, -0.05, -1, at=(z_dc, z_do, cup.pcd / 2 + 4.0)),
-        Link("rotor screw head height (ISO 7380-1)", "ISO 7380-1", 1.65, 0.0, -0.25, -1, at=(z_do, z_do + 1.65, cup.pcd / 2)),
+        (Link("rotor screw heads countersunk, flush (≤ 0.10 proud)", "ISO 10642, MOT rotor cup", 0.0, 0.10, 0.0, -1,
+              at=(z_do, z_do + 0.5, cup.pcd / 2)) if "10642" in asm.screws["rotor"] else
+         Link("rotor screw head height (ISO 7380-1)", "ISO 7380-1", 1.65, 0.0, -0.25, -1, at=(z_do, z_do + 1.65, cup.pcd / 2))),
     ), lower=clearance, purpose="running clearance between the rotor and the front wall")
     z_open = asm.mz(cup.z_open)
     z_pf = cr["plate"][1]

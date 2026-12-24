@@ -179,13 +179,14 @@ def unit_parts(h: HousingDesign) -> tuple[str, ...]:
     """The drawn parts that occur once in the unit: housing, cover, ring, carrier, sun, the flange (flange output) or the
     output plate and the bearing retainer (face output)."""
     extra = {"flange": ("flange",), "face": ("flange", "retainer")}.get(h.output["type"], ())
-    return ("housing", "cover", "ring", "carrier", "sun") + extra
+    own = () if h.cover.get("host") else ("cover",)                     # a host-closed unit has no cover of its own
+    return ("housing",) + own + ("ring", "carrier", "sun") + extra
 
 
 def drawn_parts(h: HousingDesign) -> tuple[str, ...]:
     "The CAD_PARTS of a design: the flange only with a flange or face output, the retainer only with a face output."
     return tuple(p for p in CAD_PARTS if (p != "flange" or h.output["type"] in ("flange", "face"))
-                 and (p != "retainer" or h.output["type"] == "face"))
+                 and (p != "retainer" or h.output["type"] == "face") and (p != "cover" or not h.cover.get("host")))
 
 
 def bought_parts(d: PlanetaryDesign, h: HousingDesign) -> list[tuple[str, Any, str]]:
@@ -199,7 +200,8 @@ def bought_parts(d: PlanetaryDesign, h: HousingDesign) -> list[tuple[str, Any, s
         out = [(f"output bearing {ob['designation']} ({k + 1})", _turned([(x[0], x[1], ob["d"] / 2, ob["D"] / 2)]), "bearing")
                for k, x in enumerate((ob["x1"], ob["x2"]))]
         out.append(("output seal", _turned([(so["x"][0], so["x"][1], so["size"][0] / 2, so["size"][1] / 2)]), "seal"))
-    out.append(("input seal", _turned([(si["x"][0], si["x"][1], si["size"][0] / 2, si["size"][1] / 2)]), "seal"))
+    if si["size"] is not None:
+        out.append(("input seal", _turned([(si["x"][0], si["x"][1], si["size"][0] / 2, si["size"][1] / 2)]), "seal"))
     if h.in_bearing:
         ib = h.in_bearing
         out.append((f"input bearing {ib['designation']}", _turned([(ib["x"][0], ib["x"][1], ib["d"] / 2, ib["D"] / 2)]), "bearing"))

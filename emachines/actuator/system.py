@@ -21,7 +21,11 @@ ACTUATOR_GEAR_OPTIONS = {"hub_joint": "integral", "carrier": "single",
                          "joint_options": {"bearings_over_sun": True},
                          # the carrier is the output face, on one crossed-roller bearing; the output loads are assumed
                          # for a ~30 N·m joint actuator (pass your own through gear_options)
-                         "output": "face", "output_radial_load": 500.0, "output_axial_load": 300.0, "output_moment": 10.0}
+                         "output": "face", "output_radial_load": 500.0, "output_axial_load": 300.0, "output_moment": 10.0,
+                         # small output: the carrier ring inside the planet pins, on a small RB crossed-roller bearing
+                         "face_ring": "inner",
+                         # the motor housing's front wall closes the gear unit (one bulkhead, sealed input bearing)
+                         "cover": "host"}
 
 
 @dataclass(frozen=True)
