@@ -6,6 +6,23 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- **Integrated actuator**: the stacked actuator no longer bolts a standalone gear unit to a standalone motor; it
+  takes only the parts it needs from each. `PlanetaryRequirements.cover="host"` designs the gear unit without a cover,
+  input seal or cover screws: its input bearing is sealed on both sides (2RS) and sits in the host's wall. In the
+  actuator that wall is the motor housing's front wall, now a **bulkhead**: a g6 spigot into the gear housing's ring
+  seat bore centres it, the input bearing sits in an H7 seat machined in one setting with the can bore (coaxial
+  Ø0.01), and ISO 7380 button-head screws from the rotor side hold it. The dowel pins go away. The rotor cup is held
+  by countersunk screws (ISO 10642, `rotor_screws="countersunk"`), flush with its end disc. The assembly gets a step
+  for the input bearing (twelve steps), and the stack-up's bearing alignment chain shrinks to three links.
+- **Smaller face output**: `PlanetaryRequirements.face_ring="inner"` puts the carrier's output ring inside the planet
+  pin holes, on a THK RB crossed-roller bearing (`CROSSED_ROLLER_BEARINGS_RB`), with a 2 mm housing lip in front of
+  the carrier plate (`FACE_LIP`); the smallest bearing that meets the life, static safety and bolt checks is chosen.
+  The actuator uses it by default (`ACTUATOR_GEAR_OPTIONS`).
+- For the example actuator: 91.6 mm long instead of 105.3 mm, 1590 g instead of 1839 g; output bearing RB3010
+  (30 × 55 × 10) instead of RA6008, L10h 19,300 h, static safety 6.3.
+### Changed (integrated actuator)
+- The stator carrier's spigot fits the can bore m6/H7 (was k6) and the shaft's cup spigot runout is 0.010 (was 0.02),
+  so the shorter bearing span keeps the bearing alignment and eccentricity chains inside their limits.
 - **Face output** for the planetary gear unit (`output="face"` in `PlanetaryRequirements`): the carrier itself is the
   output, on one thin **crossed-roller bearing** (THK RA series, `CROSSED_ROLLER_BEARINGS`) round an output ring on
   the carrier, so the output face sits close to the housing's front face, the way frameless robot-joint actuators
