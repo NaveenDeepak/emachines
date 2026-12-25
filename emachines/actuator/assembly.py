@@ -165,7 +165,7 @@ H_CONTACT = 3000.0        # contact conductance of a fitted, screwed aluminium j
 def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0, rear_t: float | None = None,
                      magnet: tuple[float, float] = (6.0, 2.5), chip_gap: float = 1.5, pcb_t: float = 1.6,
                      stack_proud: float = 0.2, clamp_torque: float = 0.30, stator_seat: str = "e7",
-                     cup_fit: str = "k6", plate_t: float = 3.0, carrier_fit: str = "m6",
+                     cup_fit: str = "m6", plate_t: float = 3.0, carrier_fit: str = "m6",
                      dT_stator: float = 20.0, dT_plate: float = 15.0, rotor_screws: str = "countersunk") -> StackedAssembly:
     """
     Lay out the parts between the gear unit and the motor (see the theory above) for an actuator whose motor was

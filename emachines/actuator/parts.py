@@ -176,7 +176,7 @@ def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
              (["cylindricity", "0.01"], f"can bore Ø{d_bore:g}"), (["position", "Ø0.20", "A", "B"], "cover screw holes"),
              (["position", "Ø0.20", "A", "C"], "carrier screw holes")]
     if host:
-        items += [(["coaxiality", "Ø0.02", "A"], "input bearing seat"), (["coaxiality", "Ø0.02", "A"], "spigot")]
+        items += [(["coaxiality", "Ø0.01", "A"], "input bearing seat"), (["coaxiality", "Ø0.02", "A"], "spigot")]
     for cells, lab in items:
         sh.char(f"{lab}: {' '.join(cells)}", "CMM")
     _frames(sh, 205.0, 125.0, items)
@@ -289,7 +289,7 @@ def carrier_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
     sh.text(X((z_lo + z_hi) / 2), yl - 7 * len(calls) - 4, f"Half section A–A  {scale_text(s)}", size=3.0, ha="center")
     # end view and tolerance frames, right
     items = [(["runout", "0.02", "A"], "stator seat"), (["perpendicularity", "0.02", "A"], "collar face (stack stop)"),
-             (["perpendicularity", "0.02", "A"], "face B"), (["runout", "0.02", "A"], f"spigot Ø{d_sp:g}"),
+             (["perpendicularity", "0.02", "A"], "face B"), (["runout", "0.01", "A"], f"spigot Ø{d_sp:g}"),
              (["position", "Ø0.10", "A"], "clamp ring threads"), (["position", "Ø0.20", "A", "B"], "carrier screw threads")]
     for cells, lab in items:
         sh.char(f"{lab}: {' '.join(cells)}", "CMM")
