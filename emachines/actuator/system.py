@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 
 from ..gears.components import Check
 from ..gears.design import PlanetaryRequirements
+from ..gears.housing import output_load_rating
 
 from .interface import MotorCharacteristic, GearboxCharacteristic, DutyCycle, ARCMIN
 
@@ -246,7 +247,18 @@ class ActuatorDesign:
             ("Length", f"{self.length * 1e3:.1f}", "mm"),
             ("Mass", f"{self.mass * 1e3:.0f}", "g"),
             ("Peak torque density", f"{self.torque_density:.1f}", "N·m/kg"),
-        ]
+        ] + self._load_rows()
+
+    def _load_rows(self) -> list[tuple[str, str, str]]:
+        "Output load rating rows (face output only): each load alone for the required life at rated speed."
+        h = self.gearbox.housing
+        if h is None or h.output.get("type") != "face":
+            return []
+        lr = output_load_rating(self.gearbox.planetary, h)
+        cond = f"alone, {lr['life_h']:g} h at {lr['n_out']:.0f} rpm, f_s ≥ {lr['fs_min']:g}"
+        return [("Output radial load", f"{lr['radial']:.0f}", f"N ({cond})"),
+                ("Output axial load", f"{lr['axial']:.0f}", f"N ({cond})"),
+                ("Output tilting moment", f"{lr['moment']:.1f}", f"N·m ({cond})")]
 
     def label(self) -> str:
         return (f"i {self.ratio:.2f}: {self.T_rated:.1f}/{self.T_peak:.1f} N·m, Ø{self.od * 1e3:.0f} × "

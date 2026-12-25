@@ -17,7 +17,7 @@ from .design import PlanetaryDesign, parts_list
 __all__ = ['FLANGE_SIGMA_ALLOW', 'FLANGE_TAU_COMPOUND', 'BALL_BEARINGS', 'DIN471', 'DIN472', 'SHAFT_SEALS', 'ISO4762_LENGTHS',
            'CROSSED_ROLLER_BEARINGS', 'ISO10642_LENGTHS', 'CSK_HEAD', 'FACE_LIP', 'CROSSED_ROLLER_BEARINGS_RB',
            'FACE_WEB', 'FACE_FS_MIN', 'HousingDesign', 'design_housing', 'segments', 'part_mass', 'assembly_parts',
-           'part_inertia', 'input_inertia']
+           'part_inertia', 'input_inertia', 'output_load_rating']
 
 # %% ../../nbs/gears/10_housing.ipynb #3edd5f41
 FLANGE_SIGMA_ALLOW = 650.0     # equivalent stress at the output flange bore [MPa], 42CrMo4+QT (Rp0.2 ≥ 750 at this section)
@@ -815,3 +815,46 @@ def input_inertia(d: PlanetaryDesign, h: HousingDesign) -> float:
                + N * (part_inertia(d, h, "pin") + (m_p + m_pin) * (g.a_w * mm) ** 2))
     return (part_inertia(d, h, "sun") + N * part_inertia(d, h, "planet") * w["planet_abs"] ** 2
             + J_orbit * w["carrier"] ** 2)
+
+# %% ../../nbs/gears/10_housing.ipynb #b7ea4c34
+def output_load_rating(d: PlanetaryDesign, h: HousingDesign, life_h: float | None = None, n_out: float | None = None,
+                       fs_min: float = FACE_FS_MIN) -> dict[str, Any]:
+    """
+    What the face output can carry (see the theory above): the largest radial load [N], axial load [N] and tilting
+    moment [N·m] at the output face, each acting alone, for `life_h` hours (default the requirement's) at the carrier
+    speed `n_out` [rpm] (default from the requirement's input speed) with static safety `fs_min`; the equivalent-load
+    limits and the lever for combined loads; the design loads' use of them; and what the output joint carries.
+    Only for `output='face'`.
+    """
+    if h.output.get("type") != "face" or h.out_bearing is None:
+        raise ValueError("the load rating is for the face output (output='face')")
+    req, ob, o = d.req, h.out_bearing, h.output
+    life = req.life_h if life_h is None else life_h
+    n = abs(d.gears.speeds(req.n_in)["carrier"]) if n_out is None else n_out
+    C, C0, d_p = ob["C_r"] * 1e3, ob["C0"] * 1e3, ob["dp"] * 1e-3
+    a = (o["x1"] - sum(ob["x1"]) / 2) * 1e-3                       # lever: bearing centre to the output face [m]
+    P_max = C / (life * 60 * n / 1e6) ** 0.3                       # L10 = (C/P)^(10/3) million revolutions
+    P0_max = C0 / fs_min
+    k_r, k_m = 1 + 2 * a / d_p, 2 / d_p                            # F_eq = k_r F_r + k_m M
+    def use(F_r: float, F_a: float, M: float) -> tuple[float, float]:
+        "(life, static) use of the limits by a load case: P / P_max, P0 / P0_max."
+        F_eq = k_r * F_r + k_m * M
+        P = F_eq + 0.45 * F_a if F_a <= 1.5 * F_eq else 0.67 * (F_eq + F_a)
+        return P / P_max, (F_eq + 0.44 * F_a) / P0_max
+    lim = {"radial": min(P_max, P0_max) / k_r, "axial": min(P_max / 0.67, P0_max / 0.44),
+           "moment": min(P_max, P0_max) / k_m}
+    by = {"radial": "life" if P_max <= P0_max else "static", "moment": "life" if P_max <= P0_max else "static",
+          "axial": "life" if P_max / 0.67 <= P0_max / 0.44 else "static"}
+    design = use(req.output_radial_load, req.output_axial_load, req.output_moment)
+    F_M = BOLTS_88[o["thread"]][0]
+    R, Ri = o["D_f"] / 2e3, o["pilot_d"] / 2e3
+    T_joint = o["T_slip"] + (o["dowels"]["T"] if o.get("dowels") else 0.0)
+    return {"bearing": ob["designation"], "life_h": life, "n_out": n, "fs_min": fs_min, "lever": a * 1e3,
+            "P_max": P_max, "P0_max": P0_max, "k_r": k_r, "k_m": k_m, "radial": lim["radial"],
+            "axial": lim["axial"], "moment": lim["moment"], "limited_by": by, "design_use": design,
+            "design_scale": 1 / max(design), "use": use,
+            "joint": {"torque": T_joint, "clamp": o["bolts"] * F_M,
+                      "moment_open": o["bolts"] * F_M * (R ** 2 + Ri ** 2) / (4 * R)},
+            "text": (f"{lim['radial']:.0f} N radial, {lim['axial']:.0f} N axial or {lim['moment']:.1f} N·m tilting at the "
+                     f"output face, {life:g} h at {n:.0f} rpm, f_s ≥ {fs_min:g} ({ob['designation']})")}
+

@@ -6,6 +6,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- **Output load rating**: `gears.housing.output_load_rating` gives the radial load, axial load and tilting moment a
+  face output (crossed-roller bearing) carries, each alone, for the required life at the carrier speed and static
+  safety 2, with the equivalent-load limits for combined loads, the design loads' use of them, and what the output
+  joint carries (torque, clamp force, moment at which the face opens). `ActuatorDesign.datasheet()` lists the three
+  limits for a face output. The example actuator: 1392 N radial, 2969 N axial or 41.8 N·m tilting, 5000 h at 260 rpm.
+- **Margin on the radial stack-up chains**: the stator carrier's rear bearing seat runs within 0.01 of its spigot
+  (was 0.02), the bulkhead's input bearing seat is coaxial to the can bore within Ø0.01 (was Ø0.02), the rotor cup's
+  magnet seat runs within 0.01 of its hub bore (was 0.02, rotor cup sheet of `motors.spm_design`), and the cup sits on
+  the shaft spigot m6/H7 (`cup_fit`, was k6). The bearing offset drops from 0.0310 to 0.0210 mm (limit 0.0311), the
+  rotor eccentricity from 0.0492 to 0.0422 mm RSS (limit 0.050); the stack-up tests hold both margins.
 - **Integrated actuator**: the stacked actuator no longer bolts a standalone gear unit to a standalone motor; it
   takes only the parts it needs from each. `PlanetaryRequirements.cover="host"` designs the gear unit without a cover,
   input seal or cover screws: its input bearing is sealed on both sides (2RS) and sits in the host's wall. In the

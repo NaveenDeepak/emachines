@@ -226,10 +226,10 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
     z_sg = sum(cr["spigot"]) / 2
     if host:   # the front seat is turned with the can bore in one clamping: the pins and the mandrel drop out
         align_links: tuple[Link, ...] = (
-            Link(f"rear seat to the carrier spigot (runout 0.02)", "ACT-170", 0, 0.01, 0, at=p_rs, radial=True),
+            Link(f"rear seat to the carrier spigot (runout 0.01)", "ACT-170", 0, 0.005, 0, at=p_rs, radial=True),
             Link(f"carrier spigot Ø{d_can:g} {cr['fit_class']} in the can bore H7", "ACT-130, ACT-170", 0,
                  _ecc_fit(d_can, "H7", cr["fit_class"])[1], 0, at=(z_sg, c["r_in"]), radial=True),
-            Link(f"input bearing seat Ø{hb['D']:g} H7 coaxial to the can bore (Ø0.02)", "ACT-130", 0, 0.01, 0, at=p_fs,
+            Link(f"input bearing seat Ø{hb['D']:g} H7 coaxial to the can bore (Ø0.01)", "ACT-130", 0, 0.005, 0, at=p_fs,
                  radial=True))
     else:
         mandrel = _ecc_fit(hb["D"], "H7", "h5")[1]
@@ -237,7 +237,7 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
         m_up, m_lo = iso286_limits(pn["d"], "m6")
         pin = max(0.0, (p_up - m_lo) / 2)
         align_links = (
-            Link(f"rear seat to the carrier spigot (runout 0.02)", "ACT-170", 0, 0.01, 0, at=p_rs, radial=True),
+            Link(f"rear seat to the carrier spigot (runout 0.01)", "ACT-170", 0, 0.005, 0, at=p_rs, radial=True),
             Link(f"carrier spigot Ø{d_can:g} {cr['fit_class']} in the can bore H7", "ACT-130, ACT-170", 0,
                  _ecc_fit(d_can, "H7", cr["fit_class"])[1], 0, at=(z_sg, c["r_in"]), radial=True),
             Link(f"can bore Ø{d_can:g} on an expanding alignment mandrel (0.005)", "ACT-130, tooling", 0, 0.0025, 0,
@@ -281,7 +281,7 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
         Link(f"cup on the spigot Ø{cup.d_hub:g} H7/{cf}", "ACT-140, MOT rotor cup", 0, _ecc_fit(cup.d_hub, "H7", cf)[1], 0,
              at=(z_sp, cup.d_hub / 2), radial=True),
         Link("spigot runout to A-B (0.010)", "ACT-140", 0, 0.005, 0, at=(z_sp + 0.6, cup.d_hub / 2), radial=True),
-        Link("magnet seat runout to the hub bore (0.02)", "MOT rotor cup", 0, 0.01, 0, at=(zm, cup.r_seat), radial=True),
+        Link("magnet seat runout to the hub bore (0.01)", "MOT rotor cup", 0, 0.005, 0, at=(zm, cup.r_seat), radial=True),
     )
     eccentricity = Chain("rotor eccentricity to the stator", ecc, upper=ecc_wc * g, rss_upper=ecc_rss * g,
                          purpose=f"static eccentricity at the magnets; it sets the unbalanced magnetic pull and adds "
