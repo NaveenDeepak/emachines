@@ -57,8 +57,11 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
     R1 = ("rotor cup", "magnet ")
     R2 = R1 + ("motor shaft",)
     R3 = R2 + ("encoder magnet",)
-    gear = ("housing", "cover", "ring", "carrier", "flange", "retainer", "planet ", "pin ", "output ", "input ", "needle cage")
-    H1 = gear + ("motor housing", "dowel pins")
+    host = bool(w.get("host"))
+    gear = ("housing", "cover", "ring", "carrier", "flange", "retainer", "planet ", "pin ", "output ", "needle cage") \
+        + (() if host else ("input ",))
+    H0 = ("motor housing", "input ")                    # bulkhead with the sealed input bearing (host-closed gear unit)
+    H1 = gear + (H0 if host else ("motor housing", "dowel pins"))
     F1 = S3 + R3
     F2 = H1 + F1
     F3 = F2 + ("encoder PCB", "rear cover")
@@ -96,6 +99,16 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
         AssemblyStep("rotor sub-assembly", "Encoder magnet; balance",
                      "Bond the diametric encoder magnet into the shaft's rear end, 1 mm proud. Check the runout of the magnet "
                      "bore to the journals and balance the rotor to G2.5.", ("encoder magnet",), R3, -8),
+    ] + ([
+        AssemblyStep("final assembly", "Input bearing into the bulkhead",
+                     f"Press the {(h.in_bearing or {})['designation']}-2RS into the bulkhead's Ø{2 * w['seat'][1]:g} H7 seat of the motor "
+                     f"housing {info.part_number('motor_housing')} from the front, pushing on the outer ring, against the shoulder; "
+                     f"fit {(h.in_bearing or {})['retaining_ring']} in front of it.", ("input ",), H0, -15),
+        AssemblyStep("final assembly", "Motor housing onto the gear unit",
+                     f"Offer the bulkhead's spigot Ø{2 * w['spigot'][2]:g} g6 into the gear unit's ring seat bore and fit the "
+                     f"{w['screws']} cover screws {w['screw']} × {w['screw_len']:g} (button heads) from the rotor side, crosswise. "
+                     "The spigot locates the gear unit; no dowel pins.", H0, H1, -20),
+    ] if host else [
         AssemblyStep("final assembly", "Motor housing onto the gear unit",
                      f"Fit the motor housing {info.part_number('motor_housing')} to the gear unit's cover with the "
                      f"{w['screws']} cover screws {w['screw']} × {w['screw_len']:g} crosswise at "
@@ -103,15 +116,17 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      f"and the cover bearing seat, drill and ream the two Ø3 H7 pin holes through the wall into the cover on "
                      f"Ø{w['pins']['pcd']:g}; then press in the {w['pins']['n']} dowel pins and remove the mandrel.",
                      ("motor housing", "dowel pins"), H1, -20),
+    ]) + [
         AssemblyStep("final assembly", "Rotor into stator",
                      "Guide the rotor in from the front in a fixture (the magnets pull it in): the rear journal passes the "
                      f"clamp ring and enters the rear bearing. Support the bearing's inner ring from the rear, through the "
                      f"carrier plate, and press the journal (k5) in until shoulder C seats on the inner ring. Fit "
                      f"{b['ring_shaft']} on the shaft from the rear. The shaft now turns freely.", R3, F1, dz),
         AssemblyStep("final assembly", "Motor into the housing",
-                     "Offer the motor to the housing from the rear: the sun teeth pass through the front wall and the cover "
-                     "bearing and mesh with the planets (turn the output slightly), the front journal enters the cover "
-                     f"bearing and the carrier's spigot the can bore, until face B of the carrier seats on the can's rear "
+                     "Offer the motor to the housing from the rear: the sun teeth pass through the "
+                     + ("bulkhead's input bearing" if host else "front wall and the cover bearing")
+                     + " and mesh with the planets (turn the output slightly), the front journal enters the "
+                     + ("input" if host else "cover") + f" bearing and the carrier's spigot the can bore, until face B of the carrier seats on the can's rear "
                      f"face. Fit the {cr['screws']} carrier screws M3 × {asm.screws['carrier_len']:g} radially.",
                      F1, F2, -dz),
         AssemblyStep("final assembly", "Leads, encoder PCB and rear cover",

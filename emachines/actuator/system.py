@@ -18,10 +18,16 @@ __all__ = ['ACTUATOR_GEAR_OPTIONS', 'StackedLayout', 'ActuatorRequirements', 'Ac
 ACTUATOR_GEAR_OPTIONS = {"hub_joint": "integral", "carrier": "single",
                          "part_materials": {"housing": "EN_AW_6082_T6"},
                          # the rotor flange closes the motor end of the shaft: its bearings go on over the sun teeth
-                         "joint_options": {"bearings_over_sun": True},
+                         # the carrier plate only as large as the pins need ("max": just inside the ring's teeth), with
+                         # pockets between the pins (bosses round the pins, arms to the hub, a web on the output side)
+                         "joint_options": {"bearings_over_sun": True, "carrier_plate": "min", "carrier_pockets": True},
                          # the carrier is the output face, on one crossed-roller bearing; the output loads are assumed
                          # for a ~30 N·m joint actuator (pass your own through gear_options)
-                         "output": "face", "output_radial_load": 500.0, "output_axial_load": 300.0, "output_moment": 10.0}
+                         "output": "face", "output_radial_load": 500.0, "output_axial_load": 300.0, "output_moment": 10.0,
+                         # small output: the carrier ring inside the planet pins, on a small RB crossed-roller bearing
+                         "face_ring": "inner",
+                         # the motor housing's front wall closes the gear unit (one bulkhead, sealed input bearing)
+                         "cover": "host"}
 
 
 @dataclass(frozen=True)
@@ -135,6 +141,7 @@ class ActuatorRequirements:
         opts = dict(self.gear_options)
         wall = self.layout.gearbox_wall if gearbox_wall is None else gearbox_wall
         opts.setdefault("housing_wall", wall * 1e3)
+        opts.setdefault("output_peak_torque", self.peak_torque)     # the output bolts hold the peak by friction
         return PlanetaryRequirements(ratio=ratio, torque_out=self.gear_torque, n_in=max(self.gear_speed, 1e-6) * ratio,
                                      envelope_d=self.envelope_od * 1e3, shaft_d=round(motor.shaft_d * 1e3, 3),
                                      life_h=self.life_h, **opts)

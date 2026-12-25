@@ -631,6 +631,24 @@ def _carrier_front(sh: _Sheet, d: PlanetaryDesign, cx: float, cy: float, s: floa
             u, v = np.array([math.cos(tp), math.sin(tp)]), np.array([-math.sin(tp), math.cos(tp)])
             o = np.array([cx, cy]) + g.a_w * s * u
             sh.poly([o - hh * u - hw * v, o + hh * u - hw * v, o + hh * u + hw * v, o - hh * u + hw * v], lw=_THIN, ls="--")
+    pk = c.carrier.get("pockets")
+    if pk:                          # pocket edges, seen from the planet side: arms, bosses round the pins, hub
+        rb_, rhub = pk["r_boss"] * s, pk["r_hub"] * s
+        t_hub = math.sqrt(max(rhub ** 2 - rb_ ** 2, 0.0))
+        da = math.asin(min(rb_ / rhub, 1.0))
+        for k in range(N):
+            th = np.pi / 2 + 2 * np.pi * k / N
+            u, v = np.array([math.cos(th), math.sin(th)]), np.array([-math.sin(th), math.cos(th)])
+            o, pc = np.array([cx, cy]), np.array([cx, cy]) + g.a_w * s * u
+            for sg in (1, -1):
+                sh.line([o + t_hub * u + sg * rb_ * v, pc + sg * rb_ * v], lw=_THIN)
+            ang = np.linspace(th + np.pi / 2, th - np.pi / 2, 24)
+            sh.line(np.c_[pc[0] + rb_ * np.cos(ang), pc[1] + rb_ * np.sin(ang)], lw=_THIN)
+            ang = np.linspace(th + da, th + 2 * np.pi / N - da, 24)
+            sh.line(np.c_[cx + rhub * np.cos(ang), cy + rhub * np.sin(ang)], lw=_THIN)
+        tp = np.pi / 2 + np.pi / N
+        q = (cx + (rhub + Rp) / 2 * math.cos(tp), cy + (rhub + Rp) / 2 * math.sin(tp))
+        sh.leader(q, (cx - Rp - 4, cy - Rp * 0.55), f"{N} pockets ↧{pk['depth']:g}, R1", ha="right")
     # cutting plane A–A (vertical)
     for sg in (1, -1):
         y = cy + sg * (Rp + 9)
@@ -669,9 +687,11 @@ def _carrier_section(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, cx: float
         hole = any(abs((a - ang + 180) % 360 - 180) < 1 for a in ang_hole)
         post = any(abs((a - ang + 180) % 360 - 180) < 1 for a in ang_post)
         for (p0, p1) in st["plates"]:
-            segs = [(rb, g.a_w - rh), (g.a_w + rh, Rp)] if hole else [(rb, Rp)]
-            for r0, r1 in segs:
-                P = np.array([[X(p0), cy + sg * r0 * s], [X(p1), cy + sg * r0 * s], [X(p1), cy + sg * r1 * s], [X(p0), cy + sg * r1 * s]])
+            pk = c.carrier.get("pockets")
+            segs = [(rb, g.a_w - rh, p0), (g.a_w + rh, Rp, p0)] if hole else (
+                [(rb, pk["r_hub"], p0), (pk["r_hub"], Rp, p0 + pk["depth"])] if pk else [(rb, Rp, p0)])
+            for r0, r1, a0 in segs:
+                P = np.array([[X(a0), cy + sg * r0 * s], [X(p1), cy + sg * r0 * s], [X(p1), cy + sg * r1 * s], [X(a0), cy + sg * r1 * s]])
                 sh.poly(P); sh.hatch(P)
             if hole:
                 sh.chain([[X(p0) - 3, cy + sg * g.a_w * s], [X(p1) + 3, cy + sg * g.a_w * s]])
@@ -782,6 +802,10 @@ def carrier_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Hous
             ("Sun clearance", f"Ø{math.ceil(c.carrier['sun_clearance_bore']):g} mm min, "
                               + (f"blind, {FACE_WEB:g} mm web on the output side (no grease path)" if face else "through the plate")),
             ("Pin retention", c.pin["fit_in_plates"]),
+            *((("Pockets", f"from the planet side, {c.carrier['pockets']['depth']:g} deep ({c.carrier['pockets']['web']:g} mm web): "
+                           f"boss R{c.carrier['pockets']['r_boss']:g} round each pin, arms {c.carrier['pockets']['arm_w']:g} wide to "
+                           f"the hub Ø{2 * c.carrier['pockets']['r_hub']:g}; R1 in the corners"),)
+              if "pockets" in c.carrier else ()),
             *((("Output bearing", f"{ob['designation']} crossed roller on Ø{ob['d']:g} {ob['hub_fit']} (datum A), against the "
                                 f"step Ø{ob['hub_shoulder_d']:g}; clamped by the output plate {info.part_number('flange')}"),
                ("Output", f"{o['bolts']} × {o['thread']}-6H for the output bolts and 4 × {o['thread']}-6H for the plate screws "
@@ -968,7 +992,12 @@ def _asm_section(sh: _Sheet, d: PlanetaryDesign, x_in: float, cy: float, s: floa
         Rp = c.carrier["plate_d"] / 2
         rh = c.pin["d"] / 2
         for i, (p0, p1) in enumerate(st["plates"]):
+            pk = c.carrier.get("pockets")
             for r0, r1 in ([(rb, g.a_w - rh), (g.a_w + rh, Rp)] if planet else [(rb, Rp)]):
+                if pk and not planet:          # cut between two pins: pocket from the planet side, web behind it
+                    for q0, q1, a0 in ((r0, pk["r_hub"], p0), (pk["r_hub"], r1, p0 + pk["depth"])):
+                        P = rect(a0, p1, q0, q1, sg); sh.poly(P); sh.hatch(P, "////")
+                    continue
                 P = rect(p0, p1, r0, r1, sg); sh.poly(P); sh.hatch(P, "////")
             if d.req.output == "face" and i == len(st["plates"]) - 1:      # web closing the sun clearance bore
                 P = rect(p1 - FACE_WEB, p1, 0.0, rb, sg); sh.poly(P); sh.hatch(P, "////")
@@ -1044,17 +1073,20 @@ def _asm_housing(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, x_in: float, 
     Y = lambda r, sg: cy + sg * r * s
     rect = lambda x0, x1, r0, r1, sg: np.array([[X(x0), Y(r0, sg)], [X(x1), Y(r0, sg)], [X(x1), Y(r1, sg)], [X(x0), Y(r1, sg)]])
     ob, so, si, C = h.out_bearing, h.seals["output"], h.seals["input"], h.cover
+    host = bool(C.get("host"))
+    cover_screw = cover_screw and not host
     hub = segments(d, h, "hub")
     face = h.output["type"] == "face"
     for sg in (1, -1):
         for x0, x1, ri, ro in segments(d, h, "housing"):
             P = rect(x0, x1, ri, ro, sg); sh.poly(P, lw=_THIN); sh.hatch(P, "//")
-        for x0, x1, ri, ro in segments(d, h, "cover"):
+        for x0, x1, ri, ro in ([] if host else segments(d, h, "cover")):   # a host's wall is drawn by the host
             P = rect(x0, x1, ri, ro, sg); sh.poly(P, lw=_THIN); sh.hatch(P, "\\\\")
         if face:
             _asm_face(sh, d, h, X, Y, rect, sg)
-            P = rect(si["x"][0], si["x"][1], si["size"][0] / 2, si["size"][1] / 2, sg)
-            sh.poly(P, lw=_THIN, fc="white"); sh.line([P[0], P[2]], lw=_THIN)
+            if si["size"] is not None:
+                P = rect(si["x"][0], si["x"][1], si["size"][0] / 2, si["size"][1] / 2, sg)
+                sh.poly(P, lw=_THIN, fc="white"); sh.line([P[0], P[2]], lw=_THIN)
             if h.in_bearing:
                 ib = h.in_bearing
                 P = rect(ib["x"][0], ib["x"][1], ib["d"] / 2, ib["D"] / 2, sg)
@@ -1080,6 +1112,8 @@ def _asm_housing(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, x_in: float, 
         gx = ob["groove_x"]
         sh.ax.add_patch(Polygon(rect(gx[0], gx[1], ob["groove"][0] / 2, ob["d"] / 2 + 1.0, sg), closed=True, fc="k", ec="k", lw=0))
         for sd, xs in ((so["size"], so["x"]), (si["size"], si["x"])):          # seals: rectangle with a diagonal
+            if sd is None:
+                continue
             P = rect(xs[0], xs[1], sd[0] / 2, sd[1] / 2, sg)
             sh.poly(P, lw=_THIN, fc="white"); sh.line([P[0], P[2]], lw=_THIN)
         if h.in_bearing:
@@ -1097,7 +1131,8 @@ def _asm_housing(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, x_in: float, 
         sh.chain([[X(x_h - dt) - 1, Y(r_s, 1)], [X(x_h + C["screw_len"]) + 1, Y(r_s, 1)]])
     H = h.housing
     pts.setdefault("Housing", (X((H["ring_seat"][1] + h.x["S"]) / 2), Y((H["clear_d"] / 2 + H["D"] / 2) / 2, -1)))
-    pts.setdefault("Input cover", (X(C["x0"] + 1.5), Y((C["D"] / 2 + si["size"][1] / 2) / 2, -1)))
+    if not host:
+        pts.setdefault("Input cover", (X(C["x0"] + 1.5), Y((C["D"] / 2 + si["size"][1] / 2) / 2, -1)))
     if face:
         o, rt = h.output, h.retainer
         pts.setdefault("Output bearing", (X(sum(ob["x1"]) / 2), Y((ob["d"] + ob["D"]) / 4, 1)))
@@ -1108,10 +1143,12 @@ def _asm_housing(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, x_in: float, 
         pts.setdefault("Bearing spacer", (X(sum(ob["shoulder"]) / 2), Y((ob["d"] / 2 + ob["hub_shoulder_d"] / 2) / 2, -1)))
         pts.setdefault("Retaining ring, hub", (X(sum(ob["groove_x"]) / 2), Y(ob["d"] / 2 + 0.5, 1)))
         pts.setdefault("Output seal", (X(sum(so["x"]) / 2), Y((so["size"][0] + so["size"][1]) / 4, -1)))
-    pts.setdefault("Input seal", (X(sum(si["x"]) / 2), Y((si["size"][0] + si["size"][1]) / 4, 1)))
+    if si["size"] is not None:
+        pts.setdefault("Input seal", (X(sum(si["x"]) / 2), Y((si["size"][0] + si["size"][1]) / 4, 1)))
     if h.in_bearing:
         pts.setdefault("Input bearing", (X(sum(h.in_bearing["x"]) / 2), Y((h.in_bearing["d"] + h.in_bearing["D"]) / 4, -1)))
-        pts.setdefault("Retaining ring, cover", (X(sum(h.in_bearing["groove_x"]) / 2), Y(h.in_bearing["D"] / 2, 1)))
+        pts.setdefault("Retaining ring, input bearing" if host else "Retaining ring, cover",
+                       (X(sum(h.in_bearing["groove_x"]) / 2), Y(h.in_bearing["D"] / 2, 1)))
     if cover_screw:
         pts.setdefault("Cover screw", (X(x_h - 0.45 * dt), Y(r_s, 1)))
     pts["Carrier"] = pts.get("Carrier", (X(hub[1][0] + 2), Y((hub[1][2] + hub[1][3]) / 2 if face else hub[1][3] * 0.5, 1)))
@@ -1196,6 +1233,10 @@ def assembly_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Hou
              f"Output: {h.output['text']}."]
     if h.cover["motor"]:
         lines.append(f"Input: {h.cover['motor']}.")
+    if h.cover.get("host"):
+        lines.append(f"Input side closed by the host's wall: spigot Ø{h.cover['spigot_d']:g} g6 in the ring seat bore, "
+                     f"{h.cover['screws']} screws {h.cover['screw']} into face B on Ø{h.cover['screw_pcd']:g}, sealed input "
+                     "bearing in the wall (no input seal); the wall is drawn and listed with the host.")
     if h.housing["envelope_note"]:
         lines.append(h.housing["envelope_note"][0].upper() + h.housing["envelope_note"][1:] + ".")
     not_drawn = [str(i) for i, *_ in items if i not in shown]
@@ -1203,7 +1244,8 @@ def assembly_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Hou
         lines.append("Items " + ", ".join(not_drawn) + " are not drawn in the section.")
     _notes(sh, lines + inspection_notes(d, "assembly"), info)
     m_tot = sum(part_mass(d, h, p) * q for p, q in (("sun", 1), ("planet", g.n_planets), ("ring", 1), ("pin", g.n_planets),
-                                                     ("carrier", 1), ("housing", 1), ("cover", 1), ("flange", 1)))
+                                                     ("carrier", 1), ("housing", 1),
+                                                     ("cover", 0 if h.cover.get("host") else 1), ("flange", 1)))
     if h.retainer is not None:
         m_tot += part_mass(d, h, "retainer") + h.out_bearing["mass"]
     _title(sh, "Planetary gear unit", d, s2, info, "assembly", "see parts list", m_tot)
@@ -1515,6 +1557,10 @@ def _housing_face_drawing(d: PlanetaryDesign, info: DrawingInfo, h: HousingDesig
             ("Bearing seat", f"{_lim(ob['D'], ob['housing_fit'])} × {ob['B']:g} for the {ob['designation']} outer ring"),
             ("Bearing shoulder", f"Ø{ob['housing_shoulder_d']:g}: holds the outer ring only (≥ D_h min {ob['Dh_min']:g}), clears the carrier"),
             ("Retainer seat", f"output end face, {rt['tapped']} ({info.part_number('retainer')})"),
+            *((("Mounting", f"{H['mount']['n']} × {H['mount']['thread']}-6H ↧{H['mount']['depth']:g} (drill ↧{H['mount']['drill']:g}) "
+                            f"on Ø{H['mount']['pcd']:g} in the output end face, offset {180 / H['mount']['n']:g}°; pilot OD "
+                            f"{_lim(H['mount']['pilot_d'], 'h7')} over the front {H['mount']['pilot_len']:g} mm; end face flat 0.02"),)
+              if H.get("mount") else ()),
             ("Cover seat", f"face B, {H['tapped']}; cover spigot g6 in the ring seat bore"),
             ("Ring fixing", h.ring_fixing["method"]),
             ("Material", mat.text())]
@@ -1583,6 +1629,9 @@ def _plate_drawing(d: PlanetaryDesign, info: DrawingInfo, h: HousingDesign) -> F
             ("Output bolts", f"{o['bolts']} × Ø{dh:g} on Ø{o['bolt_circle']:g}: {o['thread']}-8.8 into the carrier at "
                              f"{o['tightening_torque']:g} N·m; friction torque {o['T_slip']:.1f} N·m"),
             ("Plate screws", f"4 × {o['plate_screw']} into the carrier, clamp the inner ring before the output is fitted"),
+            *((("Dowels", f"{o['dowels']['n']} × Ø{o['dowels']['d']:g} H7 through, on Ø{o['bolt_circle']:g} at "
+                          f"{math.degrees(o['dowels']['angle']):g}° and {math.degrees(o['dowels']['angle']) + 180:g}°: "
+                          f"{o['dowels']['text']}; drill and ream with the carrier"),) if o.get("dowels") else ()),
             ("Material", d.req.part_material("flange").text())]
     _table(sh, "OUTPUT PLATE DATA", rows, (35.0, 90.0), (20, 55))
     mat = d.req.part_material("flange")
@@ -1685,7 +1734,7 @@ def drawings_of(h: HousingDesign) -> tuple[str, ...]:
     """The sheets of a design: `DRAWINGS` with the flange sheet only for a flange output (for a face output it is the output
     plate) and the retainer sheet only for a face output."""
     return tuple(p for p in DRAWINGS if (p != "flange" or h.output["type"] in ("flange", "face"))
-                 and (p != "retainer" or h.output["type"] == "face"))
+                 and (p != "retainer" or h.output["type"] == "face") and (p != "cover" or not h.cover.get("host")))
 
 
 def part_drawing(d: PlanetaryDesign, part: str, info: DrawingInfo | None = None, h: HousingDesign | None = None) -> Figure:

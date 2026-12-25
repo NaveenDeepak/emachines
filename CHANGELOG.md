@@ -6,6 +6,34 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- **Integrated actuator**: the stacked actuator no longer bolts a standalone gear unit to a standalone motor; it
+  takes only the parts it needs from each. `PlanetaryRequirements.cover="host"` designs the gear unit without a cover,
+  input seal or cover screws: its input bearing is sealed on both sides (2RS) and sits in the host's wall. In the
+  actuator that wall is the motor housing's front wall, now a **bulkhead**: a g6 spigot into the gear housing's ring
+  seat bore centres it, the input bearing sits in an H7 seat machined in one setting with the can bore (coaxial
+  Ø0.01), and ISO 7380 button-head screws from the rotor side hold it. The dowel pins go away. The rotor cup is held
+  by countersunk screws (ISO 10642, `rotor_screws="countersunk"`), flush with its end disc. The assembly gets a step
+  for the input bearing (twelve steps), and the stack-up's bearing alignment chain shrinks to three links.
+- **Smaller face output**: `PlanetaryRequirements.face_ring="inner"` puts the carrier's output ring inside the planet
+  pin holes, on a THK RB crossed-roller bearing (`CROSSED_ROLLER_BEARINGS_RB`), with a 2 mm housing lip in front of
+  the carrier plate (`FACE_LIP`); the smallest bearing that meets the life, static safety and bolt checks is chosen.
+  The actuator uses it by default (`ACTUATOR_GEAR_OPTIONS`).
+- For the example actuator: 91.6 mm long instead of 105.3 mm, 1590 g instead of 1839 g; output bearing RB3010
+  (30 × 55 × 10) instead of RA6008, L10h 19,300 h, static safety 6.3.
+- **Lighter planet carrier**: `ComponentInputs.carrier_plate="min"` makes the plate only as large as the pins need
+  (pin circle + pin + two walls) instead of just inside the ring's teeth, and `carrier_pockets=True` (single carrier)
+  mills pockets into it from the planet side between the pins, leaving a boss round each pin, an arm to the hub and a
+  web on the output side, with checks for the arm stress and the planets' thrust face. The housing bore round the
+  plate keeps its size. The actuator uses both: carrier Ø69 → Ø54 and 266 g → 113 g; the actuator weighs 1428 g.
+- **Mounting interfaces** for a face output. Fixed side: tapped holes in the gear housing's output end face between
+  the retainer and the OD (8 × M3 on Ø79 for the example), the link centred on the housing OD (h7); where the
+  retainer covers the whole face, the screws pass through it between its own screws. Rotating side: the output
+  joint now also holds the peak torque (`PlanetaryRequirements.output_peak_torque`, set by the actuator): two
+  dowels on the output bolt circle take what the bolts' friction does not. Checks for thread walls, drill depth and
+  both joints' torque; CAD, housing and output plate sheets follow. The carrier pockets show in the sections.
+### Changed (integrated actuator)
+- The stator carrier's spigot fits the can bore m6/H7 (was k6) and the shaft's cup spigot runout is 0.010 (was 0.02),
+  so the shorter bearing span keeps the bearing alignment and eccentricity chains inside their limits.
 - **Face output** for the planetary gear unit (`output="face"` in `PlanetaryRequirements`): the carrier itself is the
   output, on one thin **crossed-roller bearing** (THK RA series, `CROSSED_ROLLER_BEARINGS`) round an output ring on
   the carrier, so the output face sits close to the housing's front face, the way frameless robot-joint actuators

@@ -225,6 +225,8 @@ class GearboxCharacteristic:
         # --- masses [kg] and inertias [kg·m²] (lengths mm → m)
         mm = 1e-3
         m = {p: part_mass(d, h, p) for p in ("sun", "planet", "ring", "pin", "carrier", "housing", "cover")}
+        if h.cover.get("host"):
+            m["cover"] = 0.0                       # the host's wall closes the input side and carries its mass
         N = g.n_planets
         mass = m["sun"] + m["ring"] + m["carrier"] + m["housing"] + m["cover"] + N * (m["planet"] + m["pin"])
         J_in = input_inertia(d, h)

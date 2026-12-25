@@ -111,6 +111,19 @@ def part_solid(d: PlanetaryDesign, part: str, h: HousingDesign | None = None) ->
                                               (c.carrier["pin_circle_d"] / 2 * math.cos(a), c.carrier["pin_circle_d"] / 2 * math.sin(a), 1),
                                               math.degrees(a)))
         body = body.union(_turned(segments(d, h, "hub")))
+        pk = c.carrier.get("pockets")
+        if pk:                                 # pockets from the planet side: boss round each pin, arm to the hub
+            cq = _cq()
+            x0 = st["plates"][0][0]
+            keep = _cyl(pk["r_hub"], x0 - 1, x0 + pk["depth"] + 1)
+            for x, y, _ in planet_poses(d):
+                r_p, ang = math.hypot(x, y), math.atan2(y, x)
+                keep = keep.union(_cyl(pk["r_boss"], x0 - 1, x0 + pk["depth"] + 1, (x, y)))
+                arm = (cq.Workplane("XY").workplane(offset=x0 - 1).center(r_p / 2, 0)
+                       .rect(r_p, pk["arm_w"]).extrude(pk["depth"] + 2).rotate((0, 0, 0), (0, 0, 1), math.degrees(ang)))
+                keep = keep.union(arm)
+            pocket = _cyl(Dc / 2 + 1, x0 - 1, x0 + pk["depth"]).cut(keep)
+            body = body.cut(pocket)
         xs = [x for pl in st["plates"] for x in pl]
         for x, y, _ in planet_poses(d):
             body = body.cut(_cyl(c.pin["d"] / 2, min(xs) - 1, max(xs) + 1, (x, y)))
@@ -120,6 +133,10 @@ def part_solid(d: PlanetaryDesign, part: str, h: HousingDesign | None = None) ->
             body = body.cut(_ring_of_holes(0.8 * dt / 2, o["bolt_circle"], o["bolts"], e - o["drill_depth"], e + 1,
                                            math.pi / o["bolts"]))
             body = body.cut(_ring_of_holes(0.8 * dt / 2, o["bolt_circle"], 4, e - o["drill_depth"], e + 1, 0.0))
+            if o.get("dowels"):
+                dw = o["dowels"]
+                body = body.cut(_ring_of_holes(dw["d"] / 2, o["bolt_circle"], dw["n"], e - (dw["depth"] - o["t_f"]), e + 1,
+                                               dw["angle"]))
         return body
     if part == "flange" and h.output["type"] == "face":     # output plate: clamps the inner ring of the bearing
         o = h.output
@@ -128,8 +145,12 @@ def part_solid(d: PlanetaryDesign, part: str, h: HousingDesign | None = None) ->
         body = body.cut(_ring_of_holes(o["clearance_hole"] / 2, o["bolt_circle"], o["bolts"], o["x0"] - 1, o["x1"] + 1,
                                        math.pi / o["bolts"]))
         body = body.cut(_ring_of_holes(o["clearance_hole"] / 2, o["bolt_circle"], 4, o["x0"] - 1, o["x1"] + 1, 0.0))
-        return body.cut(_ring_of_holes(_CSK[o["thread"]] / 2, o["bolt_circle"], 4, o["x1"] - _CSK[o["thread"]] / 2,
+        body = body.cut(_ring_of_holes(_CSK[o["thread"]] / 2, o["bolt_circle"], 4, o["x1"] - _CSK[o["thread"]] / 2,
                                        o["x1"] + 1, 0.0))
+        if o.get("dowels"):                    # dowel holes for the peak torque, through the plate
+            dw = o["dowels"]
+            body = body.cut(_ring_of_holes(dw["d"] / 2, o["bolt_circle"], dw["n"], o["x0"] - 1, o["x1"] + 1, dw["angle"]))
+        return body
     if part == "retainer":                     # clamps the outer ring of the crossed-roller bearing (face output)
         r = h.retainer
         if r is None:
@@ -137,6 +158,9 @@ def part_solid(d: PlanetaryDesign, part: str, h: HousingDesign | None = None) ->
         x1 = r["x0"] + r["t"]
         body = _turned(segments(d, h, "retainer"))
         body = body.cut(_ring_of_holes(r["clearance_hole"] / 2, r["screw_pcd"], r["screws"], r["x0"] - 1, x1 + 1, 0.0))
+        m = h.housing.get("mount")
+        if m and m["through_retainer"]:        # the fixed side's mounting screws pass through the retainer
+            body = body.cut(_ring_of_holes((float(m["thread"][1:]) + 0.4) / 2, m["pcd"], m["n"], r["x0"] - 1, x1 + 1, m["angle"]))
         return body.cut(_ring_of_holes(_CSK[r["screw"]] / 2, r["screw_pcd"], r["screws"], x1 - _CSK[r["screw"]] / 2,
                                        x1 + 1, 0.0))
     if part == "flange":                       # output flange, pressed onto the hub spigot
@@ -156,6 +180,10 @@ def part_solid(d: PlanetaryDesign, part: str, h: HousingDesign | None = None) ->
             dr = float(r["screw"][1:])
             body = body.cut(_ring_of_holes(0.8 * dr / 2, r["screw_pcd"], r["screws"], H["x_end"] - _depth(r["tapped"], 2 * dr),
                                            H["x_end"] + 1, 0.0))
+        if H.get("mount"):                     # mounting holes for the fixed side in the output end face
+            m = H["mount"]
+            body = body.cut(_ring_of_holes(0.8 * float(m["thread"][1:]) / 2, m["pcd"], m["n"], H["x_end"] - m["drill"],
+                                           H["x_end"] + 1, m["angle"]))
         return body
     C = h.cover
     dt = float(C["screw"][1:])
@@ -179,13 +207,14 @@ def unit_parts(h: HousingDesign) -> tuple[str, ...]:
     """The drawn parts that occur once in the unit: housing, cover, ring, carrier, sun, the flange (flange output) or the
     output plate and the bearing retainer (face output)."""
     extra = {"flange": ("flange",), "face": ("flange", "retainer")}.get(h.output["type"], ())
-    return ("housing", "cover", "ring", "carrier", "sun") + extra
+    own = () if h.cover.get("host") else ("cover",)                     # a host-closed unit has no cover of its own
+    return ("housing",) + own + ("ring", "carrier", "sun") + extra
 
 
 def drawn_parts(h: HousingDesign) -> tuple[str, ...]:
     "The CAD_PARTS of a design: the flange only with a flange or face output, the retainer only with a face output."
     return tuple(p for p in CAD_PARTS if (p != "flange" or h.output["type"] in ("flange", "face"))
-                 and (p != "retainer" or h.output["type"] == "face"))
+                 and (p != "retainer" or h.output["type"] == "face") and (p != "cover" or not h.cover.get("host")))
 
 
 def bought_parts(d: PlanetaryDesign, h: HousingDesign) -> list[tuple[str, Any, str]]:
@@ -199,7 +228,8 @@ def bought_parts(d: PlanetaryDesign, h: HousingDesign) -> list[tuple[str, Any, s
         out = [(f"output bearing {ob['designation']} ({k + 1})", _turned([(x[0], x[1], ob["d"] / 2, ob["D"] / 2)]), "bearing")
                for k, x in enumerate((ob["x1"], ob["x2"]))]
         out.append(("output seal", _turned([(so["x"][0], so["x"][1], so["size"][0] / 2, so["size"][1] / 2)]), "seal"))
-    out.append(("input seal", _turned([(si["x"][0], si["x"][1], si["size"][0] / 2, si["size"][1] / 2)]), "seal"))
+    if si["size"] is not None:
+        out.append(("input seal", _turned([(si["x"][0], si["x"][1], si["size"][0] / 2, si["size"][1] / 2)]), "seal"))
     if h.in_bearing:
         ib = h.in_bearing
         out.append((f"input bearing {ib['designation']}", _turned([(ib["x"][0], ib["x"][1], ib["d"] / 2, ib["D"] / 2)]), "bearing"))
