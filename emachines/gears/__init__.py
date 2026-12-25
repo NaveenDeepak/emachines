@@ -161,6 +161,10 @@ from emachines.gears.housing import (
     part_inertia,
     input_inertia,
     output_load_rating,
+    retaining_ring,
+    DIN471_RING,
+    DIN472_RING,
+    PLANET_TIP_CLEAR,
     assembly_parts,
 )
 from emachines.gears.cad import (
@@ -207,7 +211,7 @@ __all__ = [
     'SHEET_ORDER', 'C_GAMMA', 'Revision', 'DrawingInfo', 'FlankModification', 'flank_modifications', 'planet_phasing',
     'inspection_notes',
     'FLANGE_SIGMA_ALLOW', 'FLANGE_TAU_COMPOUND', 'BALL_BEARINGS', 'DIN471', 'DIN472', 'SHAFT_SEALS', 'ISO4762_LENGTHS', 'CROSSED_ROLLER_BEARINGS', 'CROSSED_ROLLER_BEARINGS_RB', 'FACE_LIP', 'ISO10642_LENGTHS', 'CSK_HEAD', 'FACE_WEB', 'FACE_FS_MIN', 'HousingDesign', 'design_housing', 'segments',
-    'part_mass', 'part_inertia', 'input_inertia', 'output_load_rating', 'assembly_parts',
+    'part_mass', 'part_inertia', 'input_inertia', 'output_load_rating', 'retaining_ring', 'DIN471_RING', 'DIN472_RING', 'PLANET_TIP_CLEAR', 'assembly_parts',
     'Lubricant', 'LUBRICANTS', 'addendum_contact_ratios', 'mesh_loss_factor', 'mean_friction',
     'StageEfficiency', 'stage_efficiency', 'efficiency_map',
     'CAD_PARTS', 'has_cadquery', 'planet_poses', 'part_solid', 'unit_parts', 'drawn_parts', 'bought_parts', 'assembly', 'save_step',

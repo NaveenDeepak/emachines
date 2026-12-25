@@ -192,6 +192,10 @@ def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
         rows += [("Bulkhead", f"closes the gear unit: spigot {_lim(2 * w['spigot'][2], 'g6')} in its ring seat bore, input "
                               f"bearing {(a.gearbox.housing.in_bearing or {})['designation']}-2RS in the {_lim(2 * w['seat'][1], 'H7')} seat; "
                               "seat, spigot and can bore turned in one clamping")]
+        if w.get("recess"):
+            rc = w["recess"]
+            rows += [("Pin recess", f"annular, Ø{2 * rc[1]:.1f}–Ø{2 * rc[2]:.1f} × {-rc[0]:g} deep in the spigot face: room for the "
+                                    "turning planet pins and their retaining rings")]
     else:
         rows += [("Dowel pins", f"{w['pins']['n']} × Ø{w['pins']['d']:g} H7 through, on Ø{w['pins']['pcd']:g}, 30° from the "
                                 "screws: drilled and reamed with the gear cover at assembly, can bore and cover bearing seat on a mandrel")]
