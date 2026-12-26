@@ -30,12 +30,12 @@ from .system import ActuatorDesign
 
 # %% auto #0
 __all__ = ['ACTUATOR_SHEETS', 'ISO7380_LENGTHS', 'ISO10642_LENGTHS', 'ALUMINIUM', 'STEEL', 'RUNNING_CLEAR', 'CSK_M3',
-           'SUN_RUNOUT_FRACTION', 'REAR_GAP', 'WAVE_SPRINGS', 'PCB_COLOUR', 'K_ALUMINIUM', 'H_CONTACT',
-           'H_CONTACT_PASTE', 'DRAWN_PARTS', 'MOTOR_SPEED', 'CARRIER_SPEED', 'Item', 'SECTION_PARTS', 'wave_spring',
-           'actuator_info', 'StackedAssembly', 'stacked_assembly', 'retaining_ring_solids', 'sun_offset_limit',
-           'part_solid', 'assembly_solids', 'speed_group', 'running_clearances', 'save_step', 'render_actuator',
-           'assembled_mass', 'actuator_parts', 'stator_parts', 'rotor_parts', 'actuator_drawing', 'stator_drawing',
-           'rotor_drawing', 'release']
+           'MESH_CHECK_POSITIONS', 'TIGHT_SPOT_RATIO', 'REAR_GAP', 'WAVE_SPRINGS', 'PCB_COLOUR', 'K_ALUMINIUM',
+           'H_CONTACT', 'H_CONTACT_PASTE', 'DRAWN_PARTS', 'MOTOR_SPEED', 'CARRIER_SPEED', 'Item', 'SECTION_PARTS',
+           'wave_spring', 'actuator_info', 'StackedAssembly', 'stacked_assembly', 'retaining_ring_solids',
+           'sun_offset_limit', 'part_solid', 'assembly_solids', 'speed_group', 'running_clearances', 'save_step',
+           'render_actuator', 'assembled_mass', 'actuator_parts', 'stator_parts', 'rotor_parts', 'actuator_drawing',
+           'stator_drawing', 'rotor_drawing', 'release']
 
 # %% ../../nbs/actuator/04_assembly.ipynb #512ab04e
 ACTUATOR_SHEETS = ("actuator", "stator_assembly", "rotor_assembly", "motor_housing", "shaft", "rear_cover", "clamp_ring",
@@ -45,9 +45,16 @@ ISO10642_LENGTHS = (5, 6, 8, 10, 12, 16, 20)
 ALUMINIUM, STEEL = 2700.0, 7850.0
 RUNNING_CLEAR = 0.3
 CSK_M3 = 6.9         # countersink Ø for an ISO 10642 M3 head, 90° (ISO 15065) [mm]
-# the sun's offset to the carrier is judged statistically; at assembly its runout is measured and must stay within this
-# fraction of the limit (`sun_offset_limit`)
-SUN_RUNOUT_FRACTION = 0.8
+# the sun's offset to the carrier is judged statistically (its worst case is over the limit); with the motor in, the
+# mesh is checked at this many output positions over one turn: backlash at each, and no tight spot in the turning torque
+MESH_CHECK_POSITIONS = 8
+TIGHT_SPOT_RATIO = 1.5   # reject when the turning torque at any position exceeds this times the mean
+
+
+def _da_max(d: float, D: float) -> float:
+    """Largest shaft shoulder Ø [mm] on a deep-groove ball bearing's inner ring, clear of its seal or shield
+    (about the catalogue's d_a max, e.g. 12.5 for a 61800, 14.7 for a 6000), rounded down to 0.1."""
+    return math.floor((d + 0.275 * (D - d)) * 10 + 1e-9) / 10
 REAR_GAP = 0.4       # rear outer ring to its shoulder: it floats, so the spring preloads both bearings [mm]
 # catalogue wave spring washers for the rear bearing's bore Ø: (size, inner Ø [mm], free height [mm], rate [N/mm])
 WAVE_SPRINGS = {26: ("18 × 26 × 2.0, 0.3 thick (e.g. W0180-T-026-020)", 19.3, 2.0, 26.0)}
@@ -330,7 +337,7 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
     L_cl = float(next(n for n in ISO10642_LENGTHS if n - t_c >= 1.5 * 2.5))
     r_cl_out = round(min(r_to + 1.25, G.r_tooth_root * k - 0.3), 2)
     r_cl_in = round((bd + 0.5 * (bD - bd)) / 2, 2)
-    d_land = round(bd + 0.35 * (bD - bd), 1)
+    d_land = _da_max(bd, bD)                           # rear inner ring's shoulder, inside the shield
     r_cs = round((bD / 2 + r_to) / 2, 1)
     M_A, mu = clamp_torque, 0.15
     F_M = M_A / (0.2 * 2.5e-3)                         # preload per screw [N], nut factor 0.2
@@ -383,7 +390,7 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
     # collar behind the input bearing: its inner ring bears on it (the spring's preload), the bearing goes on from the front
     ib_ = a.gearbox.housing.in_bearing or {}
     z_col = float(ib_["x"][0]) if ib_ else z_do
-    d_col = round(dj + 0.4 * (float(ib_.get("D", dj + 5)) - dj), 1)
+    d_col = _da_max(dj, float(ib_.get("D", dj + 5)))   # input inner ring's shoulder, inside the seal
     shaft = {"d": dj, "segments": [(z_se, x_b1, 0.0, bd / 2), (x_b1, z_fr, 0.0, d_land / 2), (z_fr, z_dc, 0.0, D_fl / 2),
                                    (z_dc, z_do, 0.0, cup.d_hub / 2), (z_do, z_col, 0.0, d_col / 2), (z_col, x_rel, 0.0, dj / 2)]
                                   + ([(x_rel, xg0, 0.0, rel["d"] / 2)] if rel else []),
@@ -462,6 +469,10 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
                        1.0, "mm", upper=False)] if host else []),
               Check("can wall under the countersunk radial screw heads (ISO 10642 M3, k 1.86)", r_co - r_ci, 1.86 + 0.1,
                     "mm", upper=False),
+              Check("shaft land (rear bearing's shoulder) within its inner ring (d_a max)", shaft["segments"][1][3] * 2,
+                    _da_max(bd, bD), "mm"),
+              *([Check("shaft collar (input bearing's shoulder) within its inner ring (d_a max)", shaft["collar"]["d"],
+                       _da_max(float(h.in_bearing["d"]), float(h.in_bearing["D"])), "mm")] if h.in_bearing else []),
               Check("carrier screw countersinks inside the can's rear face", carrier["screw_z"] - z_cr - CSK_M3 / 2, 0.3,
                     "mm", upper=False),
               Check("rear cover screw countersinks inside the carrier rim's rear face", rear["screw_z"] - rear["z0"] - CSK_M3 / 2,
@@ -1106,7 +1117,6 @@ def actuator_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: St
     b, cl = asm.bearing, asm.clamp
     th = asm.thermal
     host = bool(asm.wall.get("host"))
-    sun_tir = 2 * SUN_RUNOUT_FRACTION * sun_offset_limit(a) if host else 0.0
     lines = [f"Stacked layout: outer-rotor SPM motor {G.Q}s/{G.P}p behind a single-stage planetary, i {g.ratio:.3f}, the "
              "rotor cup's closed end towards the gear unit and its open side towards the controller. "
              f"Sub-assemblies: gear unit {gi.part_number('assembly')}, stator {info.part_number('stator_assembly')}, "
@@ -1129,10 +1139,11 @@ def actuator_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: St
              f"{h.fasteners['cover_screws'].split(', ')[-1]}" + ("" if host else " and the dowel pins") + "; rotor into the "
              "stator sub-assembly in a fixture (magnet pull), item 5 from the rear; motor into the housing from the rear, "
              "sun into the planets, items 8; encoder PCB; rear cover with items 9." + (
-                 f" With the rotor in the stator, check the sun's runout (input bearing's outer ring in a gauge ring, "
-                 f"shaft turned, dial gauge on the sun's tip): ≤ {sun_tir:.3f} mm TIR." if sun_tir else ""),
-             *([f"Controller: limit the motor current to {a.current_limit:.1f} A ({a.T_peak:.1f} N·m at the output, "
-                f"{a.limited_by['peak']} limited; the motor alone could give "
+                 f" With the motor in, check the sun–planet meshes at {MESH_CHECK_POSITIONS} output positions over one "
+                 f"turn: backlash at each, turning torque at none over {TIGHT_SPOT_RATIO:g} × the mean (the sun's "
+                 "offset passes only statistically)." if host else ""),
+             *([f"Controller: limit the motor current to {a.current_limit:.1f} A (the design peak of "
+                f"{min(a.T_peak, a.req.T_peak):.1f} N·m at the output, at standstill; the motor alone could give "
                 f"{a.motor.T_peak * a.ratio * a.gearbox.eta:.1f} N·m)."] if a.limited_by["peak"] != "motor" else []),
              f"Heat path: stator → carrier → can → gear unit. At the rated heat ({th['P']:.0f} W, of which {th['P_iron']:.0f} W iron) the stator seat runs "
              f"{th['dT_stator']:.0f} K and the carrier plate (PCB side) {th['dT_plate']:.0f} K above the gear unit "

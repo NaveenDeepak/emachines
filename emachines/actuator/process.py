@@ -15,7 +15,7 @@ from ..drafting.cad import cut_away, as_shape, COLOURS
 from ..motors.spm_design.cad import end_overhang
 from ..motors.spm_design.drawing import motor_info
 from .system import ActuatorDesign
-from .assembly import REAR_GAP, SUN_RUNOUT_FRACTION, sun_offset_limit, StackedAssembly, PCB_COLOUR, stacked_assembly, assembly_solids, actuator_info, _spm
+from .assembly import REAR_GAP, MESH_CHECK_POSITIONS, TIGHT_SPOT_RATIO, StackedAssembly, PCB_COLOUR, stacked_assembly, assembly_solids, actuator_info, _spm
 
 # %% auto #0
 __all__ = ['AssemblyStep', 'assembly_steps', 'StepRenderer']
@@ -124,10 +124,7 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      "Guide the rotor in from the front in a fixture (the magnets pull it in): the rear journal passes the "
                      f"clamp ring and enters the rear bearing. Support the bearing's inner ring from the rear, through the "
                      f"carrier plate, and press the journal (k5) in until shoulder C seats on the inner ring. Fit "
-                     f"{b['ring_shaft']} on the shaft from the rear. The shaft now turns freely."
-                     + (f" Check the sun: hold the input bearing's outer ring in a Ø{(h.in_bearing or {}).get('D', 0):g} gauge "
-                        f"ring, turn the shaft and read the sun's tip with a dial gauge: ≤ {2 * SUN_RUNOUT_FRACTION * sun_offset_limit(a):.3f} "
-                        "mm TIR, or the sun–planet meshes may bind (the stack-up passes only statistically)." if host else ""),
+                     f"{b['ring_shaft']} on the shaft from the rear. The shaft now turns freely.",
                      R3, F1, dz),
         AssemblyStep("final assembly", "Motor into the housing",
                      "Offer the motor to the housing from the rear: "
@@ -138,7 +135,12 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                         "the sun teeth pass through the front wall and the cover bearing and mesh with the planets (turn the "
                         "output slightly), the front journal enters the cover bearing")
                      + f"; the carrier's spigot, wiped with thermal compound, enters the can bore until face B of the carrier seats on the can's rear "
-                     f"face. Fit the {cr['screws']} carrier screws ISO 10642 M3 × {asm.screws['carrier_len']:g} radially, flush.",
+                     f"face. Fit the {cr['screws']} carrier screws ISO 10642 M3 × {asm.screws['carrier_len']:g} radially, flush."
+                     + (f" Check the meshes: with the motor shaft held, read the backlash at the output at {MESH_CHECK_POSITIONS} "
+                        f"positions over one output turn, then turn the output slowly and record the turning torque at the "
+                        f"same positions. There must be backlash at every position and no position over {TIGHT_SPOT_RATIO:g} "
+                        "× the mean torque, or a mesh binds: the sun's offset passes only statistically, from the seats, "
+                        "the bulkhead spigot and the output bearing, which only the built unit shows." if host else ""),
                      F1, F2, -dz),
         AssemblyStep("final assembly", "Leads, encoder PCB and rear cover",
                      f"Connect the phase leads, which come straight through the carrier plate, to the PCB and mount it "

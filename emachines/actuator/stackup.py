@@ -15,7 +15,7 @@ from ..gears.components import Check
 from ..gears.manufacturing import iso286_limits
 from ..gears.drawing import _stack
 from .system import ActuatorDesign
-from .assembly import SUN_RUNOUT_FRACTION, sun_offset_limit, StackedAssembly, stacked_assembly, actuator_info, _title_line, _spm, _section, SECTION_PARTS
+from .assembly import MESH_CHECK_POSITIONS, sun_offset_limit, StackedAssembly, stacked_assembly, actuator_info, _title_line, _spm, _section, SECTION_PARTS
 
 # %% auto #0
 __all__ = ['RADIAL_RSS', 'BEARING_608', 'BEARING_DATA', 'Link', 'Chain', 'StackUp', 'stackup', 'chain_markdown',
@@ -401,7 +401,7 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
     # tightens one sun–planet mesh. An offset at a bearing moves the sun by the lever of its overhang: × (1 + k) at the
     # input bearing, × k at the rear one, k = overhang / span. Both bearings are preloaded by the wave spring (no play).
     # Limit: the tip clearance and the radial room the least backlash leaves, whichever is smaller (the meshes must not
-    # bind or touch tip to root), judged on the statistical sum; the worst case is reported, and the runout is measured at assembly
+    # bind or touch tip to root), judged on the statistical sum; the worst case is reported, and the meshes are checked at assembly
     gs, C_ = a.gearbox.planetary.gears, a.gearbox.housing.cover
     ob = a.gearbox.housing.out_bearing
     st_g = _stack(a.gearbox.planetary)
@@ -442,8 +442,8 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
         purpose=(f"radial offset of the sun from the carrier axis; it must stay within the tip clearance "
                  f"({0.25 * gs.sun.m:.4f}) and the room the least backlash ({j_min:.3f} normal) leaves, "
                  f"{sun_lim:.4f} mm, or a mesh binds. Judged on the statistical sum: the worst case is over the limit, "
-                 f"so the sun's runout to the carrier is measured at assembly (≤ {SUN_RUNOUT_FRACTION:.0%} of the "
-                 f"limit as runout, {2 * SUN_RUNOUT_FRACTION * sun_lim:.3f} mm TIR)"))
+                 f"so the meshes are checked at assembly, with the motor in: backlash and turning torque at "
+                 f"{MESH_CHECK_POSITIONS} output positions over one turn, no tight spot"))
     return StackUp((align, eccentricity, gap, protr, seat, rgap, centre, flange, heads, rcup, chip, sun), span, lam)
 
 # %% ../../nbs/actuator/06_stackup.ipynb #fd45d887

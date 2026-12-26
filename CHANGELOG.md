@@ -15,19 +15,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   the search's estimate, `ActuatorDesign.mass`, gives 1577 g and is low by about 480 g). The same actuator with the
   previous 42-slot, 44-pole motor weighs 1533 g on the drawn-parts basis.
 - `ActuatorDesign.T_joint` (what a face output's bolts and dowels pass on): `T_peak` is now the lowest of motor, gears
-  and output joint, and `ActuatorDesign.current_limit` the motor current that gives it; the datasheet and the
-  assembly sheet state it when the motor could drive more (29 A for the example, 33.5 N·m at the output).
+  and output joint, and `ActuatorDesign.current_limit` the motor current for the design peak at standstill (no iron loss or drag); the
+  datasheet and the assembly sheet state it when the motor could drive more (24.6 A for the example, 29.2 N·m).
 - **Preloaded shaft bearings**: the input bearing in the bulkhead locates the motor shaft (its inner ring on a new
   collar), and the rear outer ring floats `REAR_GAP` behind its shoulder, so the wave spring preloads both bearings
   through the shaft. The axial chains run from the input bearing's shoulder; a new chain keeps the rear outer ring off
   its shoulder (it replaces the shaft axial play chain). Shaft lengths from the collar ±0.02, housing rear face to the
-  bearing shoulder ±0.03.
+  bearing shoulder ±0.03. Shaft shoulders on the bearings' inner rings stay within d_a max (checked), clear of the
+  seals and shields.
 - The sun offset chain gains the output bearing's outer ring in its seat, the carrier's seat in the inner ring and the
   overhang lever of the sun beyond the input bearing. Chains of eccentricities only now add them as random-direction
   vectors (`RADIAL_RSS`, matching `monte_carlo`). The sun's offset is judged statistically (0.049 against 0.0625 mm);
-  the worst case (0.095) is over the limit, so the assembly sequence measures the sun's runout
-  (`SUN_RUNOUT_FRACTION` of `sun_offset_limit`).
-- Face output: the carrier end is ground at assembly to the inner ring's measured width, which stands 0…0.005 proud
+  the worst case (0.095) is over the limit, so the assembly sequence checks the built unit's meshes:
+  backlash and turning torque at `MESH_CHECK_POSITIONS` output positions, no tight spot over `TIGHT_SPOT_RATIO`.
+- Face output: the carrier end is ground at assembly to the inner ring's measured width, which stands 0.001…0.005 proud
   (`FACE_PROUD`), so the plate seats on the carrier end and cannot dish; this replaces the plate bending check.
 - Carrier screws sit far enough from the can's rear face for their countersinks (`CSK_M3`), which the CAD now cuts,
   with checks for those and the rear cover screws' countersinks.

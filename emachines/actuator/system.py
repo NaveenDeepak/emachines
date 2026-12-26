@@ -237,11 +237,11 @@ class ActuatorDesign:
     @property
     def current_limit(self) -> float:
         """
-        Motor current [A] for the peak output torque `T_peak` (with drag and iron loss at the rated speed): the
-        controller's limit when the motor could drive more than the gears or the output joint carry.
+        Motor current [A] for the design peak output torque (the lower of the requirement and `T_peak`) at standstill,
+        without iron loss or drag, so the output never sees more: the controller's limit when the motor could drive
+        more than the gears or the output joint carry.
         """
-        T_m = self.T_peak / (self.ratio * self.gearbox.eta) + self.gearbox.drag_torque_in + self.motor.loss_torque(self.n_motor)
-        return T_m / self.motor.kt
+        return min(self.T_peak, self.req.T_peak) / (self.ratio * self.gearbox.eta) / self.motor.kt
 
     @property
     def limited_by(self) -> dict[str, str]:

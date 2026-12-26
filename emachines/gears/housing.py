@@ -155,7 +155,7 @@ def _stage(d: PlanetaryDesign) -> dict:
 
 # face output: the carrier end is ground at assembly to the fitted inner ring, which stands this far proud of it [mm];
 # the plate clamps the ring and seats on the carrier end, so it cannot dish by more than the band's top
-FACE_PROUD = (0.0, 0.005)
+FACE_PROUD = (0.001, 0.005)
 FACE_FLAT = 0.010          # flatness of the output face [mm]
 
 
@@ -289,7 +289,7 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
         P0 = F_eq + 0.44 * F_a
         fs = C0 * 1000 / P0 if P0 > 0 else math.inf
         thread_depth, drill_depth = 1.5 * dt, 1.5 * dt + 0.5 * dt + 1
-        ext_end = b1 - FACE_PROUD[0]                              # ground at assembly: the ring stands 0…0.005 proud
+        ext_end = b1 - FACE_PROUD[0]                              # ground at assembly: the ring stands 0.001…0.005 proud
         L_ps = float(next((L for L in ISO10642_LENGTHS if L >= t_p + 1.2 * dt), ISO10642_LENGTHS[-1]))
         # peak torque beyond the bolts' friction: two dowels on the bolt circle take the rest in shear (ISO 8734 m6,
         # 150 MPa allowed at the occasional peak), through the plate into the carrier and standing proud into the
