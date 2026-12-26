@@ -11,7 +11,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - The actuator parts list has a line for the thermal compound in the heat path's two joints (face B and the carrier spigot).
 - **Gears at module 0.5 at least** (`ACTUATOR_GEAR_OPTIONS`: `m_min` 0.5, ISO 54 series I only): module 0.25 teeth are
   thinner than any case depth and few shops hob or grind them. The example actuator is now 17/61/139 × m 0.5, b 8,
-  i 9.18, HK0808 planet bearings (static safety 4.0 at the peak, was 2.0), Ø89 × 112.0 mm, 2309 g.
+  i 9.18, HK0808 planet bearings (static safety 4.0 at the peak, was 2.0), Ø89 × 112.0 mm, 2292 g.
 - `case_depth` scales with the module and the tip width below module 2 (CHD at most 0.4 m and about half the tip
   width; NHD up to 0.5 m), so the case never hardens a fine tooth through: 0.10–0.15 mm on the m 0.5 sun.
 - The sun's relief neck leaves room for a Ø20 grinding wheel (`GRIND_WHEEL_D`), so the teeth can be ground to class 6;

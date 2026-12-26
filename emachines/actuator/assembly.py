@@ -150,13 +150,16 @@ class StackedAssembly:
                 sp, rc, shd = w["spigot"], w.get("recess"), w["shoulder"]
                 # the spigot's bore: the seat up to the gear-side shoulder, then the shoulder's bore; the pin recess
                 # in its face
+                # the shoulder may start inside the wall, in front of the spigot: the wall's slices end where it starts
                 z_cuts = sorted({sp[0], shd[0], sp[1], *((rc[0],) if rc else ())})
+                z_st = z_cuts[0]
                 spig = []
                 for za, zb in zip(z_cuts[:-1], z_cuts[1:]):
                     ri = w["seat"][1] if zb <= shd[0] + 1e-9 else shd[2]
-                    spig += ([(za, zb, ri, rc[1]), (za, zb, rc[2], sp[2])] if rc and za >= rc[0] - 1e-9 else [(za, zb, ri, sp[2])])
+                    ro = c["r_out"] if zb <= sp[0] + 1e-9 else sp[2]   # in the wall, or in the spigot
+                    spig += ([(za, zb, ri, rc[1]), (za, zb, rc[2], ro)] if rc and za >= rc[0] - 1e-9 else [(za, zb, ri, ro)])
                 return ([(c["z0"], w["z0"], c["r_in"], c["r_out"])]
-                        + [(z0, z1, r, c["r_out"]) for z0, z1, r in w["segments"] if z1 > z0 + 1e-9] + spig)
+                        + [(z0, min(z1, z_st), r, c["r_out"]) for z0, z1, r in w["segments"] if min(z1, z_st) > z0 + 1e-9] + spig)
             return [(c["z0"], w["z0"], c["r_in"], c["r_out"]), (w["z0"], w["z1"], w["r_hole"], c["r_out"])]
         if part == "carrier":
             t, cr, c, b = self.tube, self.carrier, self.can, self.bearing

@@ -138,23 +138,24 @@ def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
     # diameters from the axis (half section)
     d_bore = 2 * c["r_in"]
     r_wb = w["seat"][1] if host else w["r_hole"]
-    for z, r, text in ((z_lo + 0.5 * (w["z0"] - z_lo), c["r_in"], _lim(d_bore, "H7")), (w["z0"] + w["t"] / 2, r_wb,
-                                                                                       f"Ø{2 * r_wb:.2f}")):
+    for z, r, text in ((z_lo + 0.5 * (w["z0"] - z_lo), c["r_in"], _lim(d_bore, "H7")),
+                       *([] if host else [(w["z0"] + w["t"] / 2, r_wb, f"Ø{2 * r_wb:.2f}")])):   # the seat is dimensioned below
         sh.dim([X(z), cy], [X(z), Y(r)], text, (0, 0))
     sh.dim([X(z_hi) + 4, cy], [X(z_hi) + 4, Y(R)], f"Ø{2 * R:g}", (6, 0))
     sh.char(f"can bore {_lim(d_bore, 'H7')}", "bore gauge")
     if host:
         sp, (zs, rs) = w["spigot"], w["seat"]
         sh.dim([X(sp[1] - 1.0), cy], [X(sp[1] - 1.0), Y(sp[2])], _lim(2 * sp[2], h.cover["spigot_fit"]) + " spigot", (10, 0))
-        sh.dim([X((zs + w["z1"]) / 2), cy], [X((zs + w["z1"]) / 2), Y(rs)], _lim(2 * rs, (h.in_bearing or {}).get("housing_fit", "H7")), (0, 0))
+        sh.dim([X((zs + w["shoulder"][0]) / 2), cy], [X((zs + w["shoulder"][0]) / 2), Y(rs)],
+               _lim(2 * rs, (h.in_bearing or {}).get("housing_fit", "H7")), (0, 0))
         sh.char(f"spigot {_lim(2 * sp[2], h.cover['spigot_fit'])}", "micrometer")
         sh.char(f"input bearing seat {_lim(2 * rs, (h.in_bearing or {})['housing_fit'])}", "bore gauge")
     # axial dimensions from datum B (front face), above the section
     zB = w["z1"]
     xs = [(X(w["z0"]), f"{w['t']:g} ±0.05"), (X(cr["screw_z"]), f"{zB - cr['screw_z']:.2f} ±0.1"),
           (X(z_lo), f"{zB - z_lo:.2f} ±0.03")]
-    if host:
-        xs = [(X(w["seat"][0]), f"{zB - w['seat'][0]:g} ±0.05")] + xs
+    if host:   # the input bearing's shoulder S (it locates the motor shaft) and the spigot's length
+        xs = [(X(w["shoulder"][0]), f"{zB - w['shoulder'][0]:g} ±0.03 (S)"), (X(w["spigot"][1]), f"{w['spigot'][1] - zB:g} ±0.05")] + xs
     axial(sh, X(zB), xs, Y(R) + 6, -6.0)
     sh.char(f"rear face C to B: {zB - z_lo:.2f} ±0.03", "height gauge")
     if h.in_bearing and h.in_bearing.get("shoulder_gear"):   # the input bearing's shoulder S locates the motor shaft
@@ -169,7 +170,8 @@ def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
                                             "the screws: drill and ream with the gear cover at assembly")] if w["pins"] else [])
     if host:
         calls.append(((X(w["seat"][0] + 1), Y(w["seat"][1])), f"input bearing seat {_lim(2 * w['seat'][1], (h.in_bearing or {})['housing_fit'])}, "
-                      f"open to the motor side; shoulder Ø{2 * w['shoulder'][2]:.1f} × {w['shoulder'][1] - w['shoulder'][0]:g} on the gear side"))
+                      f"open to the motor side; shoulder S on the gear side, bore Ø{2 * w['shoulder'][2]:.1f} through to the spigot face "
+                      f"({w['spigot'][1] - w['shoulder'][0]:g} long)"))
     for k, (p, text) in enumerate(calls):
         sh.leader(p, (X(z_lo) - 4, yl - 7 * k), text, ha="left", char=True)
     zb = z_lo + 0.3 * (w["z0"] - z_lo)
