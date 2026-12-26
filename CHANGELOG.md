@@ -6,6 +6,25 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- **Off-the-shelf planet and output bearings**: `ComponentInputs.planet_bearing='drawn_cup'` puts a catalogue drawn
+  cup (ISO 3245 HK, `DRAWN_CUP_HK`, INA ratings) in each planet: pressed into a plain N6 bore, running on a hardened
+  h6 pin, as wide as the planet at most, with a static check at the peak pin load (`PLANET_FS_MIN` 2.0, peak from
+  `output_peak_torque`). The pin size is then the cup's, so `gears.design.evaluate` rates the gears with the face load
+  factor the pin's slope gives, and `design_planetary` starts the face widths at the narrowest cup. The actuator uses
+  it: HK0606 in 6 mm planets (68,000 h, f_s 2.3 at the peak) instead of a non-catalogue K 6 × 9 × 5 cage.
+- The actuator's assumed output loads are now 300 N radial, 180 N axial and 6 N·m tilting (60 % of before; no field
+  data yet), so the output bearing is an RB2508 (6,500 h, f_s 4.2) instead of an RB3010. Output bolts may be property
+  class 10.9 (`gears.housing.BOLT_GRADES`) where 8.8 cannot hold the service torque on a small bolt circle: 4 × M3
+  10.9 on Ø19.5 here, with the two dowels for the peak. The example actuator is 1 mm shorter and about 75 g lighter.
+- ISO 286 N6 holes in `gears.manufacturing.iso286_limits`.
+
+### Changed
+- `GearboxCharacteristic.mass` now includes the output plate (or flange), the bearing retainer and the output bearing;
+  they were left out, so the actuator's mass was about 160 g low.
+- The rear bearing's wave spring is the catalogue 18 × 26 × 2.0 washer (`actuator.assembly.WAVE_SPRINGS`,
+  `wave_spring`): about 31 N at the 0.8 mm working height (was "≈ 50 N"), modelled and checked at its real inner
+  diameter (Ø19.3, was Ø23).
+
 - **Running clearance check**: `actuator.assembly.running_clearances` measures, on the 3D model, the smallest gap
   between every pair of parts that move against each other (motor speed, carrier speed, each planet, fixed) and lists
   those under `RUNNING_CLEAR` (0.3 mm); `retaining_ring_solids` adds the DIN 471/472 rings at their fitted envelope
