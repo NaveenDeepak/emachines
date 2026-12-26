@@ -5,6 +5,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+### Fixed
+
+- The actuator parts list has a line for the thermal compound in the heat path's two joints (face B and the carrier spigot).
+- **Gears at module 0.5 at least** (`ACTUATOR_GEAR_OPTIONS`: `m_min` 0.5, ISO 54 series I only): module 0.25 teeth are
+  thinner than any case depth and few shops hob or grind them. The example actuator is now 17/61/139 × m 0.5, b 8,
+  i 9.18, HK0808 planet bearings (static safety 4.0 at the peak, was 2.0), Ø89 × 109.7 mm, 2255 g.
+- `case_depth` scales with the module below module 2 (CHD 0.3–0.4 m, NHD up to 0.5 m), so the case never hardens a fine
+  tooth right through.
+- The circlip grooves are cut in the CAD: DIN 471 on the motor shaft and the planet pins, DIN 472 in the stator carrier.
+- `StackedAssembly.mass("shaft")` counts everything behind the sun teeth less the stub the gear unit counts: the flange,
+  spigot and land (about 73 g) were in neither.
+- Drawing texts: PG-150 lists the plate screws and the output dowel holes; ACT-130's input bearing seat takes the
+  design's fit (H6) everywhere and the hard anodise is masked on the spigot and the bearing seat; ACT-170's rim bore is
+  masked; ACT-140 dimensions the neck and states the preloaded bearing arrangement; PG-160's cover spigot fit follows
+  the design; PG-180's assembly note matches the seated plate; MOT-150 says where the phase resistance is measured.
+
 ### Added
 - **Iron loss in the continuous rating**: `SPMMotor.iron_loss(n)`; `MotorCharacteristic.iron_loss`, `loss_torque`
   and `heat`; `ActuatorDesign.motor_net_torque` (rated torque less drag and iron loss at the rated motor speed) sets
