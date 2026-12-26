@@ -14,10 +14,10 @@ from .manufacturing import iso286_limits
 
 # %% auto #0
 __all__ = ['DIN6885_KEYS', 'E_STEEL', 'NU_STEEL', 'ALPHA_STEEL', 'SPLINE_FITS', 'PRESS_FITS', 'BEARING_BORES', 'SHAPING_RUNOUT',
-           'DRAWN_CUP_HK', 'PLANET_FS_MIN', 'BOLTS_88', 'ParallelKey', 'spline_geometry', 'spline_pressure', 'PressFit',
-           'press_fit', 'select_press_fit', 'adhesive_torque', 'hob_runout', 'needle_roller_diameter',
-           'needle_cage_rating', 'ComponentInputs', 'max_planet_bore', 'rim_thicknesses', 'Check',
-           'PlanetaryComponents', 'lubrication_advice', 'size_components']
+           'DRAWN_CUP_HK', 'PLANET_FS_MIN', 'BOLTS_88', 'ISO4762_HEADS', 'ParallelKey', 'spline_geometry',
+           'spline_pressure', 'PressFit', 'press_fit', 'select_press_fit', 'adhesive_torque', 'hob_runout',
+           'needle_roller_diameter', 'needle_cage_rating', 'ComponentInputs', 'max_planet_bore', 'rim_thicknesses',
+           'Check', 'PlanetaryComponents', 'lubrication_advice', 'size_components']
 
 # %% ../../nbs/gears/04_components.ipynb #1195007d
 # DIN 6885-1 parallel keys: (d_min, d_max] → (b, h, t1 shaft groove, t2 hub groove), mm
@@ -197,8 +197,10 @@ PLANET_FS_MIN = 2.0           # static safety of a drawn cup planet bearing at t
 
 # %% ../../nbs/gears/04_components.ipynb #f8600aaa
 # VDI 2230 Table A1 (approximate): 8.8, μ_G = 0.12 → (thread, assembly preload F_M [N], tightening torque M_A [N·m], clearance hole [mm])
-BOLTS_88 = {"M3": (2_300, 1.3, 3.4), "M4": (4_000, 3.0, 4.5), "M5": (6_600, 5.9, 5.5), "M6": (9_300, 10.1, 6.6),
+BOLTS_88 = {"M2": (900, 0.35, 2.4), "M2.5": (1_500, 0.7, 2.9), "M3": (2_300, 1.3, 3.4), "M4": (4_000, 3.0, 4.5), "M5": (6_600, 5.9, 5.5), "M6": (9_300, 10.1, 6.6),
             "M8": (17_000, 24.6, 9.0), "M10": (27_000, 48.0, 11.0), "M12": (39_400, 84.0, 13.5)}
+# ISO 4762 socket head cap screws: thread → (head diameter d_k, head height k) [mm]
+ISO4762_HEADS = {"M2": (3.8, 2.0), "M2.5": (4.5, 2.5), "M3": (5.5, 3.0), "M4": (7.0, 4.0), "M5": (8.5, 5.0), "M6": (10.0, 6.0)}
 
 
 @dataclass(frozen=True)
@@ -572,7 +574,7 @@ def size_components(ps: PlanetarySet, rating: PlanetaryRating, ci: ComponentInpu
         pin = {"d": Fw, "length": pin_len, "lever": L, "M_max": M, "sigma_b": sig_pin, "deflection": delta,
                "slope_per_10mm": tilt, "K_Hbeta_from_slope": K_Hb, "plate_pressure": p_plate,
                "material": "100Cr6 (1.3505), EN ISO 683-17, through hardened and tempered 58–64 HRC",
-               "fit_in_plates": f"pressed into the plate over {t_c:g} mm: hole N7 on the {rf} pin; retaining ring at the free end",
+               "fit_in_plates": f"pressed into the plate over {t_c:g} mm: hole R7 on the {rf} pin; retaining ring at the free end",
                "raceway_fit": rf, "surface": "Ra ≤ 0.2 µm on raceway"}
         checks += [Check("pin bending stress (cantilever)", sig_pin, ci.sigma_pin_allow, "MPa"),
                    Check("pin edge pressure in plate bore", p_plate, ci.p_plate_allow, "MPa"),
@@ -582,7 +584,7 @@ def size_components(ps: PlanetarySet, rating: PlanetaryRating, ci: ComponentInpu
         pin_len = pl.b + 2 * ci.washer_t + 2 * t_c
         pin = {"d": Fw, "length": pin_len, "span": L, "M_max": M, "sigma_b": sig_pin, "deflection": delta,
                "plate_pressure": p_plate, "material": "100Cr6 (1.3505), EN ISO 683-17, through hardened and tempered 58–64 HRC",
-               "fit_in_plates": f"plate holes N7 on the {rf} pin (light press), pin secured against rotation", "raceway_fit": rf, "surface": "Ra ≤ 0.2 µm on raceway"}
+               "fit_in_plates": f"plate holes R7 on the {rf} pin (light press), pin secured against rotation", "raceway_fit": rf, "surface": "Ra ≤ 0.2 µm on raceway"}
         checks += [Check("pin bending stress", sig_pin, ci.sigma_pin_allow, "MPa"),
                    Check("pin pressure on plate bore", p_plate, ci.p_plate_allow, "MPa"),
                    Check("pin deflection per 10 mm face", delta / pl.b * 10, 0.01, "mm")]
@@ -608,7 +610,7 @@ def size_components(ps: PlanetarySet, rating: PlanetaryRating, ci: ComponentInpu
     d_out = (16 * K_A * T_c * 1000 / (math.pi * ci.tau_shaft_allow)) ** (1 / 3)
     carrier = {"type": ("single-plate carrier, cantilevered pins, output from the plate" if single else
                         "double-plate carrier with posts, output from one plate"),
-               "plate_d": Dc, "plate_t": t_c, "pin_circle_d": 2 * ps.a_w, "pin_holes": f"{N} × Ø{Fw:g} N7 at {360 / N:g}°",
+               "plate_d": Dc, "plate_t": t_c, "pin_circle_d": 2 * ps.a_w, "pin_holes": f"{N} × Ø{Fw:g} R7 at {360 / N:g}°",
                "post_width": w_post, "post_height": h_post, "post_length": L_post, "post_stress": sig_post,
                "sun_clearance_bore": 2 * r_in, "output_shaft_min_d": d_out,
                "material": "42CrMo4 (1.7225), EN ISO 683-2, +QT",

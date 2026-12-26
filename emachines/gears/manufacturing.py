@@ -42,6 +42,8 @@ _FD_RSU = {"r": [(10, 10), (15, 15), (19, 19), (23, 23), (28, 28), (34, 34), (41
 _N7_ES = [-4, -4, -4, -5, -7, -8, -9, -10, -12, -14, -14, -16, -17]
 # N6 holes (ES) [µm]; EI = ES − IT6
 _N6_ES = [-4, -5, -7, -9, -11, -12, -14, -16, -20, -22, -25, -26, -27]
+# R7 holes (ES) [µm], the smaller value where ISO 286-2 splits a range; EI = ES − IT7
+_R7_ES = [-10, -11, -13, -16, -20, -25, -30, -38, -48, -60, -74, -87, -103]
 # j5, j6 (es, ei) [µm]
 _J = {5: [(2, -2), (3, -2), (4, -2), (5, -3), (5, -4), (6, -5), (6, -7), (6, -9), (7, -11), (7, -13), (7, -16), (7, -18), (7, -20)],
       6: [(4, -2), (6, -2), (7, -2), (8, -3), (9, -4), (11, -5), (12, -7), (13, -9), (14, -11), (16, -13), (16, -16), (18, -18), (20, -20)]}
@@ -61,7 +63,7 @@ def it_grade(d: float, grade: int) -> float:
 
 def iso286_limits(d: float, fit: str) -> tuple[float, float]:
     """
-    (upper, lower) deviation [mm] of the tolerance class `fit` (e.g. 'H7', 'G6', 'N6', 'N7', 'h11', 'e7', 'f7', 'g6', 'js6', 'j5', 'k6', 'n6', 'p6', 's6', 'u6', 'P9', 'JS9').
+    (upper, lower) deviation [mm] of the tolerance class `fit` (e.g. 'H7', 'G6', 'N6', 'N7', 'R7', 'h11', 'e7', 'f7', 'g6', 'js6', 'j5', 'k6', 'n6', 'p6', 's6', 'u6', 'P9', 'JS9').
     """
     letter, grade = fit.rstrip("0123456789"), int(fit[len(fit.rstrip("0123456789")):])
     i = _idx(d)
@@ -82,6 +84,9 @@ def iso286_limits(d: float, fit: str) -> tuple[float, float]:
         return hi_um / 1000 + IT, lo_um / 1000
     if letter == "N" and grade in (6, 7):
         ES = (_N7_ES if grade == 7 else _N6_ES)[i] / 1000
+        return ES, ES - IT
+    if letter == "R" and grade == 7:
+        ES = _R7_ES[i] / 1000
         return ES, ES - IT
     if letter == "P" and grade >= 8:
         ES = -_FD["p"][i] / 1000

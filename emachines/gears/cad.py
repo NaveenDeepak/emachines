@@ -132,7 +132,7 @@ def part_solid(d: PlanetaryDesign, part: str, h: HousingDesign | None = None) ->
             dt, e = float(o["thread"][1:]), o["ext_end"]
             body = body.cut(_ring_of_holes(0.8 * dt / 2, o["bolt_circle"], o["bolts"], e - o["drill_depth"], e + 1,
                                            math.pi / o["bolts"]))
-            body = body.cut(_ring_of_holes(0.8 * dt / 2, o["bolt_circle"], 4, e - o["drill_depth"], e + 1, 0.0))
+            body = body.cut(_ring_of_holes(0.8 * dt / 2, o["bolt_circle"], o["plate_screws"], e - o["drill_depth"], e + 1, 0.0))
             if o.get("dowels"):
                 dw = o["dowels"]
                 body = body.cut(_ring_of_holes(dw["d"] / 2, o["bolt_circle"], dw["n"], e - (dw["depth"] - o["t_f"]), e + 1,
@@ -144,8 +144,8 @@ def part_solid(d: PlanetaryDesign, part: str, h: HousingDesign | None = None) ->
         body = _turned(segments(d, h, "flange"))
         body = body.cut(_ring_of_holes(o["clearance_hole"] / 2, o["bolt_circle"], o["bolts"], o["x0"] - 1, o["x1"] + 1,
                                        math.pi / o["bolts"]))
-        body = body.cut(_ring_of_holes(o["clearance_hole"] / 2, o["bolt_circle"], 4, o["x0"] - 1, o["x1"] + 1, 0.0))
-        body = body.cut(_ring_of_holes(_CSK[o["thread"]] / 2, o["bolt_circle"], 4, o["x1"] - _CSK[o["thread"]] / 2,
+        body = body.cut(_ring_of_holes(o["clearance_hole"] / 2, o["bolt_circle"], o["plate_screws"], o["x0"] - 1, o["x1"] + 1, 0.0))
+        body = body.cut(_ring_of_holes(_CSK[o["thread"]] / 2, o["bolt_circle"], o["plate_screws"], o["x1"] - _CSK[o["thread"]] / 2,
                                        o["x1"] + 1, 0.0))
         if o.get("dowels"):                    # dowel holes for the peak torque, through the plate
             dw = o["dowels"]
@@ -434,7 +434,7 @@ def verification_checks(d: PlanetaryDesign, h: HousingDesign | None = None,
         rows += [(pn("carrier"), "carrier: output threads", f"{o['bolts']} + 4 × {o['thread']} (cores Ø{0.8 * float(o['thread'][1:]):g}) on Ø{o['bolt_circle']:g}",
                   "hole cores in the output ring"),
                  (pn("flange"), "output plate: outside, holes, pilot",
-                  f"Ø{o['D_f']:g} × {o['t_f']:g}, {o['bolts']} + 4 × Ø{o['clearance_hole']:g} on Ø{o['bolt_circle']:g}, pilot Ø{o['pilot_d']:g}",
+                  f"Ø{o['D_f']:g} × {o['t_f']:g}, {o['bolts']} + {o['plate_screws']} × Ø{o['clearance_hole']:g} on Ø{o['bolt_circle']:g}, pilot Ø{o['pilot_d']:g}",
                   "plate diameter, holes, bore"),
                  (pn("retainer"), "retainer: outside, bores, holes",
                   f"Ø{rt['D']:g} × {rt['t']:g}, land Ø{rt['land_d']:g}, lip Ø{rt['lip_d']:g}, {rt['screws']} × Ø{rt['clearance_hole']:g} on Ø{rt['screw_pcd']:g}",
