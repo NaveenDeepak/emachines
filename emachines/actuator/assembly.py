@@ -250,6 +250,13 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
         zw = math.floor(min(zc, z_face - web_min - cb_t) * 10) / 10
         z_head = zw + cb_t
         L_cs = float(next(n for n in ISO4762_LENGTHS if n >= (z_face - z_head) + 1.5 * dt))
+        if L_cs - (z_face - z_head) > 1.5 * dt + 1.0:
+            # the next standard length would run past the tapped depth: take the shorter one and sink the head deeper
+            # so it still engages 1.5 d
+            L_s = float(max(n for n in ISO4762_LENGTHS if n < L_cs))
+            if L_s - 1.5 * dt >= web_min:
+                L_cs, z_head = L_s, z_face - (L_s - 1.5 * dt)
+                cb_t = round(z_head - zw, 1)
         r_sh = (ib["D"] - 0.3 * (ib["D"] - ib["d"])) / 2
         wall = {"z0": zw, "z1": z_face, "t": z_face - zw, "screws": C["screws"], "screw": C["screw"], "pcd": C["screw_pcd"],
                 "hole": C["clearance_hole"], "cb_d": cb_d, "cb_t": cb_t, "screw_len": L_cs, "z_head": z_head, "r_hole": r_sh,

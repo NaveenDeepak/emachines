@@ -167,10 +167,15 @@ def backlash_allowances(ps: PlanetarySet, A: int) -> dict:
 
 # %% ../../nbs/gears/05_manufacturing.ipynb #daf2c957
 def case_depth(g: GearGeometry, mat: GearMaterial) -> str:
-    """Recommended hardening depth text for the drawing. Below module 2 the case scales with the module (0.3–0.4 m:
-    at most 0.4 m keeps the tip from hardening through); above it the usual 0.15–0.2 m with a 0.3 mm floor."""
+    """Recommended hardening depth text for the drawing. Below module 2 the case scales with the module and the tip
+    width (0.3–0.4 m, and at most about half the tip width, so the tip does not harden through); above it the usual
+    0.15–0.2 m with a 0.3 mm floor."""
     if mat.kind == "case":
-        lo, hi = (0.3 * g.m, 0.4 * g.m) if g.m < 2 else (max(0.3, 0.15 * g.m), max(0.45, 0.2 * g.m))
+        if g.m < 2:                                # thin teeth: at most 0.4 m and about half the tip width
+            hi = math.floor(min(0.4 * g.m, 0.55 * g.sa) * 100 + 1e-9) / 100
+            lo = min(0.3 * g.m, hi - 0.05)
+        else:
+            lo, hi = max(0.3, 0.15 * g.m), max(0.45, 0.2 * g.m)
         return f"CHD 550 HV1 = {lo:.2f}–{hi:.2f} mm after grinding (ISO 2639)"
     if mat.kind == "nitrided":
         lo, hi = min(0.3, 0.3 * g.m), min(0.5, 0.5 * g.m)

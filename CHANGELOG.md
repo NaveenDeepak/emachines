@@ -11,9 +11,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - The actuator parts list has a line for the thermal compound in the heat path's two joints (face B and the carrier spigot).
 - **Gears at module 0.5 at least** (`ACTUATOR_GEAR_OPTIONS`: `m_min` 0.5, ISO 54 series I only): module 0.25 teeth are
   thinner than any case depth and few shops hob or grind them. The example actuator is now 17/61/139 × m 0.5, b 8,
-  i 9.18, HK0808 planet bearings (static safety 4.0 at the peak, was 2.0), Ø89 × 109.7 mm, 2255 g.
-- `case_depth` scales with the module below module 2 (CHD 0.3–0.4 m, NHD up to 0.5 m), so the case never hardens a fine
-  tooth right through.
+  i 9.18, HK0808 planet bearings (static safety 4.0 at the peak, was 2.0), Ø89 × 112.0 mm, 2309 g.
+- `case_depth` scales with the module and the tip width below module 2 (CHD at most 0.4 m and about half the tip
+  width; NHD up to 0.5 m), so the case never hardens a fine tooth through: 0.10–0.15 mm on the m 0.5 sun.
+- The sun's relief neck leaves room for a Ø20 grinding wheel (`GRIND_WHEEL_D`), so the teeth can be ground to class 6;
+  the input bearing moves back to make room.
+- The stack-up's sun runout link takes the sun sheet's ISO 1328 F_rT, and ACT-140's runout frame shows the same value.
+- Cover screws: when the next standard length would run past the tapped depth, the shorter one is used with a deeper
+  counterbore.
 - The circlip grooves are cut in the CAD: DIN 471 on the motor shaft and the planet pins, DIN 472 in the stator carrier.
 - `StackedAssembly.mass("shaft")` counts everything behind the sun teeth less the stub the gear unit counts: the flange,
   spigot and land (about 73 g) were in neither.

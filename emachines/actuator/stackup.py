@@ -12,7 +12,7 @@ from matplotlib.figure import Figure
 
 from ..drafting.sheet import DrawingInfo, Sheet, table, notes, title_block
 from ..gears.components import Check
-from ..gears.manufacturing import iso286_limits
+from ..gears.manufacturing import iso286_limits, iso1328_tolerances
 from ..gears.drawing import _stack
 from .system import ActuatorDesign
 from .assembly import MESH_CHECK_POSITIONS, sun_offset_limit, StackedAssembly, stacked_assembly, actuator_info, _title_line, _spm, _section, SECTION_PARTS
@@ -407,13 +407,15 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
     st_g = _stack(a.gearbox.planetary)
     z_g = (st_g["x_g0"] + st_g["x_g1"]) / 2                        # mid face of the sun–planet mesh
     k_o = (z_g - z_f) / span                                        # overhang lever of the sun beyond the input bearing
+    Fr_s = iso1328_tolerances(gs.sun, a.gearbox.planetary.req.grade)["F_rT"] / 1e3   # the sun sheet's radial runout [mm]
     j_min = 2 / 3 * (0.06 + 0.0005 * gs.a_w + 0.03 * gs.sun.m)          # DIN 3967 least normal backlash, sun–planet
     sun_lim = sun_offset_limit(a)
     HF = BEARING_DATA.get(str(hb.get("type", "61800")).split()[3].split("-")[0] if hb else "61800", BEARING_DATA["61800"])
     obD_up = iso286_limits(ob["D"], "H7")[0]
     obd_lo = iso286_limits(ob["d"], "h6")[1]
     sun = Chain("sun offset to the carrier axis", (
-        Link("sun teeth runout to the journals (F_r 0.008)", "ACT-140", 0, 0.004, 0, at=(z_g, gs.sun.d / 2), radial=True),
+        Link(f"sun teeth runout to the journals (F_rT {Fr_s * 1e3:g} µm)", "ACT-140", 0, Fr_s / 2, 0, at=(z_g, gs.sun.d / 2),
+             radial=True),
         Link(f"front journal runout to A-B (0.006) × {1 + k_o:.2f}", "ACT-140", 0, 0.003 * (1 + k_o), 0, at=p_fp, radial=True),
         Link(f"input bearing in the {'bulkhead' if host else 'cover'}'s Ø{hb['D']:g} {hb['housing_fit']} seat × {1 + k_o:.2f}",
              f"{seat_on}, ISO 492", 0, (iso286_limits(hb["D"], hb["housing_fit"])[0] - HF["D_tol"][1]) / 2 * (1 + k_o), 0,

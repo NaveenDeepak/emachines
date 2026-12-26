@@ -12,7 +12,7 @@ from matplotlib.patches import Rectangle
 
 from ..drafting.sheet import DrawingInfo, Sheet, INK, THIN, scale_for, scale_text, table, notes, title_block, axial
 from ..drafting.inspection import inspection_sheet
-from ..gears.manufacturing import iso286_limits, case_depth
+from ..gears.manufacturing import iso286_limits, case_depth, iso1328_tolerances
 from ..gears.design import data_sheets
 from ..gears.drawing import _frames, _stack
 from ..gears.release import DrawingInfo as GearInfo
@@ -429,7 +429,7 @@ def shaft_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stack
     sh.text(X((z_lo + z_hi) / 2), yb - 5.5 * len(xs) - 1, f"View  {scale_text(s)}", size=3.0, ha="center")
     items = [(["runout", "0.006", "A-B"], "journals"), (["runout", "0.010", "A-B"], f"spigot Ø{sh_['spigot']['d']:g}"),
              (["runout", "0.02", "A-B"], "flange face (axial)"), (["perpendicularity", "0.010", "A-B"], "collar face C and the land shoulder"),
-             (["runout", "0.015", "A-B"], "sun teeth (tip)"), (["position", "Ø0.10", "A-B", "C"], "flange threads")]
+             (["runout", f"{iso1328_tolerances(g, d.req.grade)['F_rT'] / 1e3:.3f}", "A-B"], "sun teeth (tip)"), (["position", "Ø0.10", "A-B", "C"], "flange threads")]
     for cells, lab in items:
         sh.char(f"{lab}: {' '.join(cells)}", "runout gauge")
     _frames(sh, 205.0, yb + 2, items)
