@@ -80,14 +80,15 @@ def _transmission(req: ActuatorRequirements, motor: MotorCharacteristic, ratio: 
 
 
 def motor_candidates(req: ActuatorRequirements, template: SPMRequirements, ratio: float, n_motors: int = 3,
-                     verify: bool = False, eta: float = 0.97, **from_spm) -> list[MotorCharacteristic]:
+                     verify: bool = False, eta: float = 0.97, margin: float = 1.08, **from_spm) -> list[MotorCharacteristic]:
     """
-    The best `n_motors` motors for one ratio: the motor duty from the actuator duty (see the theory above),
+    The best `n_motors` motors for one ratio: the motor duty from the actuator duty (see the theory above; `margin`
+    on the rated torque covers the motor's iron loss and drag),
     `motors.spm_design.design_spm` (or `design_spm_verified`), each turned into a `MotorCharacteristic` with
     `from_spm` (`from_spm` keyword arguments: shaft_d, end_length, structure_mass, ...).
     """
     od = req.envelope_od - 2 * (req.layout.housing_wall + req.layout.rotor_clearance)
-    mreq = replace(template, T_rated=req.continuous_torque / (ratio * eta), T_peak=req.peak_torque / (ratio * eta),
+    mreq = replace(template, T_rated=margin * req.continuous_torque / (ratio * eta), T_peak=req.peak_torque / (ratio * eta),
                    n_rated=req.speed * ratio, od=min(template.od, od))
     ds = design_spm_verified(mreq, shortlist=n_motors).designs if verify else design_spm(mreq, max_results=n_motors)
     return [MotorCharacteristic.from_spm(d, **from_spm) for d in ds[:n_motors]]

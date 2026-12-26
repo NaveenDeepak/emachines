@@ -14,6 +14,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   the two joints (`H_CONTACT_PASTE`), Ø89 × 105.7 mm, 2062 g from the drawn parts (bought parts and screws excluded;
   the search's estimate, `ActuatorDesign.mass`, gives 1577 g and is low by about 480 g). The same actuator with the
   previous 42-slot, 44-pole motor weighs 1533 g on the drawn-parts basis.
+- `motor_candidates` designs each ratio's motor with a margin (`margin`, 1.08) on the rated torque for its iron loss and drag.
 - `ActuatorDesign.T_joint` (what a face output's bolts and dowels pass on): `T_peak` is now the lowest of motor, gears
   and output joint, and `ActuatorDesign.current_limit` the motor current for the design peak at standstill (no iron loss or drag); the
   datasheet and the assembly sheet state it when the motor could drive more (24.6 A for the example, 29.2 N·m).
