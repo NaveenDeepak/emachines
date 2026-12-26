@@ -18,7 +18,7 @@ from ..drafting.cad import require_cadquery, turned, cyl, ring_of_holes, render_
 from ..drafting.export import write_fai
 from ..gears.components import Check
 from ..gears.manufacturing import iso286_limits
-from ..gears.housing import BALL_BEARINGS, DIN471, DIN472, ISO4762_LENGTHS
+from ..gears.housing import BALL_BEARINGS, DIN471, DIN472, DIN471_RING, DIN472_RING, ISO4762_LENGTHS, retaining_ring
 from ..gears import cad as gear_cad
 from ..gears.drawing import _asm_section, _asm_housing, _stack, save_drawings as gear_drawings
 from ..gears.release import DrawingInfo as GearInfo
@@ -29,10 +29,12 @@ from .interface import ARCMIN
 from .system import ActuatorDesign
 
 # %% auto #0
-__all__ = ['ACTUATOR_SHEETS', 'ISO7380_LENGTHS', 'ISO10642_LENGTHS', 'ALUMINIUM', 'STEEL', 'PCB_COLOUR', 'K_ALUMINIUM',
-           'H_CONTACT', 'DRAWN_PARTS', 'Item', 'SECTION_PARTS', 'actuator_info', 'StackedAssembly', 'stacked_assembly',
-           'part_solid', 'assembly_solids', 'save_step', 'render_actuator', 'assembled_mass', 'actuator_parts',
-           'stator_parts', 'rotor_parts', 'actuator_drawing', 'stator_drawing', 'rotor_drawing', 'release']
+__all__ = ['ACTUATOR_SHEETS', 'ISO7380_LENGTHS', 'ISO10642_LENGTHS', 'ALUMINIUM', 'STEEL', 'RUNNING_CLEAR', 'PCB_COLOUR',
+           'K_ALUMINIUM', 'H_CONTACT', 'DRAWN_PARTS', 'MOTOR_SPEED', 'CARRIER_SPEED', 'Item', 'SECTION_PARTS',
+           'actuator_info', 'StackedAssembly', 'stacked_assembly', 'retaining_ring_solids', 'part_solid',
+           'assembly_solids', 'speed_group', 'running_clearances', 'save_step', 'render_actuator', 'assembled_mass',
+           'actuator_parts', 'stator_parts', 'rotor_parts', 'actuator_drawing', 'stator_drawing', 'rotor_drawing',
+           'release']
 
 # %% ../../nbs/actuator/04_assembly.ipynb #512ab04e
 ACTUATOR_SHEETS = ("actuator", "stator_assembly", "rotor_assembly", "motor_housing", "shaft", "rear_cover", "clamp_ring",
@@ -40,6 +42,7 @@ ACTUATOR_SHEETS = ("actuator", "stator_assembly", "rotor_assembly", "motor_housi
 ISO7380_LENGTHS = (4, 5, 6, 8, 10, 12, 16, 20)
 ISO10642_LENGTHS = (5, 6, 8, 10, 12, 16, 20)
 ALUMINIUM, STEEL = 2700.0, 7850.0
+RUNNING_CLEAR = 0.3       # least gap between a turning part and a fixed one that the layout leaves [mm]
 PCB_COLOUR = (0.10, 0.45, 0.20)
 
 
@@ -124,9 +127,11 @@ class StackedAssembly:
             w, c = self.wall, self.can
             if w.get("host"):                          # bulkhead: shoulder, seat of the input bearing, spigot
                 sp = w["spigot"]
+                rc = w.get("recess")
+                spig = ([(sp[0], rc[0], w["seat"][1], sp[2]), (rc[0], sp[1], w["seat"][1], rc[1]), (rc[0], sp[1], rc[2], sp[2])]
+                        if rc else [(sp[0], sp[1], w["seat"][1], sp[2])])
                 return ([(c["z0"], w["z0"], c["r_in"], c["r_out"])]
-                        + [(z0, z1, r, c["r_out"]) for z0, z1, r in w["segments"] if z1 > z0 + 1e-9]
-                        + [(sp[0], sp[1], w["seat"][1], sp[2])])
+                        + [(z0, z1, r, c["r_out"]) for z0, z1, r in w["segments"] if z1 > z0 + 1e-9] + spig)
             return [(c["z0"], w["z0"], c["r_in"], c["r_out"]), (w["z0"], w["z1"], w["r_hole"], c["r_out"])]
         if part == "carrier":
             t, cr, c, b = self.tube, self.carrier, self.can, self.bearing
@@ -219,6 +224,14 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
                 "pins": None, "host": True, "spigot": (z_face, 0.0, C["spigot_d"] / 2), "seat": (ib["x"][0], ib["D"] / 2),
                 "tapped_depth": 1.5 * dt + 1.0,
                 "segments": [(zw, ib["x"][0] - 1.0, r_sh), (ib["x"][0] - 1.0, ib["x"][0], r_sh), (ib["x"][0], z_face, ib["D"] / 2)]}
+        # the planet pins stand out of the gear stack towards the bulkhead, their retaining rings round them: an annular
+        # recess in the spigot's face leaves the turning pins and rings RUNNING_CLEAR + 0.2 axially and radially
+        st_ = _stack(d)
+        pr = retaining_ring("471", d.components.pin["d"])
+        r_pc = d.components.carrier["pin_circle_d"] / 2
+        z_pin = st_["pin"][0]
+        if z_pin < 0.5:
+            wall["recess"] = (round(min(0.0, z_pin) - 0.5, 1), r_pc - pr["r_out"] - 0.5, r_pc + pr["r_out"] + 0.5)
     else:
         # front wall: the cover screws get longer by the wall and keep their thread end in the housing
         z_end = zc + C["screw_len"]
@@ -255,7 +268,15 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
            [b for b in BALL_BEARINGS if abs(b[1] - dj) < 1e-9]
     if not fits:
         raise ValueError(f"no ball bearing with a Ø{dj:g} bore in the table")
-    bname, bd, bD, bB, bC = min(fits, key=lambda b: b[2])
+
+    def ring_room(bb: tuple) -> float:
+        "Radial room between the turning shaft ring's lugs and the nearest fixed part: outer ring, wave spring, bore ring."
+        if int(bb[1]) not in DIN471_RING or int(bb[2]) not in DIN472_RING:
+            return -1.0
+        return min((bb[1] + 0.6 * (bb[2] - bb[1])) / 2, bb[2] / 2 - 1.5,
+                   retaining_ring("472", bb[2])["r_in"]) - retaining_ring("471", bb[1])["r_out"]
+    roomy = [bb for bb in fits if ring_room(bb) >= RUNNING_CLEAR]
+    bname, bd, bD, bB, bC = min(roomy or fits, key=lambda b: b[2])
     g472 = DIN472.get(int(bD), (bD * 1.06, 1.1))
     g471 = DIN471.get(int(bd), (bd * 0.95, 0.9))
     # the tube ends `stack_proud` short of the stack's front face; in the web, from the front: a shoulder, the bearing
@@ -386,6 +407,12 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
               Check("stator clamp friction torque / (2 × motor peak torque)", T_clamp / (2 * a.motor.T_peak), 1.0, "", upper=False),
               Check("rotor to motor can, radial", r_ci - cup.r_wall, 0.5, "mm", upper=False),
               Check("rotor screw heads to front wall", zw - (z_do + head), 0.5, "mm", upper=False),
+              Check("rear shaft ring lugs to the outer ring, wave spring and bore ring (radial)", ring_room((bname, bd, bD)),
+                    RUNNING_CLEAR, "mm", upper=False),
+              *([Check("planet pins and their rings to the bulkhead (axial)", _stack(d)["pin"][0] - min(0.0, (wall.get("recess") or (0.0,))[0]),
+                       0.5, "mm", upper=False),
+                 Check("bulkhead spigot left under the pin recess", (wall["recess"][0] if wall.get("recess") else 0.0) - wall["spigot"][0],
+                       1.0, "mm", upper=False)] if host else []),
               *([Check("cover screw heads (ISO 7380-1, k 1.65) to the rotor cup's end disc", (wall["z_head"] - 1.65) - z_do,
                        0.5, "mm", upper=False)] if host else []),
               Check("cover screw thread inside the gear housing's tapped depth", (C["spigot_len"] + 1.5 * dt + 1.0)
@@ -407,6 +434,35 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
         checks.append(Check("assembled length", z_out - z_r0, a.req.envelope_length * k, "mm"))
     return StackedAssembly(zc, Z0, cup, wall, can, tube, carrier, clamp, shaft, bearing, rear, encoder, screws, thermal,
                            z_out, tuple(checks))
+
+# %% ../../nbs/actuator/04_assembly.ipynb #af00f1cf
+def retaining_ring_solids(a: ActuatorDesign, asm: StackedAssembly | None = None) -> list[tuple[str, str, Any]]:
+    """
+    The retaining rings as solids at their fitted envelope (thickness × the annulus out to, or in to, the lugs, from
+    `gears.housing.retaining_ring`): the rear bearing's DIN 471 shaft ring and DIN 472 bore ring, the input bearing's
+    DIN 472 ring in the bulkhead and the DIN 471 ring on each planet pin. Bought parts that the part drawings do not
+    show, but that turn past fixed parts or stand still next to turning ones.
+    """
+    asm = asm or stacked_assembly(a)
+    d, h = a.gearbox.planetary, a.gearbox.housing
+    b = asm.bearing
+    out = []
+    r1 = retaining_ring("471", b["d"])
+    out.append(("ring 471 rear (shaft)", "shaft", turned([(b["x"][0] - r1["s"], b["x"][0], r1["r_in"], r1["r_out"])])))
+    r2 = retaining_ring("472", b["D"])
+    xg = b["groove_housing_x"][1]
+    out.append(("ring 472 rear (bore)", "shaft", turned([(xg - r2["s"], xg, r2["r_in"], r2["r_out"])])))
+    ib = h.in_bearing
+    if ib and int(ib["D"]) in DIN472_RING:            # the input bearing's ring sits on its gear side, in the groove
+        r3 = retaining_ring("472", ib["D"])
+        out.append(("ring 472 input bearing", "shaft", turned([(ib["x"][1], ib["x"][1] + r3["s"], r3["r_in"], r3["r_out"])])))
+    st = _stack(d)
+    pr = retaining_ring("471", d.components.pin["d"])
+    z1 = st["x_g0"] - st["w"]                          # against the planet's outer thrust washer
+    for k, (x, y, _) in enumerate(gear_cad.planet_poses(d)):
+        out.append((f"pin ring {k + 1}", "shaft", turned([(z1 - pr["s"], z1, pr["r_in"], pr["r_out"])]).translate((x, y, 0))))
+    return out
+
 
 # %% ../../nbs/actuator/04_assembly.ipynb #37f05475
 def _radial_holes(r: float, n: int, z: float, r0: float, r1: float, phase: float = 0.0) -> Any:
@@ -473,8 +529,8 @@ def assembly_solids(a: ActuatorDesign, asm: StackedAssembly | None = None) -> li
     """
     (name, colour key, solid) of every part of the actuator in the gear unit's frame [mm]: the gear unit's placed
     parts (its sun replaced by the motor shaft), the motor's active parts turned round and moved to `motor_z0`, the
-    motor housing, stator carrier, clamp ring, rear cover, rear bearing (envelope), wave spring, dowel pins, encoder
-    magnet and PCB envelope.
+    motor housing, stator carrier, clamp ring, rear cover, rear bearing (envelope), wave spring, dowel pins, the
+    retaining rings (`retaining_ring_solids`), encoder magnet and PCB envelope.
     """
     asm = asm or stacked_assembly(a)
     d, h = a.gearbox.planetary, a.gearbox.housing
@@ -491,10 +547,69 @@ def assembly_solids(a: ActuatorDesign, asm: StackedAssembly | None = None) -> li
     pn = w["pins"]
     if pn is not None:
         parts.append(("dowel pins", "shaft", ring_of_holes(pn["d"] / 2, pn["pcd"], pn["n"], w["z0"], w["z0"] + pn["len"], pn["phase"])))
+    parts += retaining_ring_solids(a, asm)
     mg, pcb = asm.encoder["magnet"], asm.encoder["pcb"]
     parts.append(("encoder magnet", "magnet", cyl(mg["d"] / 2, *mg["z"])))
     parts.append(("encoder PCB (envelope)", "pcb", cyl(pcb["r"], *pcb["z"])))
     return parts
+
+# %% ../../nbs/actuator/04_assembly.ipynb #ba5023af
+# what turns with what: parts whose names start with these turn at motor speed, with the carrier, or about their own pin
+MOTOR_SPEED = ("motor shaft", "rotor cup", "magnet", "encoder magnet", "ring 471 rear")
+CARRIER_SPEED = ("carrier", "flange", "pin ", "pin ring")
+# parts in contact by design, left out of the clearance check: the bearings' envelopes and the needle cages bridge
+# a turning and a fixed part; the planets mesh with the sun teeth on the motor shaft and with the ring gear
+_BRIDGES = ("bearing", "needle cage")
+_MESHES = (("planet", "motor shaft"), ("planet", "ring"))
+
+
+def speed_group(name: str) -> str:
+    "'motor', 'carrier', 'planet k' or 'fixed': how the part named `name` (as in `assembly_solids`) turns."
+    if name.startswith(MOTOR_SPEED):
+        return "motor"
+    if name.startswith(CARRIER_SPEED):
+        return "carrier"
+    if name.startswith("planet "):
+        return name
+    return "fixed"
+
+
+def running_clearances(a: ActuatorDesign, asm: StackedAssembly | None = None, min_gap: float = 0.2,
+                       solids: list | None = None) -> list[tuple[str, str, float]]:
+    """
+    The smallest gap [mm] between every pair of parts that turn at different speeds (the motor's rotor and shaft, the
+    carrier with its pins and output plate, each planet about its pin, and everything fixed), measured on the solids of
+    `assembly_solids`, retaining rings included. Returns the pairs closer than `min_gap`, smallest first: an empty list
+    means nothing turning touches anything it moves against. Bearing envelopes, needle cages and the gear meshes are
+    in contact by design and are left out. Needs CadQuery.
+    """
+    cq = require_cadquery()
+    parts: list[tuple[str, Any]] = []
+    families: dict[str, list] = {}
+    for n, _, s in (solids or assembly_solids(a, asm)):
+        if any(b in n for b in _BRIDGES):
+            continue
+        head, _, tail = n.rpartition(" ")
+        if head in ("magnet", "coil") and tail.isdigit():   # the motor's many magnets and coils: one compound each
+            families.setdefault(head + "s", []).append(s.val())
+        else:
+            parts.append((n, s.val()))
+    parts += [(n, cq.Compound.makeCompound(v)) for n, v in families.items()]
+    boxes = [(n, s, s.BoundingBox(), speed_group(n)) for n, s in parts]
+    out = []
+    for i, (n1, s1, b1, g1) in enumerate(boxes):
+        for n2, s2, b2, g2 in boxes[i + 1:]:
+            if g1 == g2 or any((n1.startswith(p) and n2.startswith(q)) or (n2.startswith(p) and n1.startswith(q))
+                               for p, q in _MESHES):
+                continue
+            if (b1.xmin > b2.xmax + min_gap or b2.xmin > b1.xmax + min_gap or b1.ymin > b2.ymax + min_gap
+                    or b2.ymin > b1.ymax + min_gap or b1.zmin > b2.zmax + min_gap or b2.zmin > b1.zmax + min_gap):
+                continue
+            gap = s1.distance(s2)
+            if gap < min_gap:
+                out.append((n1, n2, gap))
+    return sorted(out, key=lambda t: t[2])
+
 
 # %% ../../nbs/actuator/04_assembly.ipynb #d8dd7994
 def save_step(a: ActuatorDesign, folder: str | Path, info: DrawingInfo | None = None,

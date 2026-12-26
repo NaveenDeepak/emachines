@@ -14,9 +14,10 @@ from .manufacturing import gear_outline
 from .design import PlanetaryDesign, parts_list
 
 # %% auto #0
-__all__ = ['FLANGE_SIGMA_ALLOW', 'FLANGE_TAU_COMPOUND', 'BALL_BEARINGS', 'DIN471', 'DIN472', 'SHAFT_SEALS', 'ISO4762_LENGTHS',
-           'CROSSED_ROLLER_BEARINGS', 'ISO10642_LENGTHS', 'CSK_HEAD', 'FACE_LIP', 'CROSSED_ROLLER_BEARINGS_RB',
-           'FACE_WEB', 'FACE_FS_MIN', 'HousingDesign', 'design_housing', 'segments', 'part_mass', 'assembly_parts',
+__all__ = ['FLANGE_SIGMA_ALLOW', 'FLANGE_TAU_COMPOUND', 'BALL_BEARINGS', 'DIN471', 'DIN471_RING', 'DIN472_RING',
+           'PLANET_TIP_CLEAR', 'DIN472', 'SHAFT_SEALS', 'ISO4762_LENGTHS', 'CROSSED_ROLLER_BEARINGS',
+           'ISO10642_LENGTHS', 'CSK_HEAD', 'FACE_LIP', 'CROSSED_ROLLER_BEARINGS_RB', 'FACE_WEB', 'FACE_FS_MIN',
+           'retaining_ring', 'HousingDesign', 'design_housing', 'segments', 'part_mass', 'assembly_parts',
            'part_inertia', 'input_inertia', 'output_load_rating']
 
 # %% ../../nbs/gears/10_housing.ipynb #3edd5f41
@@ -38,6 +39,13 @@ DIN471 = {6: (5.7, 0.8), 7: (6.7, 0.9), 8: (7.6, 0.9), 9: (8.6, 1.1), 10: (9.6, 
           15: (14.3, 1.1), 17: (16.2, 1.1), 20: (19.0, 1.3), 25: (23.9, 1.3), 30: (28.6, 1.6), 35: (33.0, 1.6),
           40: (37.5, 1.85), 45: (42.5, 1.85), 50: (47.0, 2.15), 55: (52.0, 2.15), 60: (57.0, 2.15),
           65: (62.0, 2.65), 70: (67.0, 2.65), 80: (76.5, 2.65)}        # shaft d: (groove d2, width m)
+
+# fitted envelope of the rings (DIN 471:2011 / DIN 472:2011): thickness s and the largest radial width a, at the lugs
+DIN471_RING = {6: (0.7, 2.7), 7: (0.8, 3.1), 8: (0.8, 3.2), 9: (1.0, 3.3), 10: (1.0, 3.3), 12: (1.0, 3.3), 15: (1.0, 3.6),
+               17: (1.0, 3.8), 20: (1.2, 4.0), 25: (1.2, 4.4), 30: (1.5, 5.0)}            # shaft d: (s, a)
+DIN472_RING = {19: (1.0, 4.1), 21: (1.0, 4.2), 22: (1.0, 4.2), 24: (1.2, 4.4), 26: (1.2, 4.7), 28: (1.2, 4.8),
+               32: (1.2, 5.4), 35: (1.5, 5.4), 37: (1.5, 5.5), 42: (1.75, 5.9), 47: (1.75, 6.4)}   # bore D: (s, a)
+PLANET_TIP_CLEAR = 0.5         # radial clearance of the housing bore beyond the ring gear over the planet tip circle [mm]
 
 DIN472 = {19: (20.0, 1.1), 21: (22.0, 1.1), 22: (23.0, 1.1), 24: (25.2, 1.3), 26: (27.2, 1.3), 28: (29.4, 1.3),
           32: (33.7, 1.3), 35: (37.0, 1.6), 37: (39.0, 1.6), 42: (44.5, 1.85), 47: (49.5, 1.85), 52: (55.0, 2.15),
@@ -75,6 +83,24 @@ CROSSED_ROLLER_BEARINGS_RB = [  # THK RB: (name, d, D, d_p, B, d_s max, D_h min,
 ]
 FACE_WEB = 2.0                 # web that closes the sun clearance bore of the output plate (face output) [mm]
 FACE_FS_MIN = 2.0              # static safety of the crossed-roller bearing (THK: 1–2 normal, ≥ 2 with shock)
+
+# %% ../../nbs/gears/10_housing.ipynb #7113c367
+def retaining_ring(kind: str, d: float) -> dict[str, float]:
+    """
+    Fitted envelope of a DIN 471 shaft ring (`kind='471'`, shaft Ø `d`) or a DIN 472 bore ring (`kind='472'`, bore Ø `d`):
+    thickness `s`, groove diameter `d2` and width `m`, and the radii the fitted ring occupies, `r_in` to `r_out`, out to
+    (471) or in to (472) its lugs. The clearance checks of a design use it for rings the CAD does not model.
+    """
+    if kind == "471":
+        d2, m = DIN471[int(d)]
+        s, a = DIN471_RING[int(d)]
+        return {"s": s, "d2": d2, "m": m, "r_in": d2 / 2, "r_out": d2 / 2 + a}
+    if kind == "472":
+        d2, m = DIN472[int(d)]
+        s, a = DIN472_RING[int(d)]
+        return {"s": s, "d2": d2, "m": m, "r_in": d2 / 2 - a, "r_out": d2 / 2}
+    raise ValueError("kind is '471' (shaft) or '472' (bore)")
+
 
 # %% ../../nbs/gears/10_housing.ipynb #753e391f
 @dataclass
@@ -148,7 +174,12 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
     # the bore round the carrier plate: as for the largest plate (just inside the ring's teeth), so a smaller plate
     # (`carrier_plate="min"`) leaves a pocket rather than adding housing material
     plate_room = max(plate_d, float(math.floor(g.ring.da - 2.0)))
-    r_clear = min(plate_room / 2 + 1.0, ring_od / 2 - 0.5)
+    # the planets' faces run against the step at the ring's end: the bore beyond the ring clears their tip circle, and
+    # the step that stops the ring when it is pressed in keeps at least 0.3 mm
+    r_tip = c.carrier["pin_circle_d"] / 2 + g.planet.da / 2
+    r_clear = min(max(plate_room / 2 + 1.0, r_tip + PLANET_TIP_CLEAR), ring_od / 2 - 0.3)
+    checks.append(Check("housing bore beyond the ring clear of the planet tips", r_clear - r_tip, PLANET_TIP_CLEAR, "mm",
+                        upper=False))
     K_A, mu, S_slip = req.K_A, 0.15, 1.5
     if req.output == "face":
         # --- face output: the carrier is the output, on one crossed-roller bearing in the housing mouth ---------
@@ -281,7 +312,7 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
                              "retainer lip")}
         neck_d, end_wall, s0 = D_h, 0.0, None
         checks += [
-            Check("housing shoulder over the carrier plate (ring OD − clearance bore)", ring_od - 2 * r_clear, 1.0, "mm", upper=False),
+            Check("ring stop: ring OD − clearance bore", ring_od - 2 * r_clear, 0.6, "mm", upper=False),
             Check("housing shoulder clear of the inner ring (shoulder bore − D_h min)", D_sh - Dh_min, 0.0, "mm", upper=False),
             Check("housing shoulder height under the outer ring", (D_b - D_sh) / 2, 0.75, "mm", upper=False),
             Check("carrier step within the bearing's d_s max", ds_max - d_sh, 0.0, "mm", upper=False),
@@ -337,7 +368,7 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
         x_end = math.ceil((s0 + b_s + 0.5) * 2) / 2
         d_hs = round(d_b + 0.4 * (D_b - d_b), 1)                  # hub shoulder for inner ring 1
         D_hsh = round(D_b - 0.3 * (D_b - d_b), 1)                 # housing shoulder bore between the outer rings
-        checks.append(Check("housing shoulder over the carrier plate (ring OD − clearance bore)", ring_od - 2 * r_clear, 1.0, "mm", upper=False))
+        checks.append(Check("ring stop: ring OD − clearance bore", ring_od - 2 * r_clear, 0.6, "mm", upper=False))
         checks.append(Check("output bearing L10h", min(L10h, 1e9), req.life_h, "h", upper=False))
         checks.append(Check("hub at the seal / torsion diameter", d_s / max(c.carrier["output_shaft_min_d"], 1e-9), 1.0, "", upper=False))
         # --- output interface ------------------------------------------------------------------------
@@ -460,6 +491,19 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
              "screw_len": _screw_length(t_c - l_sp + 1.5 * d_th), "shoulder": shoulder,
              "motor": None if hub["joint"] == "integral" else "motor flange and pilot to suit the motor (not dimensioned)",
              "host": host}
+    # cantilevered planet pins stand out of the gear stack towards the cover, their retaining rings round them: an
+    # annular recess in the spigot's face leaves the turning pins and rings 0.5 mm axially and radially
+    if d.req.carrier == "single":
+        x_pin0 = st["plates"][-1][1] - c.pin["length"]
+        d_pin = c.pin["d"]
+        r_ring = retaining_ring("471", d_pin)["r_out"] if int(d_pin) in DIN471_RING else d_pin / 2 + 2.0
+        r_pc = c.carrier["pin_circle_d"] / 2
+        if x_pin0 < 0.5:
+            cover["pin_recess"] = (round(min(0.0, x_pin0) - 0.5, 1), r_pc - r_ring - 0.5, r_pc + r_ring + 0.5)
+        checks.append(Check("planet pins and their rings to the cover (axial)",
+                            x_pin0 - (cover["pin_recess"][0] if "pin_recess" in cover else 0.0), 0.5, "mm", upper=False))
+        if "pin_recess" in cover:
+            checks.append(Check("cover spigot left under the pin recess", cover["pin_recess"][0] + l_sp, 1.0, "mm", upper=False))
     housing = {"D": D_h, "wall": wall, "x0": -l_sp, "x_end": x_end, "neck_d": neck_d, "end_wall": end_wall, "ring_seat": (-l_sp, x_g1), "ring_bore_fit": "H7",
                "clear_d": 2 * r_clear, "tapped": f"{n_cs} × {screw}-6H, {1.5 * d_th + 1:g} deep, on Ø{pcd_c:g}",
                "envelope_note": (f"housing Ø{D_h:g} is outside the Ø{req.envelope_d:g} envelope: the ring OD uses the envelope "
@@ -603,11 +647,17 @@ def segments(d: PlanetaryDesign, h: HousingDesign, part: str) -> list[tuple[floa
                 segs.append((xs, C["shoulder"][1], (ib["D"] - 0.3 * (ib["D"] - ib["d"])) / 2, R))
                 xs = C["shoulder"][1]
             segs.append((xs, -C["spigot_len"], ib["D"] / 2, R))
-            segs.append((-C["spigot_len"], 0.0, ib["D"] / 2, C["spigot_d"] / 2))
+            r_sp = ib["D"] / 2
         else:
             segs.append((x0, si["x"][1], si["size"][1] / 2, R))
             segs.append((si["x"][1], -C["spigot_len"], d.req.shaft_d / 2 + 1.0, R))
-            segs.append((-C["spigot_len"], 0.0, d.req.shaft_d / 2 + 1.0, C["spigot_d"] / 2))
+            r_sp = d.req.shaft_d / 2 + 1.0
+        rc = C.get("pin_recess")                       # spigot, split round the recess for the planet pins
+        if rc:
+            segs += [(-C["spigot_len"], rc[0], r_sp, C["spigot_d"] / 2), (rc[0], 0.0, r_sp, rc[1]),
+                     (rc[0], 0.0, rc[2], C["spigot_d"] / 2)]
+        else:
+            segs.append((-C["spigot_len"], 0.0, r_sp, C["spigot_d"] / 2))
         return segs
     if part == "hub":
         ob, so, o = h.out_bearing, h.seals["output"], h.output

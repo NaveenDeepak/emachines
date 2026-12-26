@@ -6,6 +6,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- **Running clearance check**: `actuator.assembly.running_clearances` measures, on the 3D model, the smallest gap
+  between every pair of parts that move against each other (motor speed, carrier speed, each planet, fixed) and lists
+  those under `RUNNING_CLEAR` (0.3 mm); `retaining_ring_solids` adds the DIN 471/472 rings at their fitted envelope
+  (`gears.housing.retaining_ring`, `DIN471_RING`, `DIN472_RING`), and the actuator tests run the check. It found three
+  contacts on the example actuator, now designed out:
+  - the planet pins and their rings stood 1 mm into the bulkhead: an annular recess in the bulkhead's spigot face
+    (Ø29.4–Ø53.6 × 1.5 here), with checks for the axial gap and the spigot left under it;
+    the standalone gear unit's cover had the same contact and gets the same recess (`cover["pin_recess"]`);
+  - the planets' faces ran on the step behind the ring gear: the gear housing's bore beyond the ring clears the planet
+    tip circle by `PLANET_TIP_CLEAR` (0.5 mm), and the ring's press-in stop keeps at least 0.3 mm (check "ring stop");
+  - the rear bearing's DIN 471 shaft ring reached the 61800's outer ring, the wave spring and the DIN 472 bore ring:
+    the layout now takes the smallest bearing whose rings clear by `RUNNING_CLEAR` (a 6000 here), with a check.
+  The actuator's length is unchanged.
 - **Output load rating**: `gears.housing.output_load_rating` gives the radial load, axial load and tilting moment a
   face output (crossed-roller bearing) carries, each alone, for the required life at the carrier speed and static
   safety 2, with the equivalent-load limits for combined loads, the design loads' use of them, and what the output
