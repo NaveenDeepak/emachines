@@ -30,8 +30,8 @@ from .system import ActuatorDesign
 
 # %% auto #0
 __all__ = ['ACTUATOR_SHEETS', 'ISO7380_LENGTHS', 'ISO10642_LENGTHS', 'ALUMINIUM', 'STEEL', 'RUNNING_CLEAR', 'WAVE_SPRINGS',
-           'PCB_COLOUR', 'K_ALUMINIUM', 'H_CONTACT', 'DRAWN_PARTS', 'MOTOR_SPEED', 'CARRIER_SPEED', 'Item',
-           'SECTION_PARTS', 'wave_spring', 'actuator_info', 'StackedAssembly', 'stacked_assembly',
+           'PCB_COLOUR', 'K_ALUMINIUM', 'H_CONTACT', 'H_CONTACT_PASTE', 'DRAWN_PARTS', 'MOTOR_SPEED', 'CARRIER_SPEED',
+           'Item', 'SECTION_PARTS', 'wave_spring', 'actuator_info', 'StackedAssembly', 'stacked_assembly',
            'retaining_ring_solids', 'part_solid', 'assembly_solids', 'speed_group', 'running_clearances', 'save_step',
            'render_actuator', 'assembled_mass', 'actuator_parts', 'stator_parts', 'rotor_parts', 'actuator_drawing',
            'stator_drawing', 'rotor_drawing', 'release']
@@ -177,12 +177,13 @@ class StackedAssembly:
 # %% ../../nbs/actuator/04_assembly.ipynb #68ab1255
 K_ALUMINIUM = 167.0       # thermal conductivity of EN AW-6082 [W/(m·K)]
 H_CONTACT = 3000.0        # contact conductance of a fitted, screwed aluminium joint [W/(m²·K)], an estimate
+H_CONTACT_PASTE = 10000.0 # the same joint with a thermal interface compound in it [W/(m²·K)], an estimate
 
 
 def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0, rear_t: float | None = None,
                      magnet: tuple[float, float] = (6.0, 2.5), chip_gap: float = 1.5, pcb_t: float = 1.6,
                      stack_proud: float = 0.2, clamp_torque: float = 0.30, stator_seat: str = "e7",
-                     cup_fit: str = "m6", plate_t: float = 3.0, carrier_fit: str = "m6",
+                     cup_fit: str = "m6", plate_t: float = 4.0, carrier_fit: str = "m6",
                      dT_stator: float = 20.0, dT_plate: float = 15.0, rotor_screws: str = "countersunk") -> StackedAssembly:
     """
     Lay out the parts between the gear unit and the motor (see the theory above) for an actuator whose motor was
@@ -325,6 +326,8 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
     r_cs = round((bD / 2 + r_to) / 2, 1)
     M_A, mu = clamp_torque, 0.15
     F_M = M_A / (0.2 * 2.5e-3)                         # preload per screw [N], nut factor 0.2
+    # as many screws (4, 6 or 8) as it takes for the friction to hold twice the motor's peak torque
+    n_c = next((n for n in (4, 6, 8) if n * F_M * mu * (r_to + r_cl_out) / 2 * 1e-3 >= 2 * a.motor.T_peak), 8)
     T_clamp = n_c * F_M * mu * (r_to + r_cl_out) / 2 * 1e-3
     arm = (r_to + r_cl_out) / 2 - r_cs
     sig_cl = 6 * n_c * F_M * arm / (2 * math.pi * r_cs * t_c ** 2)
@@ -412,9 +415,9 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
     l_tube = L / 2 + (Z0 - L - z_pf)
     R = {"tube": l_tube * 1e-3 / (kA * math.pi * (r_to ** 2 - r_ti ** 2) * 1e-6),
          "plate": math.log(r_bay / r_to) / (2 * math.pi * kA * plate_t * 1e-3),
-         "carrier joint": 1.0 / (H_CONTACT * 2 * math.pi * r_ci * l_sp * 1e-6),
+         "carrier joint": 1.0 / (H_CONTACT_PASTE * 2 * math.pi * r_ci * l_sp * 1e-6),   # thermal compound in both joints
          "can": (zw - (z_cr + z_pf) / 2) * 1e-3 / (kA * math.pi * (r_co ** 2 - r_ci ** 2) * 1e-6),
-         "wall joint": 1.0 / (H_CONTACT * math.pi * (r_co ** 2 - (C["spigot_d"] / 2 if host else r_ti) ** 2) * 1e-6)}
+         "wall joint": 1.0 / (H_CONTACT_PASTE * math.pi * (r_co ** 2 - (C["spigot_d"] / 2 if host else r_ti) ** 2) * 1e-6)}
     thermal = {"P": P, "R": R, "dT_stator": P * sum(R.values()),
                "dT_plate": P * (R["carrier joint"] + R["can"] + R["wall joint"]),
                "P_iron": a.motor.iron_loss(a.n_motor),

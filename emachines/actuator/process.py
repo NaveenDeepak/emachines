@@ -108,7 +108,7 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
         AssemblyStep("final assembly", "Motor housing onto the gear unit",
                      f"Offer the bulkhead's spigot Ø{2 * w['spigot'][2]:g} {h.cover['spigot_fit']} into the gear unit's ring seat bore and fit the "
                      f"{w['screws']} cover screws ISO 4762 {w['screw']} × {w['screw_len']:g} down the can from the rotor side, crosswise. "
-                     "The spigot locates the gear unit; no dowel pins.", H0, H1, -20),
+                     "Spread a thin layer of thermal compound on face B first (the heat path). The spigot locates the gear unit; no dowel pins.", H0, H1, -20),
     ] if host else [
         AssemblyStep("final assembly", "Motor housing onto the gear unit",
                      f"Fit the motor housing {info.part_number('motor_housing')} to the gear unit's cover with the "
@@ -130,7 +130,7 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                         "the bearing onto the gear-side shoulder" if host else
                         "the sun teeth pass through the front wall and the cover bearing and mesh with the planets (turn the "
                         "output slightly), the front journal enters the cover bearing")
-                     + f"; the carrier's spigot enters the can bore until face B of the carrier seats on the can's rear "
+                     + f"; the carrier's spigot, wiped with thermal compound, enters the can bore until face B of the carrier seats on the can's rear "
                      f"face. Fit the {cr['screws']} carrier screws ISO 10642 M3 × {asm.screws['carrier_len']:g} radially, flush.",
                      F1, F2, -dz),
         AssemblyStep("final assembly", "Leads, encoder PCB and rear cover",

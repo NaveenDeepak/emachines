@@ -1126,7 +1126,8 @@ def _asm_housing(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, x_in: float, 
             P = rect(ib["x"][0], ib["x"][1], ib["d"] / 2, ib["D"] / 2, sg)
             sh.poly(P, lw=_THIN, fc="white"); sh.line([P[0], P[2]], lw=_THIN); sh.line([P[1], P[3]], lw=_THIN)
             g2 = ib["groove_x"]
-            sh.ax.add_patch(Polygon(rect(g2[0], g2[1], ib["D"] / 2 - 1.0, ib["groove"][0] / 2, sg), closed=True, fc="k", ec="k", lw=0))
+            if g2:
+                sh.ax.add_patch(Polygon(rect(g2[0], g2[1], ib["D"] / 2 - 1.0, ib["groove"][0] / 2, sg), closed=True, fc="k", ec="k", lw=0))
     # one cover screw on the top
     r_s, dt = C["screw_pcd"] / 2, float(C["screw"][1:])
     x_h = C["x0"]
@@ -1152,8 +1153,9 @@ def _asm_housing(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, x_in: float, 
         pts.setdefault("Input seal", (X(sum(si["x"]) / 2), Y((si["size"][0] + si["size"][1]) / 4, 1)))
     if h.in_bearing:
         pts.setdefault("Input bearing", (X(sum(h.in_bearing["x"]) / 2), Y((h.in_bearing["d"] + h.in_bearing["D"]) / 4, -1)))
-        pts.setdefault("Retaining ring, input bearing" if host else "Retaining ring, cover",
-                       (X(sum(h.in_bearing["groove_x"]) / 2), Y(h.in_bearing["D"] / 2, 1)))
+        if h.in_bearing["groove_x"]:
+            pts.setdefault("Retaining ring, input bearing" if host else "Retaining ring, cover",
+                           (X(sum(h.in_bearing["groove_x"]) / 2), Y(h.in_bearing["D"] / 2, 1)))
     if cover_screw:
         pts.setdefault("Cover screw", (X(x_h - 0.45 * dt), Y(r_s, 1)))
     pts["Carrier"] = pts.get("Carrier", (X(hub[1][0] + 2), Y((hub[1][2] + hub[1][3]) / 2 if face else hub[1][3] * 0.5, 1)))

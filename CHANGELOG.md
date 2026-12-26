@@ -6,6 +6,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- **Iron loss in the continuous rating**: `SPMMotor.iron_loss(n)`; `MotorCharacteristic.iron_loss`, `loss_torque`
+  and `heat`; `ActuatorDesign.motor_net_torque` (rated torque less drag and iron loss at the rated motor speed) sets
+  `T_rated`, and `ActuatorDesign.heat` (copper at the current for torque plus losses, plus iron) feeds the heat path.
+  The example actuator now uses a 24-slot, 22-pole low-loss motor sized at 4 A/mm² (`J_rated=4e6`, `rank_by="loss"`):
+  8.5 N·m continuous up to 200 rpm, stator 19.5 K and PCB plate 11.7 K over the gear unit with thermal compound in
+  the two joints (`H_CONTACT_PASTE`), Ø89 × 104.7 mm, 1577 g.
+- Design review fixes (ACT-100): host cover screws are ISO 4762 (`ISO4762_HEADS`) sized so their counterbores lie
+  inside the motor bore (`PlanetaryRequirements.cover_screw_r_max`); radial carrier and rear-cover screws are ISO
+  10642 countersunk flush; the face output has two plate screws, dowels standing proud into the customer's part,
+  a pilot clear of the countersinks, and checks for hole spacing and plate bending (`PLATE_SIGMA_ALLOW`); a new
+  stack-up chain for the sun's offset to the carrier, with the bulkhead spigot k5 and the input bearing seat H6;
+  `PlanetaryRequirements.K_gamma` (1.25 in the actuator, since neither sun nor carrier floats); planet pins pressed
+  R7 (`iso286_limits` gains R7); the input bearing goes onto the shaft first, against a shoulder on the gear side;
+  a cable grommet in the rear cover and 3 × M2 PCB screws.
 - **Off-the-shelf planet and output bearings**: `ComponentInputs.planet_bearing='drawn_cup'` puts a catalogue drawn
   cup (ISO 3245 HK, `DRAWN_CUP_HK`, INA ratings) in each planet: pressed into a plain N6 bore, running on a hardened
   h6 pin, as wide as the planet at most, with a static check at the peak pin load (`PLANET_FS_MIN` 2.0, peak from

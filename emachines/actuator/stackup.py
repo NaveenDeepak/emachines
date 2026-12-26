@@ -212,7 +212,7 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
     B = BEARING_DATA[b["designation"]]
     D_up, D_lo = iso286_limits(b["D"], b["housing_fit"])
     e_seat = (0.0, (D_up - B["D_tol"][1]) / 2)                 # outer ring in its H7 seat
-    e_fseat = (iso286_limits(hb["D"], "H7")[0] - B["D_tol"][1]) / 2   # front outer ring in the cover's H7 seat
+    e_fseat = (iso286_limits(hb["D"], hb.get("housing_fit", "H7"))[0] - B["D_tol"][1]) / 2   # front outer ring in its seat
     e_play = (0.0, B["dr"][1] / 2)                             # radial internal clearance
     d_bore = 2 * t["r_out"]
     rear, front = 1 - lam, abs(lam)
@@ -272,7 +272,7 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
         Link(f"rear bearing in its Ø{b['D']:g} {b['housing_fit']} seat × {rear:.2f}", "ACT-170, ISO 492", 0, e_seat[1] * rear, 0,
              at=p_rs, radial=True),
         Link(f"rear bearing radial play × {rear:.2f}", "ISO 5753-1 group N", 0, e_play[1] * rear, 0, at=p_rp, radial=True),
-        Link(f"front bearing in the {'bulkhead' if host else 'cover'}'s H7 seat × {front:.2f}", f"{seat_on}, ISO 492", 0,
+        Link(f"front bearing in the {'bulkhead' if host else 'cover'}'s {hb.get('housing_fit', 'H7')} seat × {front:.2f}", f"{seat_on}, ISO 492", 0,
              e_fseat * front, 0,
              at=p_fs, radial=True),
         Link(f"front bearing radial play × {front:.2f}", "ISO 5753-1 group N", 0, e_play[1] * front, 0, at=p_fp, radial=True),
