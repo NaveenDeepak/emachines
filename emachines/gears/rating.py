@@ -239,6 +239,7 @@ class RatingInputs:
     S_Hmin       : float  Required safety against pitting
     S_Fmin       : float  Required safety against tooth breakage
     flank_finish : str    'ground' or 'hobbed' for sun and planets; the ring is always shaped (Z_LvR = 0.85)
+    K_gamma      : float  Mesh load factor K_γ to use instead of `load_sharing_factor` (None: the table)
     """
     torque_out: float
     n_in: float
@@ -251,6 +252,7 @@ class RatingInputs:
     S_Hmin: float = 1.0
     S_Fmin: float = 1.4
     flank_finish: str = "ground"
+    K_gamma: float | None = None
 
 
 @dataclass(frozen=True)
@@ -357,7 +359,7 @@ def rate_planetary(ps: PlanetarySet, inp: RatingInputs,
     sp = ps.speeds(inp.n_in)
     n_rel = sp["sun"] - sp["carrier"]
     v = math.pi * sun.d * abs(n_rel) / 60_000
-    Kg = load_sharing_factor(N, inp.floating_sun)
+    Kg = inp.K_gamma if inp.K_gamma is not None else load_sharing_factor(N, inp.floating_sun)
     surf = all(mats[k].kind != "through" for k in mats)
     KHa = transverse_factor(inp.grade, surf)
     cycles = {"sun": 60 * inp.life_h * abs(n_rel) * N, "planet": 60 * inp.life_h * abs(sp["planet_rel"]),

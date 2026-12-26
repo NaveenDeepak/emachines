@@ -65,6 +65,10 @@ class PlanetaryRequirements:
                                       small RB crossed-roller bearing) or 'outer' (round the pins, thin RA bearing)
     cover                           : 'own' (the unit's input cover with a lip seal) or 'host' (the host, e.g. a motor
                                       housing, closes the input side and carries the sealed (2RS) input bearing)
+    cover_screw_r_max               : host cover only: the largest radius [mm] the cover screws' counterbores may reach,
+                                      e.g. the bore of the motor can they are driven through; None: no limit
+    K_gamma                         : mesh load factor to rate with instead of the table (`rating.load_sharing_factor`),
+                                      e.g. when neither the sun nor the carrier can float
     """
     ratio: float
     torque_out: float
@@ -99,11 +103,13 @@ class PlanetaryRequirements:
     output_peak_torque: float = 0.0
     face_ring: str = "outer"
     cover: str = "own"
+    cover_screw_r_max: float | None = None
+    K_gamma: float | None = None
 
     def rating_inputs(self) -> RatingInputs:
         return RatingInputs(torque_out=self.torque_out, n_in=self.n_in, life_h=self.life_h, K_A=self.K_A,
                             grade=self.grade, floating_sun=self.floating_sun, S_Hmin=self.S_Hmin,
-                            S_Fmin=self.S_Fmin, flank_finish=self.flank_finish)
+                            S_Fmin=self.S_Fmin, flank_finish=self.flank_finish, K_gamma=self.K_gamma)
 
     def component_inputs(self) -> ComponentInputs:
         peak = max(1.0, self.output_peak_torque / self.torque_out) if self.output_peak_torque > 0 < self.torque_out else 1.0
@@ -322,7 +328,7 @@ def component_rows(d: PlanetaryDesign) -> list[tuple[str, str, str]]:
             ("planet", "faces", f"run-out to bore ≤ 0.01 mm, width {g.planet.b:g} −0.05/−0.10 mm"),
             ("planet pin", "diameter", fmt_fit(Fw, "j5") + ", 58–64 HRC, Ra ≤ 0.2 µm"),
             ("planet pin", "length", f"{c.pin['length']:g} mm, chamfer 0.5 × 45° both ends"),
-            ("carrier plates", "pin holes", f"{g.n_planets} × " + fmt_fit(Fw, "N7") + f" on Ø{2 * g.a_w:.3f} pin circle"),
+            ("carrier plates", "pin holes", f"{g.n_planets} × " + fmt_fit(Fw, "R7") + f" on Ø{2 * g.a_w:.3f} pin circle"),
             ("carrier plates", "pin hole position", f"position Ø{2 * it_grade(g.a_w, 7) / 2:.3f} mm to bore axis (= ±f_a on centre distance); "
                                                    f"spacing {360 / g.n_planets:g}° ±{math.degrees(it_grade(g.a_w, 7) / 2 / g.a_w) * 60:.1f}′; "
                                                    + ("both plates line-bored together" if d.req.carrier != "single" else

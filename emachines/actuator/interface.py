@@ -128,6 +128,27 @@ class MotorCharacteristic:
         "I²R loss [W] at a shaft torque (0 when the resistance is not known)."
         return 0.0 if self.resistance is None else (torque / self.kt) ** 2 * self.resistance
 
+    def iron_loss(self, n: float) -> float:
+        "Stator iron loss [W] at speed `n` [rpm] (from the designed motor; 0 for a datasheet motor)."
+        return self.spm.iron_loss(n) if self.spm is not None and n > 0 else 0.0
+
+    def loss_torque(self, n: float) -> float:
+        "Torque [N·m] the motor loses at speed `n` [rpm] before the shaft: drag plus iron loss / ω."
+        return self.drag_torque + (self.iron_loss(n) / (2 * math.pi * n / 60) if n > 0 else 0.0)
+
+    def heat(self, torque: float, n: float) -> float:
+        """
+        Heat [W] in the stator at shaft torque `torque` and speed `n`: copper loss at the current that makes the shaft
+        torque plus the loss torque (phase resistance of the designed motor, else the DC-equivalent resistance),
+        plus the iron loss.
+        """
+        i = (torque + self.loss_torque(n)) / self.kt
+        if self.spm is not None:
+            P_cu = 1.5 * self.spm.R * i ** 2                 # i is the q-axis current amplitude (kt = 1.5 p ψm)
+        else:
+            P_cu = 0.0 if self.resistance is None else i ** 2 * self.resistance
+        return P_cu + self.iron_loss(n)
+
 # %% ../../nbs/actuator/01_interface.ipynb #1375bf53
 def mesh_efficiency(z1: int, z2: int, internal: bool = False, mu: float = 0.06) -> float:
     """

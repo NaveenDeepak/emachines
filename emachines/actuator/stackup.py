@@ -13,12 +13,13 @@ from matplotlib.figure import Figure
 from ..drafting.sheet import DrawingInfo, Sheet, table, notes, title_block
 from ..gears.components import Check
 from ..gears.manufacturing import iso286_limits
+from ..gears.drawing import _stack
 from .system import ActuatorDesign
-from .assembly import StackedAssembly, stacked_assembly, actuator_info, _title_line, _spm, _section, SECTION_PARTS
+from .assembly import MESH_CHECK_POSITIONS, sun_offset_limit, StackedAssembly, stacked_assembly, actuator_info, _title_line, _spm, _section, SECTION_PARTS
 
 # %% auto #0
-__all__ = ['BEARING_608', 'BEARING_DATA', 'Link', 'Chain', 'StackUp', 'stackup', 'chain_markdown', 'stackup_markdown',
-           'plot_chain', 'stackup_drawing', 'monte_carlo', 'mc_range', 'plot_chain_section']
+__all__ = ['RADIAL_RSS', 'BEARING_608', 'BEARING_DATA', 'Link', 'Chain', 'StackUp', 'stackup', 'chain_markdown',
+           'stackup_markdown', 'plot_chain', 'stackup_drawing', 'monte_carlo', 'mc_range', 'plot_chain_section']
 
 # %% ../../nbs/actuator/06_stackup.ipynb #8f36d32d
 @dataclass(frozen=True)
@@ -49,6 +50,9 @@ class Link:
     def half(self) -> float:
         "Half the band of the contribution (≥ 0)."
         return abs(self.sense) * (self.upper - self.lower) / 2
+
+
+RADIAL_RSS = 1.484   # resultant of random-direction eccentricities, 99.865 %: 3.635 / √6
 
 
 @dataclass(frozen=True)
@@ -84,7 +88,14 @@ class Chain:
 
     @property
     def rss(self) -> tuple[float, float]:
-        "Statistical (min, max), ±3σ."
+        """
+        Statistical (min, max), ±3σ. A chain of eccentricities only (every link `radial`) adds them as vectors in random
+        directions, each of a size uniform in its band: the resultant's components are normal with σ² = Σ e_max² / 6,
+        and its size stays below 3.635 σ = 1.484 √(Σ e_max²) in 99.865 % of assemblies (the one-sided ±3σ share).
+        """
+        if self.links and all(l.radial for l in self.links):
+            e = [l.nominal + l.upper for l in self.links]
+            return 0.0, RADIAL_RSS * math.sqrt(sum(x * x for x in e))
         t = math.sqrt(sum(l.half ** 2 for l in self.links))
         return self.mean - t, self.mean + t
 
@@ -132,6 +143,7 @@ BEARING_608: dict[str, Any] = {"Dw": 3.969, "dr": (0.002, 0.013), "D_tol": (0.0,
 # the misalignment the bearing tolerates [°] (thin-section bearings less than the 60/62 series)
 BEARING_DATA: dict[str, dict[str, Any]] = {
     "608": BEARING_608,
+    "609": {"Dw": 3.969, "dr": (0.002, 0.013), "D_tol": (0.0, -0.009), "B_tol": (0.0, -0.12), "misalignment": 10 / 60},
     "61800": {"Dw": 2.381, "dr": (0.002, 0.013), "D_tol": (0.0, -0.009), "B_tol": (0.0, -0.12), "misalignment": 5 / 60},
     "61801": {"Dw": 2.381, "dr": (0.003, 0.018), "D_tol": (0.0, -0.009), "B_tol": (0.0, -0.12), "misalignment": 5 / 60},
     "6000": {"Dw": 4.762, "dr": (0.002, 0.013), "D_tol": (0.0, -0.009), "B_tol": (0.0, -0.12), "misalignment": 10 / 60},
@@ -211,7 +223,7 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
     B = BEARING_DATA[b["designation"]]
     D_up, D_lo = iso286_limits(b["D"], b["housing_fit"])
     e_seat = (0.0, (D_up - B["D_tol"][1]) / 2)                 # outer ring in its H7 seat
-    e_fseat = (iso286_limits(hb["D"], "H7")[0] - B["D_tol"][1]) / 2   # front outer ring in the cover's H7 seat
+    e_fseat = (iso286_limits(hb["D"], hb.get("housing_fit", "H7"))[0] - B["D_tol"][1]) / 2   # front outer ring in its seat
     e_play = (0.0, B["dr"][1] / 2)                             # radial internal clearance
     d_bore = 2 * t["r_out"]
     rear, front = 1 - lam, abs(lam)
@@ -270,14 +282,14 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
     ecc: tuple[Link, ...] = stator + (
         Link(f"rear bearing in its Ø{b['D']:g} {b['housing_fit']} seat × {rear:.2f}", "ACT-170, ISO 492", 0, e_seat[1] * rear, 0,
              at=p_rs, radial=True),
-        Link(f"rear bearing radial play × {rear:.2f}", "ISO 5753-1 group N", 0, e_play[1] * rear, 0, at=p_rp, radial=True),
-        Link(f"front bearing in the {'bulkhead' if host else 'cover'}'s H7 seat × {front:.2f}", f"{seat_on}, ISO 492", 0,
+        Link(f"rear bearing radial play: taken up by the wave spring's preload", "ISO 5753-1 group N", 0, 0.0, 0, at=p_rp, radial=True),
+        Link(f"front bearing in the {'bulkhead' if host else 'cover'}'s {hb.get('housing_fit', 'H7')} seat × {front:.2f}", f"{seat_on}, ISO 492", 0,
              e_fseat * front, 0,
              at=p_fs, radial=True),
-        Link(f"front bearing radial play × {front:.2f}", "ISO 5753-1 group N", 0, e_play[1] * front, 0, at=p_fp, radial=True),
+        Link(f"front bearing radial play: taken up by the wave spring's preload", "ISO 5753-1 group N", 0, 0.0, 0, at=p_fp, radial=True),
         Link(f"front bearing offset (chain 1) × {front:.2f}", "chain 1", 0, align.worst[1] * front, 0,
              at=(z_f, hb["D"] / 2 + 1.5), radial=True),
-        Link("journal runout to A-B (0.010)", "ACT-140", 0, 0.005, 0, at=(z_r, b["d"] / 2), radial=True),
+        Link("journal runout to A-B (0.006)", "ACT-140", 0, 0.003, 0, at=(z_r, b["d"] / 2), radial=True),
         Link(f"cup on the spigot Ø{cup.d_hub:g} H7/{cf}", "ACT-140, MOT rotor cup", 0, _ecc_fit(cup.d_hub, "H7", cf)[1], 0,
              at=(z_sp, cup.d_hub / 2), radial=True),
         Link("spigot runout to A-B (0.010)", "ACT-140", 0, 0.005, 0, at=(z_sp + 0.6, cup.d_hub / 2), radial=True),
@@ -300,11 +312,26 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
     zc = t["collar"][1]                              # collar face: the stack's rear face
     collar = zc - zB
     web = t["z_end"] - zB
-    d_sh = b["x"][1] - zB                            # bearing shoulder (outer ring's front face) to B
+    d_sh = b["shoulder"][0] - zB                     # the web's shoulder in front of the rear outer ring, to B
     d_gr = b["groove_housing_x"][1] - zB             # front flank of the DIN 472 groove to B
     t_r = b["groove_housing"][1]
     sa = _ball_axial_play(B["Dw"], B["dr"])
-    play = Link("bearing internal axial play (inner ring to outer ring)", "ISO 5753-1", 0, sa[1] / 2, -sa[1] / 2, at=p_rp)
+    play = Link("rear bearing internal axial play (inner ring to outer ring)", "ISO 5753-1", 0, sa[1] / 2, -sa[1] / 2,
+                at=p_rp)
+    # the shaft is located by the input bearing: the wave spring pushes the rear outer ring forward, through the balls,
+    # the shaft and its collar, onto the input bearing, whose outer ring bears on the seat's gear-side shoulder S in the
+    # bulkhead (or cover). A shaft feature at z then lies at  (S − B) − (input bearing width) − (collar to z)  from B.
+    zS = float(hb["shoulder_gear"][0]) if hb.get("shoulder_gear") else float(hb["x"][1])
+    z_col = float(hb["x"][0])
+    HFa = BEARING_DATA.get(str(hb.get("type", "61800")).split()[3].split("-")[0] if hb else "61800", BEARING_DATA["61800"])
+    r_S = hb["D"] / 2 - 0.5
+    def to_shaft(z: float, what: str, sense: float = 1.0, tol: float = 0.02) -> tuple[Link, ...]:
+        "Links from B to the shaft feature `what` at z, along the housing, the input bearing and the shaft."
+        return (Link(f"housing: rear face (= B) to the {'bulkhead' if host else 'cover'}'s bearing shoulder S", seat_on,
+                     zS - zB, 0.03, -0.03, sense, at=(zB, zS, r_S)),
+                Link("input bearing width (outer ring on S, inner ring on the collar)", "ISO 492", hb["B"],
+                     HFa["B_tol"][0], HFa["B_tol"][1], -sense, at=(z_col, zS, (hb["d"] + hb["D"]) / 4)),
+                Link(f"shaft: collar to {what}", "ACT-140", z_col - z, tol, -tol, -sense, at=(z, z_col, hb["d"] / 2)))
     r_k = t["r_out"] + 1.5                          # where the stack's axial lengths are drawn
     protr = Chain("stator stack beyond the tube end", (
         Link("collar face to B", "ACT-170", collar, 0.02, -0.02, at=(zB, zc, t["collar"][2])),
@@ -312,43 +339,41 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
         Link("tube end (web front face) to B", "ACT-170", web, 0.05, -0.05, -1, at=(zB, t["z_end"], t["r_out"] - 1.0)),
     ), lower=0.0, purpose="the clamp ring must bear on the stack, not on the tube end, or the stack is not clamped")
     gx0, gx1 = b["groove_housing_x"]
-    seat = Chain("wave spring working height", (
-        Link("bearing shoulder to B", "ACT-170", d_sh, 0.02, -0.02, at=(zB, b["x"][1], b["D"] / 2)),
+    z_C = b["x"][1]                                  # shoulder C on the shaft: the rear inner ring's front face
+    rear_outer = to_shaft(z_C, "shoulder C (rear inner ring)") + (play,)
+    seat = Chain("wave spring working height", rear_outer + (
+        Link("rear bearing width", "ISO 492", b["B"], B["B_tol"][0], B["B_tol"][1], -1, at=(b["x"][0], b["x"][1], p_rp[1])),
         Link("groove front flank to B", "ACT-170", d_gr, 0.05, -0.05, -1, at=(zB, gx1, b["D"] / 2)),
-        Link("bearing width", "ISO 492", b["B"], B["B_tol"][0], B["B_tol"][1], -1, at=(b["x"][0], b["x"][1], p_rp[1])),
         Link("groove width (H13)", "ACT-170", t_r, 0.14, 0.0, at=(gx0, gx1, b["D"] / 2)),
         Link("DIN 472 ring thickness", "DIN 472", t_r, 0.0, -0.06, -1, at=(gx0, gx0 + t_r, b["D"] / 2 - 0.5)),
     ), lower=spring[0], upper=spring[1],
-        purpose="the spring must neither go solid nor lose its force: it holds the outer ring on the shoulder")
-    z_C = b["x"][1]                                  # shoulder C on the shaft: the inner ring's front face
+        purpose="the spring must neither go solid nor lose its force: it preloads both bearings through the shaft")
+    rgap = Chain("rear outer ring clear of its shoulder", (
+        Link("web's shoulder to B", "ACT-170", d_sh, 0.02, -0.02, at=(zB, b["shoulder"][0], b["D"] / 2)),
+    ) + tuple(replace(l, sense=-l.sense) for l in rear_outer), lower=0.02,
+        purpose="the rear outer ring must never reach the web's shoulder, or the spring holds it there and the input "
+                "bearing loses its preload (and the shaft its location)")
     f = sh_["flange"]
-    lf0, lf1 = f["z"][0] - z_C, f["z"][1] - z_C      # shoulder C to the flange's rear and front faces
     z_dc = f["z"][1]
-    centre = Chain("magnet centre to stator stack centre (axial)", (
-        Link("bearing shoulder to B (= shoulder C)", "ACT-170", d_sh, 0.02, -0.02, at=(zB, z_C, b["D"] / 2)),
-        play,
-        Link("shoulder C to flange front face", "ACT-140", lf1, 0.05, -0.05, at=(z_C, z_dc, f["D"] / 2)),
-        Link("cup: end disc to magnet stop", "MOT rotor cup", z_dc - Z0, 0.05, -0.05, -1, at=(Z0, z_dc, cup.r_seat)),
+    centre = Chain("magnet centre to stator stack centre (axial)", to_shaft(z_dc, "flange front face") + (
+        Link("cup: end disc to magnet stop", "MOT rotor cup", z_dc - Z0, 0.03, -0.03, -1, at=(Z0, z_dc, cup.r_seat)),
         Link("half the magnet length", "MOT magnet", L / 2, 0.025, -0.025, -1, at=(zm, Z0, r_mg)),
         Link("collar face to B", "ACT-170", collar, 0.02, -0.02, -1, at=(zB, zc, t["collar"][2])),
         Link("half the stack length", "MOT stator core", L / 2, 0.05, -0.05, -1, at=(zc, zc + L / 2, r_k)),
-    ), lower=-centring, upper=centring, purpose="the magnets' axial pull centres the rotor; an offset loads the locating bearing")
-    flange = Chain("rotor flange to clamp ring", (
-        Link("bearing shoulder to B (= shoulder C)", "ACT-170", d_sh, 0.02, -0.02, at=(zB, z_C, b["D"] / 2)),
-        play,
-        Link("land: shoulder C to flange rear face", "ACT-140", lf0, 0.05, -0.05, at=(z_C, f["z"][0], sh_["land"] / 2)),
+    ), lower=-centring, upper=centring, purpose="the magnets' axial pull centres the rotor; an offset adds to the "
+                                                 "spring's load on the bearings, or takes from it")
+    flange = Chain("rotor flange to clamp ring", to_shaft(f["z"][0], "flange rear face") + (
         Link("collar face to B", "ACT-170", collar, 0.02, -0.02, -1, at=(zB, zc, t["collar"][2])),
         Link("stack length", "MOT stator core", L, 0.10, -0.10, -1, at=(zc, zc + L, r_k)),
         Link("clamp ring thickness", "ACT-160", cl["t"], 0.02, -0.02, -1, at=(cl["z"][0], cl["z"][1], cl["r_out"] - 1.0)),
     ), lower=clearance, purpose="running clearance in front of the stator")
     z_do = sh_["spigot"]["z"][1]
-    l_h = w["z1"] - c["z0"]
     heads = Chain("rotor screw heads to front wall", (
-        Link("housing: rear face C to front face B", "ACT-130", l_h, 0.03, -0.03, at=(c["z0"], w["z1"], c["r_out"])),
-        Link("front wall thickness", "ACT-130", w["t"], 0.05, -0.05, -1, at=(w["z0"], w["z1"], c["r_in"] - 2.0)),
-        Link("bearing shoulder to B (= shoulder C)", "ACT-170", d_sh, 0.02, -0.02, -1, at=(zB, z_C, b["D"] / 2)),
-        replace(play, sense=-1.0),
-        Link("shoulder C to flange front face", "ACT-140", lf1, 0.05, -0.05, -1, at=(z_C, z_dc, f["D"] / 2)),
+        Link("housing: wall's rear face to the bearing shoulder S", seat_on, zS - w["z0"], 0.03, -0.03, -1,
+             at=(w["z0"], zS, c["r_in"] - 2.0)),
+        Link("input bearing width (outer ring on S, inner ring on the collar)", "ISO 492", hb["B"],
+             HFa["B_tol"][0], HFa["B_tol"][1], 1, at=(z_col, zS, (hb["d"] + hb["D"]) / 4)),
+        Link("shaft: collar to flange front face", "ACT-140", z_col - z_dc, 0.02, -0.02, 1, at=(z_dc, z_col, hb["d"] / 2)),
         Link("cup end disc thickness", "MOT rotor cup", cup.t_end, 0.05, -0.05, -1, at=(z_dc, z_do, cup.pcd / 2 + 4.0)),
         (Link("rotor screw heads countersunk, flush (≤ 0.10 proud)", "ISO 10642, MOT rotor cup", 0.0, 0.10, 0.0, -1,
               at=(z_do, z_do + 0.5, cup.pcd / 2)) if "10642" in asm.screws["rotor"] else
@@ -356,10 +381,7 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
     ), lower=clearance, purpose="running clearance between the rotor and the front wall")
     z_open = asm.mz(cup.z_open)
     z_pf = cr["plate"][1]
-    rcup = Chain("rotor cup to carrier plate", (
-        Link("bearing shoulder to B (= shoulder C)", "ACT-170", d_sh, 0.02, -0.02, at=(zB, z_C, b["D"] / 2)),
-        play,
-        Link("shoulder C to flange front face", "ACT-140", lf1, 0.05, -0.05, at=(z_C, z_dc, f["D"] / 2)),
+    rcup = Chain("rotor cup to carrier plate", to_shaft(z_dc, "flange front face") + (
         Link("cup: end disc to open end", "MOT rotor cup", z_dc - z_open, 0.15, -0.15, -1, at=(z_open, z_dc, cup.r_wall)),
         Link("plate front face to B", "ACT-170", z_pf - zB, 0.05, -0.05, -1, at=(zB, z_pf, c["r_in"] - 2.0)),
     ), lower=clearance, purpose="running clearance between the rotor cup's open end and the carrier plate")
@@ -367,20 +389,62 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
     pcb = asm.encoder["pcb"]
     tp = cr["t_p"]
     standoff = (z_pf - tp) - pcb["z"][1]
-    chip = Chain("encoder magnet to chip (air gap)", (
-        Link("bearing shoulder to B (= shoulder C)", "ACT-170", d_sh, 0.02, -0.02, at=(zB, z_C, b["D"] / 2)),
-        play,
-        Link("shaft: shoulder C to rear end", "ACT-140", z_C - z_se, 0.10, -0.10, -1, at=(z_se, z_C, sh_["rear_d"] / 2)),
+    chip = Chain("encoder magnet to chip (air gap)", to_shaft(z_se, "rear end", tol=0.05) + (
         Link("magnet proud of the shaft end", "ACT-120", 1.0, 0.10, -0.10, -1, at=(z_se - 1.0, z_se, asm.encoder["magnet"]["d"] / 2)),
         Link("plate front face to B", "ACT-170", z_pf - zB, 0.05, -0.05, -1, at=(zB, z_pf, c["r_in"] - 2.0)),
         Link("plate thickness", "ACT-170", tp, 0.05, -0.05, at=(z_pf - tp, z_pf, cr["r_bay"] - 2.0)),
         Link("PCB standoff from the plate", "PCB mounting", standoff, 0.10, -0.10, at=(pcb["z"][1], z_pf - tp, pcb["r"] - 3.0)),
     ), lower=0.5, upper=2.5, purpose="the encoder chip reads the magnet's field reliably between about 0.5 and 2.5 mm "
                                      "(check the chip's data sheet)")
-    shaft_play = Chain("shaft axial play", (Link("bearing internal axial play", "ISO 5753-1", 0, sa[1], sa[0], at=p_rp),),
-                       upper=0.15, purpose="how far the rotor and sun move axially: only the bearing's own play, since "
-                                           "the outer ring is sprung onto its shoulder and the inner ring pressed onto shoulder C")
-    return StackUp((align, eccentricity, gap, protr, seat, centre, flange, heads, rcup, chip, shaft_play), span, lam)
+    # sun to carrier: the sun runs in the motor's bearings (input bearing in the bulkhead, rear bearing in the carrier
+    # web) and overhangs the input bearing; the carrier runs in the output bearing in the gear housing. Their offset
+    # tightens one sun–planet mesh. An offset at a bearing moves the sun by the lever of its overhang: × (1 + k) at the
+    # input bearing, × k at the rear one, k = overhang / span. Both bearings are preloaded by the wave spring (no play).
+    # Limit: the tip clearance and the radial room the least backlash leaves, whichever is smaller (the meshes must not
+    # bind or touch tip to root), judged on the statistical sum; the worst case is reported, and the meshes are checked at assembly
+    gs, C_ = a.gearbox.planetary.gears, a.gearbox.housing.cover
+    ob = a.gearbox.housing.out_bearing
+    st_g = _stack(a.gearbox.planetary)
+    z_g = (st_g["x_g0"] + st_g["x_g1"]) / 2                        # mid face of the sun–planet mesh
+    k_o = (z_g - z_f) / span                                        # overhang lever of the sun beyond the input bearing
+    j_min = 2 / 3 * (0.06 + 0.0005 * gs.a_w + 0.03 * gs.sun.m)          # DIN 3967 least normal backlash, sun–planet
+    sun_lim = sun_offset_limit(a)
+    HF = BEARING_DATA.get(str(hb.get("type", "61800")).split()[3].split("-")[0] if hb else "61800", BEARING_DATA["61800"])
+    obD_up = iso286_limits(ob["D"], "H7")[0]
+    obd_lo = iso286_limits(ob["d"], "h6")[1]
+    sun = Chain("sun offset to the carrier axis", (
+        Link("sun teeth runout to the journals (F_r 0.008)", "ACT-140", 0, 0.004, 0, at=(z_g, gs.sun.d / 2), radial=True),
+        Link(f"front journal runout to A-B (0.006) × {1 + k_o:.2f}", "ACT-140", 0, 0.003 * (1 + k_o), 0, at=p_fp, radial=True),
+        Link(f"input bearing in the {'bulkhead' if host else 'cover'}'s Ø{hb['D']:g} {hb['housing_fit']} seat × {1 + k_o:.2f}",
+             f"{seat_on}, ISO 492", 0, (iso286_limits(hb["D"], hb["housing_fit"])[0] - HF["D_tol"][1]) / 2 * (1 + k_o), 0,
+             at=p_fs, radial=True),
+        Link("input bearing radial play: taken up by the wave spring's preload", "ISO 5753-1", 0, 0.0, 0, at=p_fp, radial=True),
+        Link(f"input bearing seat coaxial to the can bore A (Ø0.006) × {1 + k_o:.2f}", seat_on, 0, 0.003 * (1 + k_o), 0,
+             at=p_fs, radial=True),
+        Link(f"rear bearing offset to A (chain 1 and its seat) × {k_o:.2f}", "chain 1, ACT-170", 0,
+             (align.worst[1] + e_seat[1]) * k_o, 0, at=p_rs, radial=True),
+        Link(f"bulkhead spigot Ø{C_['spigot_d']:g} {C_['spigot_fit']} in the ring seat bore H7, and coaxial to A (Ø0.006)",
+             "ACT-130, gear housing", 0, _ecc_fit(C_["spigot_d"], "H7", C_["spigot_fit"])[1] + 0.003, 0,
+             at=(z_f + 2.0, C_["spigot_d"] / 2), radial=True),
+        Link("output bearing seat coaxial to the ring seat bore (Ø0.006)", "gear housing", 0, 0.003, 0,
+             at=(z_g, C_["spigot_d"] / 2), radial=True),
+        Link(f"output bearing outer ring Ø{ob['D']:g} in its H7 seat", "gear housing, THK catalogue", 0,
+             (obD_up - (-0.011)) / 2, 0, at=(sum(ob["x1"]) / 2, ob["D"] / 2), radial=True),
+        Link(f"output bearing {ob['designation']} inner ring radial runout (0.006)", "THK catalogue", 0, 0.003, 0,
+             at=(sum(ob["x1"]) / 2, ob["d"] / 2), radial=True),
+        Link("output bearing radial clearance (C0, ≤ 0.010)", "THK catalogue", 0, 0.005, 0,
+             at=(sum(ob["x1"]) / 2, ob["dp"] / 2), radial=True),
+        Link(f"carrier seat Ø{ob['d']:g} h6 in the inner ring's bore", "PG carrier, THK catalogue", 0,
+             (0.0 - obd_lo) / 2, 0, at=(sum(ob["x1"]) / 2, ob["d"] / 2 - 0.5), radial=True),
+        Link("carrier pin circle position to its bearing seat (Ø0.01)", "PG carrier", 0, 0.005, 0,
+             at=(z_g, a.gearbox.planetary.components.carrier["pin_circle_d"] / 2), radial=True)),
+        rss_upper=sun_lim,
+        purpose=(f"radial offset of the sun from the carrier axis; it must stay within the tip clearance "
+                 f"({0.25 * gs.sun.m:.4f}) and the room the least backlash ({j_min:.3f} normal) leaves, "
+                 f"{sun_lim:.4f} mm, or a mesh binds. Judged on the statistical sum: the worst case is over the limit, "
+                 f"so the meshes are checked at assembly, with the motor in: backlash and turning torque at "
+                 f"{MESH_CHECK_POSITIONS} output positions over one turn, no tight spot"))
+    return StackUp((align, eccentricity, gap, protr, seat, rgap, centre, flange, heads, rcup, chip, sun), span, lam)
 
 # %% ../../nbs/actuator/06_stackup.ipynb #fd45d887
 def chain_markdown(c: Chain) -> str:
