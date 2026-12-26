@@ -29,12 +29,12 @@ from .interface import ARCMIN
 from .system import ActuatorDesign
 
 # %% auto #0
-__all__ = ['ACTUATOR_SHEETS', 'ISO7380_LENGTHS', 'ISO10642_LENGTHS', 'ALUMINIUM', 'STEEL', 'RUNNING_CLEAR', 'PCB_COLOUR',
-           'K_ALUMINIUM', 'H_CONTACT', 'DRAWN_PARTS', 'MOTOR_SPEED', 'CARRIER_SPEED', 'Item', 'SECTION_PARTS',
-           'actuator_info', 'StackedAssembly', 'stacked_assembly', 'retaining_ring_solids', 'part_solid',
-           'assembly_solids', 'speed_group', 'running_clearances', 'save_step', 'render_actuator', 'assembled_mass',
-           'actuator_parts', 'stator_parts', 'rotor_parts', 'actuator_drawing', 'stator_drawing', 'rotor_drawing',
-           'release']
+__all__ = ['ACTUATOR_SHEETS', 'ISO7380_LENGTHS', 'ISO10642_LENGTHS', 'ALUMINIUM', 'STEEL', 'RUNNING_CLEAR', 'WAVE_SPRINGS',
+           'PCB_COLOUR', 'K_ALUMINIUM', 'H_CONTACT', 'DRAWN_PARTS', 'MOTOR_SPEED', 'CARRIER_SPEED', 'Item',
+           'SECTION_PARTS', 'wave_spring', 'actuator_info', 'StackedAssembly', 'stacked_assembly',
+           'retaining_ring_solids', 'part_solid', 'assembly_solids', 'speed_group', 'running_clearances', 'save_step',
+           'render_actuator', 'assembled_mass', 'actuator_parts', 'stator_parts', 'rotor_parts', 'actuator_drawing',
+           'stator_drawing', 'rotor_drawing', 'release']
 
 # %% ../../nbs/actuator/04_assembly.ipynb #512ab04e
 ACTUATOR_SHEETS = ("actuator", "stator_assembly", "rotor_assembly", "motor_housing", "shaft", "rear_cover", "clamp_ring",
@@ -42,7 +42,15 @@ ACTUATOR_SHEETS = ("actuator", "stator_assembly", "rotor_assembly", "motor_housi
 ISO7380_LENGTHS = (4, 5, 6, 8, 10, 12, 16, 20)
 ISO10642_LENGTHS = (5, 6, 8, 10, 12, 16, 20)
 ALUMINIUM, STEEL = 2700.0, 7850.0
-RUNNING_CLEAR = 0.3       # least gap between a turning part and a fixed one that the layout leaves [mm]
+RUNNING_CLEAR = 0.3
+# catalogue wave spring washers for the rear bearing's bore Ø: (size, inner Ø [mm], free height [mm], rate [N/mm])
+WAVE_SPRINGS = {26: ("18 × 26 × 2.0, 0.3 thick (e.g. W0180-T-026-020)", 19.3, 2.0, 26.0)}
+
+
+def wave_spring(D: float, h: float) -> dict[str, Any]:
+    "The wave spring washer for a Ø`D` bore at working height `h` [mm]: size text, inner Ø, load [N]."
+    size, d_in, h0, k = WAVE_SPRINGS.get(int(D), (f"for a Ø{D:g} bore", round(0.74 * D, 1), 2.0, 26.0))
+    return {"size": size, "d_in": d_in, "F": k * max(h0 - h, 0.0)}       # least gap between a turning part and a fixed one that the layout leaves [mm]
 PCB_COLOUR = (0.10, 0.45, 0.20)
 
 
@@ -273,7 +281,7 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
         "Radial room between the turning shaft ring's lugs and the nearest fixed part: outer ring, wave spring, bore ring."
         if int(bb[1]) not in DIN471_RING or int(bb[2]) not in DIN472_RING:
             return -1.0
-        return min((bb[1] + 0.6 * (bb[2] - bb[1])) / 2, bb[2] / 2 - 1.5,
+        return min((bb[1] + 0.6 * (bb[2] - bb[1])) / 2, wave_spring(bb[2], 0.8)["d_in"] / 2,
                    retaining_ring("472", bb[2])["r_in"]) - retaining_ring("471", bb[1])["r_out"]
     roomy = [bb for bb in fits if ring_room(bb) >= RUNNING_CLEAR]
     bname, bd, bD, bB, bC = min(roomy or fits, key=lambda b: b[2])
@@ -285,6 +293,7 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
     # are referenced to their front faces; the clamp ring never touches the bearing.
     z_te = Z0 - stack_proud
     spring_h = 0.8
+    ws = wave_spring(bD, spring_h)
     x_b1 = z_te - 1.0
     x_b0 = x_b1 - bB
     x_g1 = x_b0 - spring_h
@@ -296,8 +305,8 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
                "groove_housing_x": (x_g1 - g472[1], x_g1), "ring_shaft": f"DIN 471 – {int(bd)} × {g471[1]:g}",
                "groove_shaft": (g471[0], g471[1]), "groove_shaft_x": (x_b0 - g471[1], x_b0),
                "inner_od": bd + 0.4 * (bD - bd), "outer_id": bd + 0.6 * (bD - bd), "shoulder": (x_b1, z_te, r_sh),
-               "spring": {"x": (x_g1, x_b0), "h": spring_h, "F": 50.0,
-                          "type": f"single-turn wave spring for a Ø{bD:g} bore, ≈ 50 N at {spring_h:g} mm working height"},
+               "spring": {"x": (x_g1, x_b0), "h": spring_h, "F": ws["F"], "d_in": ws["d_in"],
+                          "type": f"wave spring washer {ws['size']}, ≈ {ws['F']:.0f} N at {spring_h:g} mm working height"},
                "role": "locating bearing of the motor shaft; the cover bearing of the gear unit floats"}
     # clamp ring on the stack's front face, screwed into the web; it bears on the stack only
     L_cl = float(next(n for n in ISO10642_LENGTHS if n - t_c >= 1.5 * 2.5))
@@ -542,7 +551,7 @@ def assembly_solids(a: ActuatorDesign, asm: StackedAssembly | None = None) -> li
     b = asm.bearing
     parts.append((f"rear bearing {b['designation']}", "bearing", turned([(b["x"][0], b["x"][1], b["d"] / 2, b["D"] / 2)])))
     sp = b["spring"]["x"]
-    parts.append(("wave spring", "shaft", turned([(sp[0], sp[1], b["D"] / 2 - 1.5, b["D"] / 2 - 0.05)])))
+    parts.append(("wave spring", "shaft", turned([(sp[0], sp[1], b["spring"]["d_in"] / 2, b["D"] / 2 - 0.05)])))
     w = asm.wall
     pn = w["pins"]
     if pn is not None:
@@ -847,8 +856,8 @@ def _section(sh: Sheet, a: ActuatorDesign, asm: StackedAssembly, x_in: float, cy
             sh.ax.add_patch(Polygon(R(gx[0], gx[1], b["groove_shaft"][0] / 2, b["d"] / 2 + 1.0, sg), closed=True, fc="k", ec="k", lw=0))
         if "wave spring" in show:
             sp = b["spring"]["x"]
-            sh.ax.add_patch(Polygon(R(sp[0], sp[1], b["D"] / 2 - 1.5, b["D"] / 2, sg), closed=True, fc="#666", ec="k", lw=THIN))
-    pts["wave spring"] = (X(sum(b["spring"]["x"]) / 2), Y(b["D"] / 2 - 0.75, 1))
+            sh.ax.add_patch(Polygon(R(sp[0], sp[1], b["spring"]["d_in"] / 2, b["D"] / 2, sg), closed=True, fc="#666", ec="k", lw=THIN))
+    pts["wave spring"] = (X(sum(b["spring"]["x"]) / 2), Y((b["spring"]["d_in"] / 2 + b["D"] / 2) / 2, 1))
     pts["rear bearing"] = (X(sum(b["x"]) / 2), Y((b["d"] + b["D"]) / 4, 1))
     pts["ring 472"] = (X(sum(b["groove_housing_x"]) / 2), Y(b["D"] / 2, -1))
     pts["ring 471"] = (X(sum(b["groove_shaft_x"]) / 2), Y(b["d"] / 2 + 0.5, 1))

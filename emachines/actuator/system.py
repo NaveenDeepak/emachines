@@ -21,10 +21,13 @@ ACTUATOR_GEAR_OPTIONS = {"hub_joint": "integral", "carrier": "single",
                          # the rotor flange closes the motor end of the shaft: its bearings go on over the sun teeth
                          # the carrier plate only as large as the pins need ("max": just inside the ring's teeth), with
                          # pockets between the pins (bosses round the pins, arms to the hub, a web on the output side)
-                         "joint_options": {"bearings_over_sun": True, "carrier_plate": "min", "carrier_pockets": True},
+                         # the planets run on catalogue drawn cups (HK) pressed into their bores, on hardened pins
+                         "joint_options": {"bearings_over_sun": True, "carrier_plate": "min", "carrier_pockets": True,
+                                           "planet_bearing": "drawn_cup"},
                          # the carrier is the output face, on one crossed-roller bearing; the output loads are assumed
-                         # for a ~30 N·m joint actuator (pass your own through gear_options)
-                         "output": "face", "output_radial_load": 500.0, "output_axial_load": 300.0, "output_moment": 10.0,
+                         # (no field data yet): 60 % of 500 N / 300 N / 10 N·m, which an RB2508 carries for the life
+                         # (pass your own through gear_options)
+                         "output": "face", "output_radial_load": 300.0, "output_axial_load": 180.0, "output_moment": 6.0,
                          # small output: the carrier ring inside the planet pins, on a small RB crossed-roller bearing
                          "face_ring": "inner",
                          # the motor housing's front wall closes the gear unit (one bulkhead, sealed input bearing)
@@ -82,8 +85,8 @@ class ActuatorRequirements:
     layout           : StackedLayout
     gear_options     : further `gears.PlanetaryRequirements` fields; by default the sun is cut on the motor
                        shaft, the pins are cantilevered from one carrier plate, the housing is aluminium and the
-                       output is a face on a crossed-roller bearing sized for assumed output loads (500 N radial,
-                       300 N axial, 10 N·m tilting)
+                       output is a face on a crossed-roller bearing sized for assumed output loads (300 N radial,
+                       180 N axial, 6 N·m tilting)
     lubricant        : key of `gears.LUBRICANTS` for the gearbox efficiency
     gearbox_drag     : load-independent gearbox drag (bearings, seals, churning) at the sun [N·m]
     rank_by          : 'mass', 'length', 'inertia', 'backlash' or 'efficiency'
