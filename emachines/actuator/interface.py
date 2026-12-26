@@ -180,7 +180,7 @@ class GearboxCharacteristic:
     eta, eta_back          : forward (motor drives) and backward (output drives) efficiency at the rated
                              point (`gears.stage_efficiency`); `efficiency_at` gives any other point
     inertia_in             : gearbox inertia referred to the input (sun) [kg·m²] (`gears.input_inertia`)
-    mass                   : mass of gears, carrier, pins, housing and cover [kg] (bought parts excluded)
+    mass                   : mass of gears, carrier, pins, housing, cover, output plate, retainer and output bearing [kg] (other bought parts excluded)
     backlash               : carrier angular backlash, maximum [rad]
     od, length             : housing OD and axial length from the motor-side face to the output face [m]
     shaft_d                : input shaft diameter at the sun [m]
@@ -229,6 +229,9 @@ class GearboxCharacteristic:
             m["cover"] = 0.0                       # the host's wall closes the input side and carries its mass
         N = g.n_planets
         mass = m["sun"] + m["ring"] + m["carrier"] + m["housing"] + m["cover"] + N * (m["planet"] + m["pin"])
+        # the output side: output plate (or flange), bearing retainer and the output bearing where its mass is listed
+        mass += part_mass(d, h, "flange") + part_mass(d, h, "retainer")
+        mass += (h.out_bearing or {}).get("mass", 0.0) * (h.out_bearing or {}).get("qty", 1)
         J_in = input_inertia(d, h)
         length = (h.x["hub_end"] - h.x["cover_x0"]) * mm
         return cls(ratio=g.ratio, T_rated=T_rated, T_peak=T_peak_cap, eta=eta, eta_back=eta_b, inertia_in=J_in,

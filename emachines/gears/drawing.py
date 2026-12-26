@@ -239,7 +239,8 @@ def _gear_section(sh: _Sheet, d: PlanetaryDesign, key: str, cx: float, cy: float
              (["parallelism", f"{min(t_par, 0.008):.3f}", "B"], "opposite face")]
     if bore and bore[1] != "spline":
         items.append((["cylindricity", "0.003" if key == "planet" else f"{max(round(it_grade(bore[0], 5) / 2, 3), 0.002):.3f}"],
-                      "bore" + (" (needle raceway, 58–64 HRC)" if key == "planet" else "")))
+                      "bore" + ((" (drawn cup seat)" if "designation" in d.components.bearing else
+                                 " (needle raceway, 58–64 HRC)") if key == "planet" else "")))
     y = _frames(sh, x0 - 6, cy - ra - 22, items)
     sh.text(cx, y - 2, "Section A–A", size=3.0, ha="center")
     return y - 4
@@ -483,8 +484,11 @@ def gear_drawing(d: PlanetaryDesign, part: str = "planet", info: DrawingInfo | N
     extra = []
     if part == "planet":
         ph = planet_phasing(d)
-        extra += [f"Quantity {d.gears.n_planets} per stage; the bore {d.components.bearing['bore_fit']} is the outer raceway "
-                  f"of a {d.components.bearing['type'].split(' (')[0]}.",
+        b_ = d.components.bearing
+        extra += [f"Quantity {d.gears.n_planets} per stage; " + (
+                  f"the bore {b_['bore_fit']} holds the pressed-in drawn cup {b_['designation']} (no hardening of the bore "
+                  f"needed)." if "designation" in b_ else
+                  f"the bore {b_['bore_fit']} is the outer raceway of a {b_['type'].split(' (')[0]}."),
                   f"Phasing: {ph['mark']}; {ph['assembly_rule']}.", f"Matched set: {ph['matched_set']}."]
     if part == "ring":
         rm = d.components.ring_mount

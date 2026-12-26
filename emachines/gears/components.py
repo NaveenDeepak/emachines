@@ -14,10 +14,10 @@ from .manufacturing import iso286_limits
 
 # %% auto #0
 __all__ = ['DIN6885_KEYS', 'E_STEEL', 'NU_STEEL', 'ALPHA_STEEL', 'SPLINE_FITS', 'PRESS_FITS', 'BEARING_BORES', 'SHAPING_RUNOUT',
-           'BOLTS_88', 'ParallelKey', 'spline_geometry', 'spline_pressure', 'PressFit', 'press_fit', 'select_press_fit',
-           'adhesive_torque', 'hob_runout', 'needle_roller_diameter', 'needle_cage_rating', 'ComponentInputs',
-           'max_planet_bore', 'rim_thicknesses', 'Check', 'PlanetaryComponents', 'lubrication_advice',
-           'size_components']
+           'DRAWN_CUP_HK', 'PLANET_FS_MIN', 'BOLTS_88', 'ParallelKey', 'spline_geometry', 'spline_pressure', 'PressFit',
+           'press_fit', 'select_press_fit', 'adhesive_torque', 'hob_runout', 'needle_roller_diameter',
+           'needle_cage_rating', 'ComponentInputs', 'max_planet_bore', 'rim_thicknesses', 'Check',
+           'PlanetaryComponents', 'lubrication_advice', 'size_components']
 
 # %% ../../nbs/gears/04_components.ipynb #1195007d
 # DIN 6885-1 parallel keys: (d_min, d_max] → (b, h, t1 shaft groove, t2 hub groove), mm
@@ -187,6 +187,14 @@ def needle_cage_rating(Fw: float, Dw: float, Bc: float) -> tuple[float, int]:
     Lwe = max(Bc - 3.0, 0.6 * Bc)
     return 1.1 * _fc(Dw / Dpw) * Lwe ** (7 / 9) * Z ** 0.75 * Dw ** (29 / 27), Z
 
+
+# drawn cup needle roller bearings, open, ISO 3245 type HK (INA ratings): (name, Fw, D, C width, C_r [kN], C_0r [kN])
+DRAWN_CUP_HK = [
+    ("HK0606", 6, 10, 6, 1.61, 1.22), ("HK0608", 6, 10, 8, 2.03, 1.65), ("HK0808", 8, 12, 8, 2.75, 2.60),
+    ("HK0810", 8, 12, 10, 3.80, 3.95), ("HK1010", 10, 14, 10, 4.40, 5.10),
+]
+PLANET_FS_MIN = 2.0           # static safety of a drawn cup planet bearing at the peak pin load (shock in a robot joint)
+
 # %% ../../nbs/gears/04_components.ipynb #f8600aaa
 # VDI 2230 Table A1 (approximate): 8.8, μ_G = 0.12 → (thread, assembly preload F_M [N], tightening torque M_A [N·m], clearance hole [mm])
 BOLTS_88 = {"M3": (2_300, 1.3, 3.4), "M4": (4_000, 3.0, 4.5), "M5": (6_600, 5.9, 5.5), "M6": (9_300, 10.1, 6.6),
@@ -226,6 +234,10 @@ class ComponentInputs:
                        a boss round each pin, an arm from each boss to the hub, and a web on the output side
     carrier_plate    : carrier plate diameter: 'max' (just inside the ring's tip circle, covering the planets) or 'min'
                        (the smallest the pins need: pin circle + pin + 2 walls of max(3, d_pin/2), rounded up)
+    planet_bearing   : 'cage' (needle roller cage on the hardened pin, in the hardened planet bore, rating estimated) or
+                       'drawn_cup' (catalogue drawn cup HK pressed into the planet bore, running on the hardened pin;
+                       its width must fit the planet, and it must keep PLANET_FS_MIN static safety at the peak load)
+    peak_ratio       : peak over rated output torque, for the static check of a drawn cup planet bearing
     washer_t         : thrust washer thickness per side
     axial_clearance  : running clearance per side
     bolt             : bolt size for clamping the ring ('M3' … 'M12')
@@ -254,6 +266,8 @@ class ComponentInputs:
     plate_t: float | None = None
     carrier_plate: str = "max"
     carrier_pockets: bool = False
+    planet_bearing: str = "cage"
+    peak_ratio: float = 1.0
     washer_t: float = 1.0
     axial_clearance: float = 0.5
     bolt: str = "M5"
@@ -482,15 +496,26 @@ def size_components(ps: PlanetarySet, rating: PlanetaryRating, ci: ComponentInpu
         raise ValueError("carrier must be 'double' or 'single'")
     single = ci.carrier == "single"
     K_Hb_assumed = rating.factors.get("K_Hbeta", 1.2)
+    if ci.planet_bearing not in ("cage", "drawn_cup"):
+        raise ValueError(f"planet_bearing must be 'cage' or 'drawn_cup', not {ci.planet_bearing!r}")
+    cup = ci.planet_bearing == "drawn_cup"
+    cands: list = ([(float(D), hk) for hk in DRAWN_CUP_HK for D in [hk[2]] if hk[3] <= pl.b and D <= Ew_max] if cup
+                   else [(float(x), None) for x in range(8, int(Ew_max) + 1)] or [(Ew_max, None)])
     trial = None
-    for Ew in [float(x) for x in range(8, int(Ew_max) + 1)] or [Ew_max]:
-        Fw, Dw = _cage_for_bore(Ew)
-        if Fw < 4:
-            continue
+    for Ew, hk in cands:
+        if hk is not None:
+            Fw, Bc, C0 = float(hk[1]), float(hk[3]), hk[5] * 1000
+            Dw = (Ew - Fw) / 2
+        else:
+            Fw, Dw = _cage_for_bore(Ew)
+            C0 = math.nan
+            if Fw < 4:
+                continue
         m_p = density * math.pi / 4 * (pl.d ** 2 - Ew ** 2) * pl.b              # kg
         F_cf = m_p * w_c ** 2 * ps.a_w / 1000                                   # N
         F_pin = F_teeth + F_cf
-        C_est, Z = needle_cage_rating(Fw, Dw, Bc)
+        C_est, Z = (hk[4] * 1000, 0) if hk is not None else needle_cage_rating(Fw, Dw, Bc)
+        fs = C0 / (F_pin * ci.peak_ratio) if hk is not None else math.inf
         L10h = (C_est / F_pin) ** (10 / 3) * 1e6 / (60 * n_b) if n_b > 0 else math.inf
         I = math.pi * Fw ** 4 / 64
         if single:
@@ -512,29 +537,43 @@ def size_components(ps: PlanetarySet, rating: PlanetaryRating, ci: ComponentInpu
             K_Hb = 1.0
             tilt = delta / pl.b * 10
         sig_pin = 32 * M / (math.pi * Fw ** 3)
-        trial = (Ew, Fw, Dw, Z, F_pin, F_cf, C_est, L10h, t_c, L, M, sig_pin, delta, p_plate, K_Hb, tilt)
+        trial = (Ew, Fw, Dw, Z, F_pin, F_cf, C_est, L10h, t_c, L, M, sig_pin, delta, p_plate, K_Hb, tilt, Bc, C0, fs, hk)
         if (L10h >= L_h and sig_pin <= ci.sigma_pin_allow and tilt <= 0.01
-                and p_plate <= ci.p_plate_allow and K_Hb <= K_Hb_assumed):
+                and p_plate <= ci.p_plate_allow and K_Hb <= K_Hb_assumed and fs >= PLANET_FS_MIN):
             break
     if trial is None:
-        raise ValueError("planet is too small for any needle cage assembly")
-    Ew, Fw, Dw, Z, F_pin, F_cf, C_est, L10h, t_c, L, M, sig_pin, delta, p_plate, K_Hb, tilt = trial
+        raise ValueError("planet is too small for any " + ("drawn cup HK as wide as the planet" if cup
+                                                            else "needle cage assembly"))
+    Ew, Fw, Dw, Z, F_pin, F_cf, C_est, L10h, t_c, L, M, sig_pin, delta, p_plate, K_Hb, tilt, Bc, C0, fs, hk = trial
     C_req = F_pin * (60 * n_b * L_h / 1e6) ** 0.3
-    cage_txt = f"needle roller cage assembly K {Fw:g} × {Ew:g} × {Bc:g} (ISO 3030), or equivalent"
-    if Bc > 2 * Fw:
-        cage_txt += f"; if no single cage this wide is listed, use two cages of about {Bc / 2:.0f} mm side by side"
-    brg = {"type": cage_txt,
-           "Fw": Fw, "Ew": Ew, "Bc": Bc, "Dw": Dw, "rollers": Z, "F_pin": F_pin, "F_centrifugal": F_cf,
-           "speed_rpm": n_b, "C_req": C_req, "C_est": C_est, "L10h_est": L10h, "planet_rim": (pl.df - Ew) / 2,
-           "raceways": "pin and planet bore 58–64 HRC, Ra ≤ 0.2 µm, cylindricity IT3", "bore_fit": "G6", "pin_fit": "j5"}
-    checks.append(Check("planet bearing L10h (estimated rating)", L10h, L_h, "h", upper=False))
+    rf = "h6" if cup else "j5"
+    if cup:
+        brg = {"type": (f"drawn cup needle roller bearing {hk[0]} (ISO 3245, {Fw:g} × {Ew:g} × {Bc:g}, open; INA, SKF, "
+                        f"NTN or equivalent), pressed into the planet bore"),
+               "designation": hk[0], "Fw": Fw, "Ew": Ew, "Bc": Bc, "Dw": Dw, "rollers": None, "F_pin": F_pin,
+               "F_centrifugal": F_cf, "speed_rpm": n_b, "C_req": C_req, "C_est": C_est, "C0": C0,
+               "F_peak": F_pin * ci.peak_ratio, "fs_static": fs, "L10h_est": L10h, "planet_rim": (pl.df - Ew) / 2,
+               "raceways": "pin 58–64 HRC, Ra ≤ 0.2 µm (the cup is the outer raceway: planet bore needs no hardening)",
+               "bore_fit": "N6", "pin_fit": rf}
+        checks += [Check(f"planet bearing L10h ({hk[0]} catalogue rating)", L10h, L_h, "h", upper=False),
+                   Check("planet bearing static safety at the peak pin load (C0 / F_peak)", fs, PLANET_FS_MIN, "",
+                         upper=False)]
+    else:
+        cage_txt = f"needle roller cage assembly K {Fw:g} × {Ew:g} × {Bc:g} (ISO 3030), or equivalent"
+        if Bc > 2 * Fw:
+            cage_txt += f"; if no single cage this wide is listed, use two cages of about {Bc / 2:.0f} mm side by side"
+        brg = {"type": cage_txt,
+               "Fw": Fw, "Ew": Ew, "Bc": Bc, "Dw": Dw, "rollers": Z, "F_pin": F_pin, "F_centrifugal": F_cf,
+               "speed_rpm": n_b, "C_req": C_req, "C_est": C_est, "L10h_est": L10h, "planet_rim": (pl.df - Ew) / 2,
+               "raceways": "pin and planet bore 58–64 HRC, Ra ≤ 0.2 µm, cylindricity IT3", "bore_fit": "G6", "pin_fit": rf}
+        checks.append(Check("planet bearing L10h (estimated rating)", L10h, L_h, "h", upper=False))
     if single:
         pin_len = t_c + pl.b + 2 * ci.washer_t + 1.5                        # + retaining ring groove at the free end
         pin = {"d": Fw, "length": pin_len, "lever": L, "M_max": M, "sigma_b": sig_pin, "deflection": delta,
                "slope_per_10mm": tilt, "K_Hbeta_from_slope": K_Hb, "plate_pressure": p_plate,
                "material": "100Cr6 (1.3505), EN ISO 683-17, through hardened and tempered 58–64 HRC",
-               "fit_in_plates": f"pressed into the plate over {t_c:g} mm: hole N7 on the j5 pin; retaining ring at the free end",
-               "raceway_fit": "j5", "surface": "Ra ≤ 0.2 µm on raceway"}
+               "fit_in_plates": f"pressed into the plate over {t_c:g} mm: hole N7 on the {rf} pin; retaining ring at the free end",
+               "raceway_fit": rf, "surface": "Ra ≤ 0.2 µm on raceway"}
         checks += [Check("pin bending stress (cantilever)", sig_pin, ci.sigma_pin_allow, "MPa"),
                    Check("pin edge pressure in plate bore", p_plate, ci.p_plate_allow, "MPa"),
                    Check("pin slope per 10 mm face", tilt, 0.01, "mm"),
@@ -543,7 +582,7 @@ def size_components(ps: PlanetarySet, rating: PlanetaryRating, ci: ComponentInpu
         pin_len = pl.b + 2 * ci.washer_t + 2 * t_c
         pin = {"d": Fw, "length": pin_len, "span": L, "M_max": M, "sigma_b": sig_pin, "deflection": delta,
                "plate_pressure": p_plate, "material": "100Cr6 (1.3505), EN ISO 683-17, through hardened and tempered 58–64 HRC",
-               "fit_in_plates": "plate holes N7 on the j5 pin (light press), pin secured against rotation", "raceway_fit": "j5", "surface": "Ra ≤ 0.2 µm on raceway"}
+               "fit_in_plates": f"plate holes N7 on the {rf} pin (light press), pin secured against rotation", "raceway_fit": rf, "surface": "Ra ≤ 0.2 µm on raceway"}
         checks += [Check("pin bending stress", sig_pin, ci.sigma_pin_allow, "MPa"),
                    Check("pin pressure on plate bore", p_plate, ci.p_plate_allow, "MPa"),
                    Check("pin deflection per 10 mm face", delta / pl.b * 10, 0.01, "mm")]

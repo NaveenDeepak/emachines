@@ -7,6 +7,7 @@ import csv
 import math
 import os
 from dataclasses import dataclass, field, asdict, replace
+from typing import Any
 
 import numpy as np
 
@@ -14,7 +15,7 @@ from .involute import GearGeometry, standard_modules
 from .layout import PlanetarySet, tooth_count_candidates, module_limits
 from .rating import MATERIALS, PART_MATERIALS, PartMaterial, GearMaterial, RatingInputs, PlanetaryRating, rate_planetary
 from .components import (ComponentInputs, PlanetaryComponents, ParallelKey, rim_thicknesses,
-                                        size_components, _hub_depth, BOLTS_88)
+                                        size_components, _hub_depth, BOLTS_88, DRAWN_CUP_HK)
 from .manufacturing import (backlash_allowances, gear_data_sheet, gear_outline, write_dxf,
                                            iso286_limits, fmt_fit, it_grade, DataRow)
 
@@ -105,9 +106,11 @@ class PlanetaryRequirements:
                             S_Fmin=self.S_Fmin, flank_finish=self.flank_finish)
 
     def component_inputs(self) -> ComponentInputs:
+        peak = max(1.0, self.output_peak_torque / self.torque_out) if self.output_peak_torque > 0 < self.torque_out else 1.0
+        opts: dict[str, Any] = {"peak_ratio": peak, **self.joint_options}
         return ComponentInputs(envelope_d=self.envelope_d, shaft_d=self.shaft_d,
                                envelope_length=self.envelope_length, hub_joint=self.hub_joint,
-                               housing_wall=self.housing_wall, carrier=self.carrier, **self.joint_options)
+                               housing_wall=self.housing_wall, carrier=self.carrier, **opts)
 
     def material_set(self) -> dict[str, GearMaterial]:
         return {k: MATERIALS[v] for k, v in self.materials.items()}
@@ -169,6 +172,12 @@ def evaluate(req: PlanetaryRequirements, zs: int, zp: int, zr: int, m: float, n_
         rims = rim_thicknesses(ps, ci, planet_bore=c0.bearing["Ew"])
         r = rate_planetary(ps, inp, mats, rims)
         c = size_components(ps, r, ci, req.life_h, req.n_in, req.K_A)
+        k_slope = c.pin.get("K_Hbeta_from_slope")
+        if ci.planet_bearing == "drawn_cup" and k_slope is not None and k_slope > inp.K_Hbeta:
+            # a drawn cup fixes the pin diameter: rate the gears with the face load factor the pin's slope gives
+            inp = replace(inp, K_Hbeta=math.ceil(k_slope * 20) / 20)
+            r = rate_planetary(ps, inp, mats, rims)
+            c = size_components(ps, r, ci, req.life_h, req.n_in, req.K_A)
     except ValueError:
         return None
     bl = backlash_allowances(ps, req.grade)
@@ -189,6 +198,8 @@ def design_planetary(req: PlanetaryRequirements, max_results: int = 10) -> list[
                                        ring_rim=1.75, sun_rim=0.5)
             for m in standard_modules(max(m_lo, req.m_min), m_hi, series_ii=req.series_ii):
                 b_lo = max(5.0, math.ceil(6 * m))
+                if ci.planet_bearing == "drawn_cup":           # the planet is at least as wide as the narrowest cup
+                    b_lo = max(b_lo, float(min(hk[3] for hk in DRAWN_CUP_HK)))
                 b_hi = 1.2 * c.zs * m
                 if req.envelope_length is not None:
                     b_hi = min(b_hi, req.envelope_length - (1 if req.carrier == "single" else 2) * 4.0 - 2 * 1.0 - 2 * 0.5)
@@ -385,10 +396,10 @@ def parts_list(d: PlanetaryDesign) -> list[tuple[int, str, int, str, str]]:
                 if c.sun_hub["joint"] == "integral" else
                 f"z {g.sun.z}, m {g.sun.m:g}, b {g.sun.b:g}, bore Ø{d.req.shaft_d:g} {c.sun_hub['bore_fit']}")
     items = [("Sun gear" if c.sun_hub["joint"] != "integral" else "Sun pinion shaft", 1, sun_desc, mt("sun")),
-             ("Planet gear", N, f"z {g.planet.z}, m {g.planet.m:g}, b {g.planet.b:g}, bore Ø{c.bearing['Ew']:g} G6", mt("planet")),
+             ("Planet gear", N, f"z {g.planet.z}, m {g.planet.m:g}, b {g.planet.b:g}, bore Ø{c.bearing['Ew']:g} {c.bearing['bore_fit']}", mt("planet")),
              ("Ring gear", 1, f"z {g.ring.z}, m {g.ring.m:g}, b {g.ring.b:g}, OD Ø{c.ring_mount['ring_od']:g}", mt("ring")),
              ("Planet bearing", N, c.bearing["type"], f"C_req {c.bearing['C_req'] / 1000:.2f} kN"),
-             ("Planet pin", N, f"Ø{c.pin['d']:g} j5 × {c.pin['length']:g}", mt("pin")),
+             ("Planet pin", N, f"Ø{c.pin['d']:g} {c.pin['raceway_fit']} × {c.pin['length']:g}", mt("pin")),
              ("Thrust washer", 2 * N, c.axial["thrust_washers"].split(", ")[1], mt("thrust_washer")),
              ]
     if "post_width" in c.carrier:
