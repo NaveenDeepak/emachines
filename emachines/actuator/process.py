@@ -100,13 +100,14 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      "Bond the diametric encoder magnet into the shaft's rear end, 1 mm proud. Check the runout of the magnet "
                      "bore to the journals and balance the rotor to G2.5.", ("encoder magnet",), R3, -8),
     ] + ([
-        AssemblyStep("final assembly", "Input bearing into the bulkhead",
-                     f"Press the {(h.in_bearing or {})['designation']}-2RS into the bulkhead's Ø{2 * w['seat'][1]:g} H7 seat of the motor "
-                     f"housing {info.part_number('motor_housing')} from the front, pushing on the outer ring, against the shoulder; "
-                     f"fit {(h.in_bearing or {})['retaining_ring']} in front of it.", ("input ",), H0, -15),
+        AssemblyStep("final assembly", "Input bearing onto the journal",
+                     f"Press the {(h.in_bearing or {})['designation']}-2RS onto the motor shaft's front journal (k5), pushing on the "
+                     f"inner ring only, against the journal shoulder. The bulkhead's Ø{2 * w['seat'][1]:g} "
+                     f"{(h.in_bearing or {})['housing_fit']} seat is open to the motor side; the outer ring slides into it when the "
+                     "motor goes in, up to the shoulder on the gear side.", ("input ",), H0, -15),
         AssemblyStep("final assembly", "Motor housing onto the gear unit",
-                     f"Offer the bulkhead's spigot Ø{2 * w['spigot'][2]:g} g6 into the gear unit's ring seat bore and fit the "
-                     f"{w['screws']} cover screws {w['screw']} × {w['screw_len']:g} (button heads) from the rotor side, crosswise. "
+                     f"Offer the bulkhead's spigot Ø{2 * w['spigot'][2]:g} {h.cover['spigot_fit']} into the gear unit's ring seat bore and fit the "
+                     f"{w['screws']} cover screws ISO 4762 {w['screw']} × {w['screw_len']:g} down the can from the rotor side, crosswise. "
                      "The spigot locates the gear unit; no dowel pins.", H0, H1, -20),
     ] if host else [
         AssemblyStep("final assembly", "Motor housing onto the gear unit",
@@ -123,11 +124,14 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      f"carrier plate, and press the journal (k5) in until shoulder C seats on the inner ring. Fit "
                      f"{b['ring_shaft']} on the shaft from the rear. The shaft now turns freely.", R3, F1, dz),
         AssemblyStep("final assembly", "Motor into the housing",
-                     "Offer the motor to the housing from the rear: the sun teeth pass through the "
-                     + ("bulkhead's input bearing" if host else "front wall and the cover bearing")
-                     + " and mesh with the planets (turn the output slightly), the front journal enters the "
-                     + ("input" if host else "cover") + f" bearing and the carrier's spigot the can bore, until face B of the carrier seats on the can's rear "
-                     f"face. Fit the {cr['screws']} carrier screws M3 × {asm.screws['carrier_len']:g} radially.",
+                     "Offer the motor to the housing from the rear: "
+                     + ("the input bearing on the front journal slides into the bulkhead's seat (no press) and the sun teeth, "
+                        "through the shoulder's bore, mesh with the planets (turn the output slightly); the wave spring brings "
+                        "the bearing onto the gear-side shoulder" if host else
+                        "the sun teeth pass through the front wall and the cover bearing and mesh with the planets (turn the "
+                        "output slightly), the front journal enters the cover bearing")
+                     + f"; the carrier's spigot enters the can bore until face B of the carrier seats on the can's rear "
+                     f"face. Fit the {cr['screws']} carrier screws ISO 10642 M3 × {asm.screws['carrier_len']:g} radially, flush.",
                      F1, F2, -dz),
         AssemblyStep("final assembly", "Leads, encoder PCB and rear cover",
                      f"Connect the phase leads, which come straight through the carrier plate, to the PCB and mount it "

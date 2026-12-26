@@ -115,6 +115,7 @@ def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
     asm = asm or stacked_assembly(a)
     info = info or actuator_info()
     w, c, cr = asm.wall, asm.can, asm.carrier
+    h = a.gearbox.housing
     host = bool(w.get("host"))                             # the front wall is the gear unit's bulkhead
     z_lo, z_hi, R = c["z0"], (w["spigot"][1] if host else w["z1"]), c["r_out"]
     sh = Sheet(info)
@@ -136,17 +137,18 @@ def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
     _hole(sh, X(cr["screw_z"] - 1.7), X(cr["screw_z"] + 1.7), Y(c["r_in"]), Y(c["r_out"]))
     # diameters from the axis (half section)
     d_bore = 2 * c["r_in"]
-    for z, r, text in ((z_lo + 0.5 * (w["z0"] - z_lo), c["r_in"], _lim(d_bore, "H7")), (w["z0"] + w["t"] / 2, w["r_hole"],
-                                                                                       f"Ø{2 * w['r_hole']:.2f}")):
+    r_wb = w["seat"][1] if host else w["r_hole"]
+    for z, r, text in ((z_lo + 0.5 * (w["z0"] - z_lo), c["r_in"], _lim(d_bore, "H7")), (w["z0"] + w["t"] / 2, r_wb,
+                                                                                       f"Ø{2 * r_wb:.2f}")):
         sh.dim([X(z), cy], [X(z), Y(r)], text, (0, 0))
     sh.dim([X(z_hi) + 4, cy], [X(z_hi) + 4, Y(R)], f"Ø{2 * R:g}", (6, 0))
     sh.char(f"can bore {_lim(d_bore, 'H7')}", "bore gauge")
     if host:
         sp, (zs, rs) = w["spigot"], w["seat"]
-        sh.dim([X(sp[1] - 1.0), cy], [X(sp[1] - 1.0), Y(sp[2])], _lim(2 * sp[2], "g6") + " spigot", (10, 0))
+        sh.dim([X(sp[1] - 1.0), cy], [X(sp[1] - 1.0), Y(sp[2])], _lim(2 * sp[2], h.cover["spigot_fit"]) + " spigot", (10, 0))
         sh.dim([X((zs + w["z1"]) / 2), cy], [X((zs + w["z1"]) / 2), Y(rs)], _lim(2 * rs, "H7"), (0, 0))
-        sh.char(f"spigot {_lim(2 * sp[2], 'g6')}", "micrometer")
-        sh.char(f"input bearing seat {_lim(2 * rs, 'H7')}", "bore gauge")
+        sh.char(f"spigot {_lim(2 * sp[2], h.cover['spigot_fit'])}", "micrometer")
+        sh.char(f"input bearing seat {_lim(2 * rs, (h.in_bearing or {})['housing_fit'])}", "bore gauge")
     # axial dimensions from datum B (front face), above the section
     zB = w["z1"]
     xs = [(X(w["z0"]), f"{w['t']:g} ±0.05"), (X(cr["screw_z"]), f"{zB - cr['screw_z']:.2f} ±0.1"),
@@ -158,12 +160,12 @@ def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
     # hole callouts below the axis
     yl = cy - 10
     calls = [((X(w["z0"]), Y(rp + w["cb_d"] / 2)), f"{w['screws']} × Ø{w['hole']:g}, ⌴ Ø{w['cb_d']:g} ↧{w['cb_t']:g}, EQS on Ø{w['pcd']:g} (cover screws)"),
-             ((X(cr["screw_z"]), Y(c["r_in"])), f"{cr['screws']} × Ø3.4 radial, EQS at 45° (carrier screws)"),
+             ((X(cr["screw_z"]), Y(c["r_in"])), f"{cr['screws']} × Ø3.4 radial, ⌵ Ø6.9 × 90°, EQS at 45° (carrier screws)"),
              ] + ([((X(w["z1"] - 1), Y(rp - rh)), f"{w['pins']['n']} × Ø{w['pins']['d']:g} H7 through, on Ø{w['pins']['pcd']:g} at 30° to "
                                             "the screws: drill and ream with the gear cover at assembly")] if w["pins"] else [])
     if host:
-        calls.append(((X(w["seat"][0] + 1), Y(w["seat"][1])), f"input bearing seat {_lim(2 * w['seat'][1], 'H7')}, "
-                      f"shoulder Ø{2 * w['r_hole']:.1f}; groove for {(a.gearbox.housing.in_bearing or {})['retaining_ring']}"))
+        calls.append(((X(w["seat"][0] + 1), Y(w["seat"][1])), f"input bearing seat {_lim(2 * w['seat'][1], (h.in_bearing or {})['housing_fit'])}, "
+                      f"open to the motor side; shoulder Ø{2 * w['shoulder'][2]:.1f} × {w['shoulder'][1] - w['shoulder'][0]:g} on the gear side"))
     for k, (p, text) in enumerate(calls):
         sh.leader(p, (X(z_lo) - 4, yl - 7 * k), text, ha="left", char=True)
     zb = z_lo + 0.3 * (w["z0"] - z_lo)
@@ -176,7 +178,7 @@ def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
              (["cylindricity", "0.01"], f"can bore Ø{d_bore:g}"), (["position", "Ø0.20", "A", "B"], "cover screw holes"),
              (["position", "Ø0.20", "A", "C"], "carrier screw holes")]
     if host:
-        items += [(["coaxiality", "Ø0.01", "A"], "input bearing seat"), (["coaxiality", "Ø0.02", "A"], "spigot")]
+        items += [(["coaxiality", "Ø0.006", "A"], "input bearing seat"), (["coaxiality", "Ø0.006", "A"], "spigot")]
     for cells, lab in items:
         sh.char(f"{lab}: {' '.join(cells)}", "CMM")
     _frames(sh, 205.0, 125.0, items)
@@ -189,7 +191,7 @@ def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
             ("Datum B", "front face, on the gear unit's housing" if host else "front face, on the gear unit's cover"),
             ("Datum C", "rear face, the stator carrier's axial stop")]
     if host:
-        rows += [("Bulkhead", f"closes the gear unit: spigot {_lim(2 * w['spigot'][2], 'g6')} in its ring seat bore, input "
+        rows += [("Bulkhead", f"closes the gear unit: spigot {_lim(2 * w['spigot'][2], h.cover['spigot_fit'])} in its ring seat bore, input "
                               f"bearing {(a.gearbox.housing.in_bearing or {})['designation']}-2RS in the {_lim(2 * w['seat'][1], 'H7')} seat; "
                               "seat, spigot and can bore turned in one clamping")]
         if w.get("recess"):
@@ -281,7 +283,9 @@ def carrier_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
     calls = [((X(t["z_end"] - 0.5), Y(rcl)), f"{cl['screws']} × {cl['screw']}-6H ↧{td - 1.0:g}, drill Ø2.05 ↧{td:g}, EQS on Ø{cl['pcd']:g} at 45° (clamp ring)"),
              ((X(cr["plate"][0]), Y(ld["r"])), f"{ld['n']} × Ø{ld['d']:g} through, EQS on Ø{2 * ld['r']:g} at 30° (phase leads); deburr, insulating sleeve"),
              ((X(cr["screw_z"]), Y(cr["r_bay"])), f"{cr['screws']} × M3-6H radial through the spigot, EQS at 45° (carrier screws)"),
-             ((X(rc["screw_z"]), Y(c["r_out"])), f"{rc['screws']} × Ø3.4 radial, EQS at 45° (rear cover screws)"),
+             ((X(cr["plate"][0]), Y(cr["pcb_screws"]["r"])), f"{cr['pcb_screws']['n']} × M2-6H ↧{cr['pcb_screws']['depth']:g} in the rear "
+                                                             f"face, EQS on Ø{2 * cr['pcb_screws']['r']:g} at 90° (PCB screws)"),
+             ((X(rc["screw_z"]), Y(c["r_out"])), f"{rc['screws']} × Ø3.4 radial, ⌵ Ø6.9 × 90°, EQS at 45° (rear cover screws)"),
              ((X((gx0 + gx1) / 2), Y(gd / 2)), f"groove Ø{gd:g} H11 × {b['groove_housing'][1]:g} H13 ({b['ring_housing']})"),
              ((X((b["shoulder"][0] + b["shoulder"][1]) / 2), Y(b["shoulder"][2])), f"Ø{2 * b['shoulder'][2]:g} (bearing shoulder)")]
     for k, (p, text) in enumerate(calls):
@@ -408,7 +412,7 @@ def shaft_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stack
     sh.datum([X(zC), Y(ld[3])], "C", (0, 1), 4)
     sh.surf([X(zj) + 2, Y(b["d"] / 2, -1)], [X(zj) + 6, Y(b["d"] / 2, -1) - 5], "Ra 0.4")
     sh.text(X((z_lo + z_hi) / 2), yb - 5.5 * len(xs) - 1, f"View  {scale_text(s)}", size=3.0, ha="center")
-    items = [(["runout", "0.010", "A-B"], "journals"), (["runout", "0.010", "A-B"], f"spigot Ø{sh_['spigot']['d']:g}"),
+    items = [(["runout", "0.006", "A-B"], "journals"), (["runout", "0.010", "A-B"], f"spigot Ø{sh_['spigot']['d']:g}"),
              (["runout", "0.02", "A-B"], "flange face (axial)"), (["perpendicularity", "0.010", "A-B"], "shoulder C"),
              (["runout", "0.015", "A-B"], "sun teeth (tip)"), (["position", "Ø0.10", "A-B", "C"], "flange threads")]
     for cells, lab in items:
@@ -484,15 +488,18 @@ def rear_cover_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: 
     _frames(sh, 150.0, cy - 40, items)
     sh.text(X(z_hi) + 24, Y(R, -1), f"Section A–A  {scale_text(s)}", size=3.0, ha="left")
     ev = 0.5
-    _end_view(sh, 230.0, cy + 40, ev, [(R, "solid"), (rc["spigot"][2], "hidden")], [], f"View from the rear  {scale_text(ev)}")
+    _end_view(sh, 230.0, cy + 40, ev, [(R, "solid"), (rc["spigot"][2], "hidden")],
+              [(rc["cable_exit"]["r"], rc["cable_exit"]["d"] / 2, 1, rc["cable_exit"]["angle"])], f"View from the rear  {scale_text(ev)}")
     rows = [("Material", "EN AW-6082 T6"), ("Finish", "anodised 15 µm (ISO 7599, AA15) after machining"),
             ("Fit", f"spigot {_lim(2 * R, 'g6')} in the rim bore Ø{2 * c['r_in']:g} H8 of {info.part_number('stator_carrier')}"),
-            ("Screws", f"{rc['screws']} × ISO 7380-1 {rc['screw']} × {asm.screws['rear_len']:g} through the carrier rim"),
-            ("Encoder", f"PCB Ø{2 * asm.encoder['pcb']['r']:g} × {asm.encoder['pcb']['t']:g} inside; cable exit to suit"),
+            ("Screws", f"{rc['screws']} × ISO 10642 {rc['screw']} × {asm.screws['rear_len']:g} through the carrier rim"),
+            ("Encoder", f"PCB Ø{2 * asm.encoder['pcb']['r']:g} × {asm.encoder['pcb']['t']:g} inside, on the carrier plate"),
+            ("Cable exit", f"Ø{rc['cable_exit']['d']:g} H11 through on Ø{2 * rc['cable_exit']['r']:g}, between two radial "
+                           f"screws: {rc['cable_exit']['text']}"),
             ("Mass", f"{asm.mass('rear cover') * 1e3:.0f} g")]
     lines = ["Holes shown rotated into the section plane; threads ISO 965-1 6H.",
              "Break all edges 0.2 × 45°.",
-             "Cable exit and PCB mounting are left to the electronics design; keep them clear of the radial threads."]
+             "Deburr the cable exit; the grommet must seat without sharp edges."]
     return _finish(sh, a, asm, info, "rear_cover", s, rows, lines, "EN AW-6082 T6, anodised", asm.mass("rear cover"))
 
 # %% ../../nbs/actuator/05_part_drawings.ipynb #85687a33

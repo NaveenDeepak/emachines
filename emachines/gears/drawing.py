@@ -663,7 +663,7 @@ def _carrier_front(sh: _Sheet, d: PlanetaryDesign, cx: float, cy: float, s: floa
     p_top = (cx, cy + g.a_w * s)
     pos = it_grade(g.a_w, 7)
     sh.leader((p_top[0] - rh * 0.7, p_top[1] + rh * 0.7), (cx - Rp - 2, cy + Rp + 4),
-              f"{N}× {_lim(c.pin['d'], 'N7')}", ha="right")
+              f"{N}× {_lim(c.pin['d'], 'R7')}", ha="right")
     sh.frame(cx - Rp - 48, cy + Rp - 6, ["position", f"Ø{max(pos, 0.01):.3f}", "B", "A"])
     sh.text(cx - Rp - 48, cy + Rp - 9, f"pin holes on Ø{2 * g.a_w:.3f} (= 2 a_w) at {360 / N:g}°", size=2.0)
     sh.leader((cx + rb * 0.7, cy - rb * 0.7), (cx + Rp * 0.55, cy - Rp - 6), f"Ø{math.ceil(c.carrier['sun_clearance_bore']):g} (sun clearance)")
@@ -800,7 +800,7 @@ def carrier_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Hous
     ob, o = h.out_bearing, h.output
     rows = [("Type", c.carrier["type"]), ("Outside diameter", _lim(c.carrier["plate_d"], "h7")),
             ("Plate thickness", f"{st['t']:g} mm" + ("" if single else " (two plates)")),
-            ("Pin holes", f"{g.n_planets}× {_lim(c.pin['d'], 'N7')} at {360 / g.n_planets:g}°"),
+            ("Pin holes", f"{g.n_planets}× {_lim(c.pin['d'], 'R7')} at {360 / g.n_planets:g}°"),
             ("Pin circle", f"Ø{2 * g.a_w:.4f} mm = 2 a_w"),
             ("Hole position", f"Ø{it_grade(g.a_w, 7):.3f} to B, A: keeps the centre distance within ±f_a = ±{d.allowances['f_a'] * 1000:.0f} µm"),
             ("Sun clearance", f"Ø{math.ceil(c.carrier['sun_clearance_bore']):g} mm min, "
@@ -1096,7 +1096,8 @@ def _asm_housing(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, x_in: float, 
                 P = rect(ib["x"][0], ib["x"][1], ib["d"] / 2, ib["D"] / 2, sg)
                 sh.poly(P, lw=_THIN, fc="white"); sh.line([P[0], P[2]], lw=_THIN); sh.line([P[1], P[3]], lw=_THIN)
                 g2 = ib["groove_x"]
-                sh.ax.add_patch(Polygon(rect(g2[0], g2[1], ib["D"] / 2 - 1.0, ib["groove"][0] / 2, sg), closed=True, fc="k", ec="k", lw=0))
+                if g2:
+                    sh.ax.add_patch(Polygon(rect(g2[0], g2[1], ib["D"] / 2 - 1.0, ib["groove"][0] / 2, sg), closed=True, fc="k", ec="k", lw=0))
             continue
         prof = []
         for x0, x1, _, ro in hub:
@@ -1541,7 +1542,7 @@ def _housing_face_drawing(d: PlanetaryDesign, info: DrawingInfo, h: HousingDesig
     _frames(sh, 222.0, ey - H["D"] / 2 * ev - 18, [
         (["cylindricity", f"{cyl:.3f}"], "ring seat"),
         (["perpendicularity", "0.010", "A"], "face B"),
-        (["coaxiality", "Ø0.010", "A"], "bearing seat"),
+        (["coaxiality", "Ø0.006", "A"], "bearing seat"),
         (["perpendicularity", "0.005", "A"], "bearing shoulder face"),
         (["parallelism", "0.010", "B"], "output end face"),
         (["position", "Ø0.20", "A", "B"], "tapped holes")])
@@ -1596,15 +1597,24 @@ def _plate_drawing(d: PlanetaryDesign, info: DrawingInfo, h: HousingDesign) -> F
     for k in range(o["bolts"]):
         a = math.pi / o["bolts"] + 2 * math.pi * k / o["bolts"]
         sh.circle((fx + rbc * s * math.cos(a), cy + rbc * s * math.sin(a)), dh / 2 * s)
-    for k in range(4):
-        p = (fx + rbc * s * math.cos(k * math.pi / 2), cy + rbc * s * math.sin(k * math.pi / 2))
+    n_ps = o["plate_screws"]
+    for k in range(n_ps):
+        a = 2 * math.pi * k / n_ps
+        p = (fx + rbc * s * math.cos(a), cy + rbc * s * math.sin(a))
         sh.circle(p, dh / 2 * s); sh.circle(p, csk / 2 * s, lw=_THIN)
+    dw: dict = o.get("dowels") or {}
+    for k in range(dw.get("n", 0)):
+        a = dw["angle"] + math.pi * k
+        sh.circle((fx + rbc * s * math.cos(a), cy + rbc * s * math.sin(a)), dw["d"] / 2 * s)
     sh.cross((fx, cy), Rf * s + 4)
     a = math.pi / o["bolts"]
     sh.leader((fx + rbc * s * math.cos(a), cy + rbc * s * math.sin(a)), (fx + Rf * s + 4, cy + Rf * s + 8),
               f"{o['bolts']} × Ø{dh:g} EQS (output bolts into the carrier)", char=True)
-    sh.leader((fx, cy + rbc * s), (fx - Rf * s - 4, cy + Rf * s + 8),
-              f"4 × Ø{dh:g}, ⌵ Ø{csk:g} × 90° (plate screws)", ha="right", char=True)
+    sh.leader((fx + rbc * s, cy), (fx - Rf * s - 4, cy + Rf * s + 8),
+              f"{n_ps} × Ø{dh:g}, ⌵ Ø{csk:g} × 90° (plate screws)", ha="right", char=True)
+    if dw:
+        sh.leader((fx, cy - rbc * s), (fx + Rf * s + 4, cy - Rf * s - 8),
+                  f"{dw['n']} × Ø{dw['d']:g} H7 through (dowels)", char=True)
     sh.frame(fx - Rf * s, cy - Rf * s - 12, ["position", "Ø0.10", "A", "B"])
     sh.text(fx - Rf * s, cy - Rf * s - 14, "holes", size=2.0)
     sh.text(fx, cy - Rf * s - 22, "Front view (output side)", size=3.0, ha="center")
@@ -1630,9 +1640,9 @@ def _plate_drawing(d: PlanetaryDesign, info: DrawingInfo, h: HousingDesign) -> F
     rows = [("Outside diameter", f"Ø{o['D_f']:g} h11, clamps the inner ring of the {ob['designation']} (≤ d_s max {ob['ds_max']:g})"),
             ("Thickness", f"{tf:g} mm; output face {o['x1'] - h.housing['x_end'] - (h.retainer['t'] if h.retainer else 0):g} mm proud of the retainer"),
             ("Pilot", f"{_lim(o['pilot_d'], o['pilot_fit'])} through (datum A), for the customer's spigot"),
-            ("Output bolts", f"{o['bolts']} × Ø{dh:g} on Ø{o['bolt_circle']:g}: {o['thread']}-8.8 into the carrier at "
+            ("Output bolts", f"{o['bolts']} × Ø{dh:g} on Ø{o['bolt_circle']:g}: {o['thread']}-{o.get('grade', '8.8')} into the carrier at "
                              f"{o['tightening_torque']:g} N·m; friction torque {o['T_slip']:.1f} N·m"),
-            ("Plate screws", f"4 × {o['plate_screw']} into the carrier, clamp the inner ring before the output is fitted"),
+            ("Plate screws", f"{n_ps} × {o['plate_screw']} into the carrier, clamp the inner ring before the output is fitted"),
             *((("Dowels", f"{o['dowels']['n']} × Ø{o['dowels']['d']:g} H7 through, on Ø{o['bolt_circle']:g} at "
                           f"{math.degrees(o['dowels']['angle']):g}° and {math.degrees(o['dowels']['angle']) + 180:g}°: "
                           f"{o['dowels']['text']}; drill and ream with the carrier"),) if o.get("dowels") else ()),
@@ -1641,8 +1651,8 @@ def _plate_drawing(d: PlanetaryDesign, info: DrawingInfo, h: HousingDesign) -> F
     mat = d.req.part_material("flange")
     _notes(sh, [f"Material: {mat.text()}.",
                 "Turn the bore, face B and the output face in one clamping; grind or lap face B flat to 0.005.",
-                f"Assembly: after the {ob['designation']} is on the carrier, place the plate on the inner ring and tighten the 4 "
-                f"plate screws crosswise to {o['tightening_torque']:g} N·m; the carrier end face stays 0.2 mm below the inner ring.",
+                f"Assembly: after the {ob['designation']} is on the carrier, place the plate on the inner ring and tighten the {n_ps} "
+                f"plate screws to {o['tightening_torque']:g} N·m; the carrier end face stays 0.2 mm below the inner ring.",
                 "After assembly: output face total runout ≤ 0.010 to the bearing axis."]
            + inspection_notes(d, "flange"), info)
     _title(sh, "Output plate", d, s, info, "flange", mat.name + ", " + mat.standard, part_mass(d, h, "flange"))

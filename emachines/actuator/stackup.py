@@ -132,6 +132,7 @@ BEARING_608: dict[str, Any] = {"Dw": 3.969, "dr": (0.002, 0.013), "D_tol": (0.0,
 # the misalignment the bearing tolerates [°] (thin-section bearings less than the 60/62 series)
 BEARING_DATA: dict[str, dict[str, Any]] = {
     "608": BEARING_608,
+    "609": {"Dw": 3.969, "dr": (0.002, 0.013), "D_tol": (0.0, -0.009), "B_tol": (0.0, -0.12), "misalignment": 10 / 60},
     "61800": {"Dw": 2.381, "dr": (0.002, 0.013), "D_tol": (0.0, -0.009), "B_tol": (0.0, -0.12), "misalignment": 5 / 60},
     "61801": {"Dw": 2.381, "dr": (0.003, 0.018), "D_tol": (0.0, -0.009), "B_tol": (0.0, -0.12), "misalignment": 5 / 60},
     "6000": {"Dw": 4.762, "dr": (0.002, 0.013), "D_tol": (0.0, -0.009), "B_tol": (0.0, -0.12), "misalignment": 10 / 60},
@@ -277,7 +278,7 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
         Link(f"front bearing radial play × {front:.2f}", "ISO 5753-1 group N", 0, e_play[1] * front, 0, at=p_fp, radial=True),
         Link(f"front bearing offset (chain 1) × {front:.2f}", "chain 1", 0, align.worst[1] * front, 0,
              at=(z_f, hb["D"] / 2 + 1.5), radial=True),
-        Link("journal runout to A-B (0.010)", "ACT-140", 0, 0.005, 0, at=(z_r, b["d"] / 2), radial=True),
+        Link("journal runout to A-B (0.006)", "ACT-140", 0, 0.003, 0, at=(z_r, b["d"] / 2), radial=True),
         Link(f"cup on the spigot Ø{cup.d_hub:g} H7/{cf}", "ACT-140, MOT rotor cup", 0, _ecc_fit(cup.d_hub, "H7", cf)[1], 0,
              at=(z_sp, cup.d_hub / 2), radial=True),
         Link("spigot runout to A-B (0.010)", "ACT-140", 0, 0.005, 0, at=(z_sp + 0.6, cup.d_hub / 2), radial=True),
@@ -380,7 +381,39 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
     shaft_play = Chain("shaft axial play", (Link("bearing internal axial play", "ISO 5753-1", 0, sa[1], sa[0], at=p_rp),),
                        upper=0.15, purpose="how far the rotor and sun move axially: only the bearing's own play, since "
                                            "the outer ring is sprung onto its shoulder and the inner ring pressed onto shoulder C")
-    return StackUp((align, eccentricity, gap, protr, seat, centre, flange, heads, rcup, chip, shaft_play), span, lam)
+    # sun to carrier: the sun runs in the motor's bearings (bulkhead, can), the carrier in the output bearing (gear
+    # housing); their offset tightens one sun–planet mesh. Limit: the tip clearance and the radial room the least
+    # backlash leaves, whichever is smaller (the meshes must not bind or touch tip to root)
+    gs, C_ = a.gearbox.planetary.gears, a.gearbox.housing.cover
+    ob = a.gearbox.housing.out_bearing
+    z_g = (z_f + ob["x1"][0]) / 2
+    aw_sp = gs.sun_planet.alpha_w
+    j_min = 2 / 3 * (0.06 + 0.0005 * gs.a_w + 0.03 * gs.sun.m)          # DIN 3967 least normal backlash, sun–planet
+    sun_lim = min(0.25 * gs.sun.m, j_min / (2 * math.sin(aw_sp)))
+    HF = BEARING_DATA.get(str(hb.get("type", "61800")).split()[3].split("-")[0] if hb else "61800", BEARING_DATA["61800"])
+    sun = Chain("sun offset to the carrier axis", (
+        Link("sun teeth runout to the journals (F_r 0.008)", "ACT-140", 0, 0.004, 0, at=(z_g, gs.sun.d / 2), radial=True),
+        Link("front journal runout to A-B (0.006)", "ACT-140", 0, 0.003, 0, at=p_fp, radial=True),
+        Link(f"front bearing in the bulkhead's Ø{hb['D']:g} {hb['housing_fit']} seat", "ACT-130, ISO 492", 0,
+             (iso286_limits(hb["D"], hb["housing_fit"])[0] - HF["D_tol"][1]) / 2, 0, at=p_fs, radial=True),
+        Link("front bearing radial play: taken up by the wave spring's axial preload", "ISO 5753-1", 0, 0.0, 0,
+             at=p_fp, radial=True),
+        Link("front seat and spigot, each coaxial Ø0.006 to the can bore A", "ACT-130", 0, 0.006, 0, at=p_fs, radial=True),
+        Link(f"bulkhead spigot Ø{C_['spigot_d']:g} {C_['spigot_fit']} in the ring seat bore H7", "ACT-130, gear housing", 0,
+             _ecc_fit(C_["spigot_d"], "H7", C_["spigot_fit"])[1], 0, at=(z_f + 2.0, C_["spigot_d"] / 2), radial=True),
+        Link("output bearing seat coaxial to the ring seat bore (Ø0.006)", "gear housing", 0, 0.003, 0,
+             at=(z_g, C_["spigot_d"] / 2), radial=True),
+        Link(f"output bearing {ob['designation']} inner ring radial runout (0.006)", "THK catalogue", 0, 0.003, 0,
+             at=(sum(ob["x1"]) / 2, ob["d"] / 2), radial=True),
+        Link(f"output bearing radial clearance (C0, ≤ 0.010)", "THK catalogue", 0, 0.005, 0,
+             at=(sum(ob["x1"]) / 2, ob["dp"] / 2), radial=True),
+        Link("carrier pin circle position to its bearing seat (Ø0.01)", "PG carrier", 0, 0.005, 0,
+             at=(z_g, a.gearbox.planetary.components.carrier["pin_circle_d"] / 2), radial=True)),
+        upper=sun_lim,
+        purpose=(f"radial offset of the sun from the carrier axis; it must stay within the tip clearance "
+                 f"({0.25 * gs.sun.m:.4f}) and the room the least backlash ({j_min:.3f} normal) leaves, "
+                 f"{sun_lim:.4f} mm, or a mesh binds"))
+    return StackUp((align, eccentricity, gap, protr, seat, centre, flange, heads, rcup, chip, shaft_play, sun), span, lam)
 
 # %% ../../nbs/actuator/06_stackup.ipynb #fd45d887
 def chain_markdown(c: Chain) -> str:

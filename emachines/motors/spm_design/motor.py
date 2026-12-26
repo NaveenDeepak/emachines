@@ -131,11 +131,15 @@ class SPMMotor:
             return None
         i_d, i_q = op
         P_cu = 1.5 * self.R * (i_d * i_d + i_q * i_q)
+        P_fe = self.iron_loss(n)
+        return {"copper": P_cu, "iron": P_fe, "total": P_cu + P_fe}
+
+    def iron_loss(self, n: float) -> float:
+        "Stator iron loss [W] at speed `n` [rpm] (teeth and yoke at their no-load flux densities)."
         f = self.p * n / 60
         st = self.req.steel
-        P_fe = (self.masses["stator teeth"] * float(st.loss_density(f, self._B_tooth))
-                + self.masses["stator yoke"] * float(st.loss_density(f, self._B_yoke)))
-        return {"copper": P_cu, "iron": P_fe, "total": P_cu + P_fe}
+        return float(self.masses["stator teeth"] * float(st.loss_density(f, self._B_tooth))
+                     + self.masses["stator yoke"] * float(st.loss_density(f, self._B_yoke)))
 
     def efficiency(self, T: float, n: float) -> float:
         l = self.losses(T, n)

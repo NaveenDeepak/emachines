@@ -31,7 +31,11 @@ ACTUATOR_GEAR_OPTIONS = {"hub_joint": "integral", "carrier": "single",
                          # small output: the carrier ring inside the planet pins, on a small RB crossed-roller bearing
                          "face_ring": "inner",
                          # the motor housing's front wall closes the gear unit (one bulkhead, sealed input bearing)
-                         "cover": "host"}
+                         "cover": "host",
+                         # nothing floats: the sun runs in the motor's bearings and the carrier in the output bearing, so
+                         # the three planets share less evenly than the table's 1.10 assumes; 1.25 until the prototype's
+                         # contact patterns show the real sharing
+                         "K_gamma": 1.25}
 
 
 @dataclass(frozen=True)
@@ -146,6 +150,8 @@ class ActuatorRequirements:
         wall = self.layout.gearbox_wall if gearbox_wall is None else gearbox_wall
         opts.setdefault("housing_wall", wall * 1e3)
         opts.setdefault("output_peak_torque", self.peak_torque)     # the output bolts hold the peak by friction
+        if opts.get("cover") == "host":                             # the cover screws are driven down the motor can
+            opts.setdefault("cover_screw_r_max", (motor.od / 2 + self.layout.rotor_clearance) * 1e3 - 0.3)
         return PlanetaryRequirements(ratio=ratio, torque_out=self.gear_torque, n_in=max(self.gear_speed, 1e-6) * ratio,
                                      envelope_d=self.envelope_od * 1e3, shaft_d=round(motor.shaft_d * 1e3, 3),
                                      life_h=self.life_h, **opts)
@@ -192,9 +198,27 @@ class ActuatorDesign:
         return self.motor.kt * self.ratio * self.gearbox.eta
 
     @property
+    def n_motor(self) -> float:
+        "Motor speed at the required output speed [rpm]."
+        return self.req.speed * self.ratio
+
+    @property
+    def motor_net_torque(self) -> float:
+        """
+        Continuous torque the motor delivers into the gear teeth at the rated speed [N·m]: k_t·i_rated less the motor's
+        drag, its iron loss / ω and the gearbox's load-independent drag at the sun.
+        """
+        return self.motor.T_rated - self.motor.loss_torque(self.n_motor) - self.gearbox.drag_torque_in
+
+    @property
     def T_rated(self) -> float:
-        "Continuous output torque [N·m]: the lower of motor and gearbox."
-        return min(self.motor.T_rated * self.ratio * self.gearbox.eta, self.gearbox.T_rated)
+        "Continuous output torque [N·m]: the lower of motor (net of its losses) and gearbox."
+        return min(self.motor_net_torque * self.ratio * self.gearbox.eta, self.gearbox.T_rated)
+
+    def heat(self, torque: float | None = None) -> float:
+        "Heat [W] in the stator at output torque `torque` (default the required continuous torque) and rated speed."
+        T = self.req.continuous_torque if torque is None else torque
+        return self.motor.heat(T / (self.ratio * self.gearbox.eta) + self.gearbox.drag_torque_in, self.n_motor)
 
     @property
     def T_peak(self) -> float:
@@ -203,7 +227,7 @@ class ActuatorDesign:
 
     @property
     def limited_by(self) -> dict[str, str]:
-        m_r, m_p = self.motor.T_rated * self.ratio * self.gearbox.eta, self.motor.T_peak * self.ratio * self.gearbox.eta
+        m_r, m_p = self.motor_net_torque * self.ratio * self.gearbox.eta, self.motor.T_peak * self.ratio * self.gearbox.eta
         return {"rated": "motor" if m_r <= self.gearbox.T_rated else "gearbox",
                 "peak": "motor" if m_p <= self.gearbox.T_peak else "gearbox"}
 
@@ -214,7 +238,9 @@ class ActuatorDesign:
     @property
     def n_rated(self) -> float:
         "Output speed at the required continuous torque [rpm]."
-        return self.motor.speed_at(self.req.continuous_torque / (self.ratio * self.gearbox.eta)) / self.ratio
+        T_m = (self.req.continuous_torque / (self.ratio * self.gearbox.eta) + self.gearbox.drag_torque_in
+               + self.motor.loss_torque(self.n_motor))
+        return self.motor.speed_at(T_m) / self.ratio
 
     @property
     def inertia_out(self) -> float:
@@ -279,7 +305,8 @@ def evaluate_actuator(motor: MotorCharacteristic, gearbox: GearboxCharacteristic
         Check("actuator OD", a.od * 1e3, req.envelope_od * 1e3, "mm"),
         Check("gearbox rated torque capacity", gearbox.T_rated, req.gear_torque, "N·m", upper=False),
         Check("gearbox peak torque capacity", gearbox.T_peak, req.peak_torque, "N·m", upper=False),
-        Check("motor continuous torque at output", motor.T_rated * i * eta, req.continuous_torque, "N·m", upper=False),
+        Check("motor continuous torque at output (net of drag and iron loss)", a.motor_net_torque * i * eta,
+              req.continuous_torque, "N·m", upper=False),
         Check("motor peak torque at output", motor.T_peak * i * eta, req.peak_torque, "N·m", upper=False),
         Check("output speed at continuous torque", a.n_rated, req.speed, "rpm", upper=False),
         Check("gearbox shaft − motor shaft", abs(gearbox.shaft_d - motor.shaft_d) * 1e3, 0.01, "mm"),
