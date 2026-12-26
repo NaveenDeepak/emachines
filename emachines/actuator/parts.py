@@ -154,9 +154,15 @@ def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
     zB = w["z1"]
     xs = [(X(w["z0"]), f"{w['t']:g} ±0.05"), (X(cr["screw_z"]), f"{zB - cr['screw_z']:.2f} ±0.1"),
           (X(z_lo), f"{zB - z_lo:.2f} ±0.03")]
-    if host:   # the input bearing's shoulder S (it locates the motor shaft) and the spigot's length
-        xs = [(X(w["shoulder"][0]), f"{zB - w['shoulder'][0]:g} ±0.03 (S)"), (X(w["spigot"][1]), f"{w['spigot'][1] - zB:g} ±0.05")] + xs
+    if host:   # the spigot's length; S is dimensioned from C and the wall's rear face from S, as the stack-up uses them
+        zS_ = w["shoulder"][0]
+        xs = [(X(zS_), f"({zB - zS_:g}) S"), (X(w["spigot"][1]), f"{w['spigot'][1] - zB:g} ±0.05")] + [
+            (x, f"({w['t']:g})" if x == X(w["z0"]) else t) for x, t in xs]
     axial(sh, X(zB), xs, Y(R) + 6, -6.0)
+    if host:
+        y_s = Y(R) + 6 + 6.0 * len(xs)                 # above the chain from B
+        sh.dim([X(w["z0"]), y_s], [X(zS_), y_s], f"{zS_ - w['z0']:.2f} ±0.03", (0, 0))
+        sh.dim([X(z_lo), y_s + 6], [X(zS_), y_s + 6], f"{zS_ - z_lo:.2f} ±0.03 (C to S)", (0, 0))
     sh.char(f"rear face C to B: {zB - z_lo:.2f} ±0.03", "height gauge")
     if h.in_bearing and h.in_bearing.get("shoulder_gear"):   # the input bearing's shoulder S locates the motor shaft
         zS = h.in_bearing["shoulder_gear"][0]
@@ -170,7 +176,7 @@ def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
                                             "the screws: drill and ream with the gear cover at assembly")] if w["pins"] else [])
     if host:
         calls.append(((X(w["seat"][0] + 1), Y(w["seat"][1])), f"input bearing seat {_lim(2 * w['seat'][1], (h.in_bearing or {})['housing_fit'])}, "
-                      f"open to the motor side; shoulder S on the gear side, bore Ø{2 * w['shoulder'][2]:.1f} through to the spigot face "
+                      f"open to the motor side;\nshoulder S on the gear side, bore Ø{2 * w['shoulder'][2]:.1f} through to the spigot face "
                       f"({w['spigot'][1] - w['shoulder'][0]:g} long)"))
     for k, (p, text) in enumerate(calls):
         sh.leader(p, (X(z_lo) - 4, yl - 7 * k), text, ha="left", char=True)
