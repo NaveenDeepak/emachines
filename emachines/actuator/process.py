@@ -15,7 +15,7 @@ from ..drafting.cad import cut_away, as_shape, COLOURS
 from ..motors.spm_design.cad import end_overhang
 from ..motors.spm_design.drawing import motor_info
 from .system import ActuatorDesign
-from .assembly import StackedAssembly, PCB_COLOUR, stacked_assembly, assembly_solids, actuator_info, _spm
+from .assembly import REAR_GAP, SUN_RUNOUT_FRACTION, sun_offset_limit, StackedAssembly, PCB_COLOUR, stacked_assembly, assembly_solids, actuator_info, _spm
 
 # %% auto #0
 __all__ = ['AssemblyStep', 'assembly_steps', 'StepRenderer']
@@ -79,8 +79,10 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      "the compound has cured. No heating.", ("stator stack", "coil "), S1, dz),
         AssemblyStep("stator sub-assembly", "Rear bearing",
                      f"Press the {b['designation']}-2Z from the rear, through the carrier plate and the stator tube, into the "
-                     f"web against its front shoulder, pushing on the outer ring only; fit the wave spring and "
-                     f"{b['ring_housing']} behind it. The spring holds the outer ring on the shoulder.",
+                     f"web (H6, a sliding fit: the outer ring must stay free to move axially), pushing on the outer ring "
+                     f"only, up to the front shoulder; fit the wave spring and {b['ring_housing']} behind it. Once the "
+                     "motor is in, the spring preloads this bearing and the input bearing through the shaft, and the outer "
+                     f"ring sits about {REAR_GAP:g} mm behind the shoulder.",
                      ("rear bearing", "wave spring"), S2, -15),
         AssemblyStep("stator sub-assembly", "Clamp ring",
                      f"Fit the clamp ring on the stack's front face, which stands {asm.tube['stack_proud']:g} mm beyond the "
@@ -102,7 +104,7 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
     ] + ([
         AssemblyStep("final assembly", "Input bearing onto the journal",
                      f"Press the {(h.in_bearing or {})['designation']}-2RS onto the motor shaft's front journal (k5), pushing on the "
-                     f"inner ring only, against the journal shoulder. The bulkhead's Ø{2 * w['seat'][1]:g} "
+                     f"inner ring only, against the shaft's collar. The bulkhead's Ø{2 * w['seat'][1]:g} "
                      f"{(h.in_bearing or {})['housing_fit']} seat is open to the motor side; the outer ring slides into it when the "
                      "motor goes in, up to the shoulder on the gear side.", ("input ",), H0, -15),
         AssemblyStep("final assembly", "Motor housing onto the gear unit",
@@ -122,12 +124,17 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      "Guide the rotor in from the front in a fixture (the magnets pull it in): the rear journal passes the "
                      f"clamp ring and enters the rear bearing. Support the bearing's inner ring from the rear, through the "
                      f"carrier plate, and press the journal (k5) in until shoulder C seats on the inner ring. Fit "
-                     f"{b['ring_shaft']} on the shaft from the rear. The shaft now turns freely.", R3, F1, dz),
+                     f"{b['ring_shaft']} on the shaft from the rear. The shaft now turns freely."
+                     + (f" Check the sun: hold the input bearing's outer ring in a Ø{(h.in_bearing or {}).get('D', 0):g} gauge "
+                        f"ring, turn the shaft and read the sun's tip with a dial gauge: ≤ {2 * SUN_RUNOUT_FRACTION * sun_offset_limit(a):.3f} "
+                        "mm TIR, or the sun–planet meshes may bind (the stack-up passes only statistically)." if host else ""),
+                     R3, F1, dz),
         AssemblyStep("final assembly", "Motor into the housing",
                      "Offer the motor to the housing from the rear: "
                      + ("the input bearing on the front journal slides into the bulkhead's seat (no press) and the sun teeth, "
-                        "through the shoulder's bore, mesh with the planets (turn the output slightly); the wave spring brings "
-                        "the bearing onto the gear-side shoulder" if host else
+                        "through the shoulder's bore, mesh with the planets (turn the output slightly), until the input "
+                        f"bearing's outer ring meets the gear-side shoulder; the wave spring then lifts the rear outer ring "
+                        f"about {REAR_GAP:g} mm off the web's shoulder and preloads both bearings" if host else
                         "the sun teeth pass through the front wall and the cover bearing and mesh with the planets (turn the "
                         "output slightly), the front journal enters the cover bearing")
                      + f"; the carrier's spigot, wiped with thermal compound, enters the can bore until face B of the carrier seats on the can's rear "

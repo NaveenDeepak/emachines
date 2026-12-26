@@ -26,7 +26,7 @@ from .manufacturing import iso286_limits, iso1328_tolerances, gear_outline, it_g
 from .design import PlanetaryDesign, data_sheets, parts_list
 from .release import (DrawingInfo, SHEET_ORDER, flank_modifications, planet_phasing,
                                      inspection_notes)
-from .housing import HousingDesign, design_housing, segments, part_mass, assembly_parts, FACE_WEB
+from .housing import HousingDesign, design_housing, segments, part_mass, assembly_parts, FACE_WEB, FACE_PROUD
 
 # %% auto #0
 __all__ = ['DRAWINGS', 'gear_drawing', 'pin_drawing', 'carrier_drawing', 'flange_drawing', 'assembly_drawing', 'housing_drawing',
@@ -836,7 +836,8 @@ def carrier_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Hous
                 ("; line-bore the holes of both plates together after joining." if not single else "."),
                 "Pins pressed in from the input side; support the plate on face B while pressing.",
                 (f"Output bearing: the {ob['designation']} inner ring on the {ob['hub_fit']} seat against the step; the output "
-                 "plate clamps it, the carrier end face stays 0.2 mm below the inner ring." if face else
+                 f"plate clamps it. Leave 0.05 on the carrier end face; at assembly, measure the inner ring's width and grind the "
+                 f"end to it so the ring stands {FACE_PROUD[0]:g}…{FACE_PROUD[1]:g} proud: the plate then seats on the carrier end." if face else
                  f"Output bearings: inner rings k5 on the hub, pressed against the shoulder; fit the spacer and the "
                  f"{ob['retaining_ring']}; axial play of the pair 0.02–0.10 mm.")] + inspection_notes(d, "carrier"), info)
     _title(sh, "Planet carrier with output " + ("ring" if face else "hub" if o["type"] == "flange" else "shaft"), d, s, info, "carrier",

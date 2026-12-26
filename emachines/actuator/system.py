@@ -221,15 +221,34 @@ class ActuatorDesign:
         return self.motor.heat(T / (self.ratio * self.gearbox.eta) + self.gearbox.drag_torque_in, self.n_motor)
 
     @property
+    def T_joint(self) -> float:
+        "Torque the output joint passes to the customer's part [N·m]: bolt friction plus dowels (∞ without a face output)."
+        h = self.gearbox.housing
+        if h is None or h.output.get("type") != "face":
+            return math.inf
+        o = h.output
+        return o["T_slip"] + (o["dowels"]["T"] if o.get("dowels") else 0.0)
+
+    @property
     def T_peak(self) -> float:
-        "Peak output torque [N·m]: the lower of motor and gearbox."
-        return min(self.motor.T_peak * self.ratio * self.gearbox.eta, self.gearbox.T_peak)
+        "Peak output torque [N·m]: the lowest of motor, gearbox and output joint."
+        return min(self.motor.T_peak * self.ratio * self.gearbox.eta, self.gearbox.T_peak, self.T_joint)
+
+    @property
+    def current_limit(self) -> float:
+        """
+        Motor current [A] for the peak output torque `T_peak` (with drag and iron loss at the rated speed): the
+        controller's limit when the motor could drive more than the gears or the output joint carry.
+        """
+        T_m = self.T_peak / (self.ratio * self.gearbox.eta) + self.gearbox.drag_torque_in + self.motor.loss_torque(self.n_motor)
+        return T_m / self.motor.kt
 
     @property
     def limited_by(self) -> dict[str, str]:
         m_r, m_p = self.motor_net_torque * self.ratio * self.gearbox.eta, self.motor.T_peak * self.ratio * self.gearbox.eta
         return {"rated": "motor" if m_r <= self.gearbox.T_rated else "gearbox",
-                "peak": "motor" if m_p <= self.gearbox.T_peak else "gearbox"}
+                "peak": ("motor" if m_p <= min(self.gearbox.T_peak, self.T_joint) else
+                         "gearbox" if self.gearbox.T_peak <= self.T_joint else "output joint")}
 
     @property
     def n_no_load(self) -> float:
@@ -265,6 +284,9 @@ class ActuatorDesign:
             ("Reduction ratio", f"{self.ratio:.3f}", f"{g.sun.z}/{g.planet.z}/{g.ring.z} ×{g.n_planets}, m {g.sun.m:g}"),
             ("Rated output torque", f"{self.T_rated:.2f}", f"N·m ({lim['rated']} limited)"),
             ("Peak output torque", f"{self.T_peak:.2f}", f"N·m ({lim['peak']} limited)"),
+            *([("Controller current limit", f"{self.current_limit:.1f}",
+                f"A (the motor alone could give {self.motor.T_peak * self.ratio * self.gearbox.eta:.1f} N·m)")]
+              if lim["peak"] != "motor" else []),
             ("No-load output speed", f"{self.n_no_load:.0f}", "rpm"),
             ("Output speed at rated torque", f"{self.n_rated:.0f}", "rpm"),
             ("Torque constant at output", f"{self.kt_out:.3f}", "N·m/A"),

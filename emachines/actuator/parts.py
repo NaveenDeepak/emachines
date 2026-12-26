@@ -157,6 +157,10 @@ def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
         xs = [(X(w["seat"][0]), f"{zB - w['seat'][0]:g} ±0.05")] + xs
     axial(sh, X(zB), xs, Y(R) + 6, -6.0)
     sh.char(f"rear face C to B: {zB - z_lo:.2f} ±0.03", "height gauge")
+    if h.in_bearing and h.in_bearing.get("shoulder_gear"):   # the input bearing's shoulder S locates the motor shaft
+        zS = h.in_bearing["shoulder_gear"][0]
+        sh.char(f"rear face C to bearing shoulder S: {zS - z_lo:.2f} ±0.03", "height gauge")
+        sh.char(f"wall's rear face to bearing shoulder S: {zS - w['z0']:.2f} ±0.03", "height gauge")
     # hole callouts below the axis
     yl = cy - 10
     calls = [((X(w["z0"]), Y(rp + w["cb_d"] / 2)), f"{w['screws']} × Ø{w['hole']:g}, ⌴ Ø{w['cb_d']:g} ↧{w['cb_t']:g}, EQS on Ø{w['pcd']:g} (cover screws)"),
@@ -388,12 +392,13 @@ def shaft_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stack
     calls = [((X((sp[0] + sp[1]) / 2), Y(sp[3])), _lim(sh_["spigot"]["d"], sh_["spigot"]["fit"]) + " (spigot, rotor cup)"),
              ((X((f["z"][0] + f["z"][1]) / 2), Y(f["D"] / 2)), f"Ø{f['D']:g} (rotor flange)"),
              ((X((ld[0] + ld[1]) / 2), Y(ld[3])), f"Ø{2 * ld[3]:g} (bearing land)"),
+             ((X(sum(sh_["collar"]["z"]) / 2), Y(sh_["collar"]["d"] / 2)), f"Ø{sh_['collar']['d']:g} (collar, input bearing), face C"),
              ((X(zj), Y(b["d"] / 2)), _lim(b["d"], "k5") + " (rear bearing), datum A"),
              ((X(zj2), Y(sh_["d"] / 2)), _lim(sh_["d"], "k5") + " (cover bearing), datum B"),
              ((X((st["x_g0"] + st["x_g1"]) / 2), Y(da / 2)), f"sun teeth z = {g.z}, m = {g.m:g}, d_a {da:.3f} h11: see table")]
     y0 = cy + R * s + 10
     for k, (p, text) in enumerate(calls):
-        sh.leader(p, (p[0] + 4, y0 + 6.0 * (len(calls) - 1 - k)), text, char=k in (0, 3, 4))
+        sh.leader(p, (p[0] + 4, y0 + 6.0 * (len(calls) - 1 - k)), text, char=k in (0, 4, 5))
     sh.leader([X((gx0 + gx1) / 2), Y(gd / 2, -1)], [X(gx1) + 6, cy - R * s - 8],
               f"groove Ø{gd:g} h11 × {b['groove_shaft'][1]:g} H13 ({b['ring_shaft']})", char=True)
     sh.leader([X(f["z"][1] - 1), Y(f["pcd"] / 2, -1)], [X(z_lo) - 6, cy - R * s - 16],
@@ -401,19 +406,22 @@ def shaft_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stack
               ha="left", char=True)
     sh.leader([X(z_lo), Y(pd / 4, -1)], [X(z_lo) - 6, cy - R * s - 24],
               f"Ø{pd:g} H8 ↧{ph:g} +0.1/0 (encoder magnet pocket)", ha="left", char=True)
-    # axial dimensions from datum C (bearing shoulder)
-    zC = b["x"][1]                                     # the land's shoulder: the inner ring's front face
+    # axial dimensions from datum C, the collar's front face: the input bearing's inner ring bears on it and locates the
+    # shaft (the stack-up's axial chains run from here)
+    zC = sh_["collar"]["z"][1]
+    zL = b["x"][1]                                     # the land's shoulder: the rear inner ring's front face
     yb = cy - R * s - 30
-    xs = [(X(z_lo), f"{zC - z_lo:.2f} ±0.1"), (X(gx1), f"{zC - gx1:.2f} +0.05/0"),
-          (X(f["z"][0]), f"{f['z'][0] - zC:.2f} ±0.05"), (X(f["z"][1]), f"{f['z'][1] - zC:.2f} ±0.05"),
+    xs = [(X(z_lo), f"{zC - z_lo:.2f} ±0.05"), (X(gx1), f"{zC - gx1:.2f} ±0.02"), (X(zL), f"{zC - zL:.2f} ±0.02"),
+          (X(f["z"][0]), f"{zC - f['z'][0]:.2f} ±0.02"), (X(f["z"][1]), f"{zC - f['z'][1]:.2f} ±0.02"),
           (X(st["x_g0"]), f"{st['x_g0'] - zC:.2f} ±0.05"), (X(z_hi), f"{z_hi - zC:.2f} ±0.1")]
     axial(sh, X(zC), xs, yb, 5.5)
-    sh.char(f"groove to C: {zC - gx1:.2f} +0.05/0", "height gauge")
-    sh.datum([X(zC), Y(ld[3])], "C", (0, 1), 4)
+    sh.char(f"land shoulder to C: {zC - zL:.2f} ±0.02", "height gauge")
+    sh.char(f"groove to land shoulder: {zL - gx1:.2f} +0.05/0", "height gauge")
+    sh.datum([X(zC), Y(sh_["collar"]["d"] / 2)], "C", (0, 1), 4)
     sh.surf([X(zj) + 2, Y(b["d"] / 2, -1)], [X(zj) + 6, Y(b["d"] / 2, -1) - 5], "Ra 0.4")
     sh.text(X((z_lo + z_hi) / 2), yb - 5.5 * len(xs) - 1, f"View  {scale_text(s)}", size=3.0, ha="center")
     items = [(["runout", "0.006", "A-B"], "journals"), (["runout", "0.010", "A-B"], f"spigot Ø{sh_['spigot']['d']:g}"),
-             (["runout", "0.02", "A-B"], "flange face (axial)"), (["perpendicularity", "0.010", "A-B"], "shoulder C"),
+             (["runout", "0.02", "A-B"], "flange face (axial)"), (["perpendicularity", "0.010", "A-B"], "collar face C and the land shoulder"),
              (["runout", "0.015", "A-B"], "sun teeth (tip)"), (["position", "Ø0.10", "A-B", "C"], "flange threads")]
     for cells, lab in items:
         sh.char(f"{lab}: {' '.join(cells)}", "runout gauge")
@@ -441,7 +449,7 @@ def shaft_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stack
              ("Mass", f"{mass * 1e3:.0f} g")]
     table(sh, "PART DATA", rows2, (36.0, 89.0), (20, 54), y_top=y2 - 3, max_lh=3.6)
     lines = ["Shafts are not sectioned; threads and the pocket shown hidden. Threads ISO 965-1 6H, cut before hardening.",
-             "Grind the journals, shoulder C and the spigot between centres after hardening; hob and grind the teeth.",
+             "Grind the journals, the collar face C, the land shoulder and the spigot between centres after hardening; hob and grind the teeth.",
              "Centre holes ISO 6411 B allowed at the front end; none in the pocket end (machine it after grinding).",
              "Demagnetise after grinding (residual ≤ 0.5 mT): the encoder magnet sits in the shaft end.",
              f"This sheet replaces the gear set's sun sheet {gi.part_number('sun')} for the teeth cut on the motor shaft.",
@@ -586,7 +594,7 @@ def part_datums(a: ActuatorDesign, asm: StackedAssembly | None = None) -> dict[s
         "shaft": {
             "A, B": f"the two journals Ø{sh_['rear_d']:g} and Ø{sh_['d']:g} k5: between centres (centre holes ISO 6411 B), or both journals in "
                     "V-blocks of the same height",
-            "C": "bearing shoulder C: against an axial stop on the V-block fixture"},
+            "C": "collar face C: against an axial stop on the V-block fixture"},
         "rear_cover": {"A": f"spigot Ø{2 * rc['r']:g} g6: in a collet or a three-jaw chuck with soft jaws turned to size"},
         "clamp_ring": {"A": "clamping face (against the stack): on the surface plate, burr-free"}}
 
