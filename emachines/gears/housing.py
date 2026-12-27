@@ -612,7 +612,7 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
                     "dowels": 2, "dowel_d": 3.0, "compound": False, "ok": clear_ok}
     else:
         # press fit with retaining compound, no dowels: an aluminium housing loses the steel ring's interference as it
-        # warms (about 36 µm at +40 K on Ø40), so the compound carries the torque and keeps the ring centred; split
+        # warms (about 36 µm at +40 K on Ø76), so the compound carries the torque and keeps the ring centred; split
         # dowels would have to be drilled through the ring's nitrided skin
         A_j = math.pi * ring_od * g.ring.b                          # bonded area [mm²]
         T_glue = RING_COMPOUND_SHEAR * A_j * ring_od / 2 / 1000     # [N·m], at a cautious working shear strength

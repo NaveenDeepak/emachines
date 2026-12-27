@@ -46,6 +46,10 @@ _NOTE_ITEMS = ("Material", "Heat treatment", "Hardness", "Hardening depth", "Fla
                "Tip edge", "Process route")
 
 
+_GLUE_STEPS = ("degrease the ring's outside and the seat bore, coat both thinly with the compound, keep it off the "
+               "teeth, press the ring in and let it cure 24 h before loading")
+
+
 def _gear_table(sh: _Sheet, rows, face: str | None = None, extra: Sequence[tuple[str, str, str]] = ()):
     rows = [(r.item, r.symbol, face if (face and r.item == "Face width") else r.value)
             for r in rows if r.item not in _NOTE_ITEMS] + list(extra)
@@ -1230,20 +1234,20 @@ def assembly_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Hou
              f"Normal backlash: " + "; ".join(f"{k} {a:.3f}–{b_:.3f} mm" for k, (a, b_) in d.allowances["backlash_n"].items())
              + f"; centre distance ±{d.allowances['f_a'] * 1000:.0f} µm.",
              f"Planets: {ph['assembly_rule']}; one matched set (see the planet sheet); mesh {ph['mesh_phasing']}.",
-             f"Ring: {h.ring_fixing['method']}.",
+             f"Ring: {h.ring_fixing['method']}" + (f"; {_GLUE_STEPS}." if h.ring_fixing.get("compound") else "."),
              (f"Fits: ring/housing {'H7/h7' if c.ring_mount['bolts'] else 'H7/s6'}; output bearing "
               f"{h.out_bearing['hub_fit']} (carrier) / {h.out_bearing['housing_fit']} (housing); input seal H8; "
               f"cover spigot H7/{h.cover.get('spigot_fit', 'g6')}."
               if h.output["type"] == "face" else
               f"Fits: ring/housing {'H7/h7' if c.ring_mount['bolts'] else 'H7/s6'}; output bearings k5 (hub) / H7 (housing); "
-              f"seals H8 bore, h11 counterface; cover spigot H7/g6."),
+              f"seals H8 bore, h11 counterface; cover spigot H7/{h.cover.get('spigot_fit', 'g6')}."),
              f"Fasteners: {h.fasteners['cover_screws']}" + (f"; {h.fasteners['flange_bolts']}." if h.fasteners["flange_bolts"] else "."),
              f"Lubrication: {h.lubricant['text']}.",
              f"Output: {h.output['text']}."]
     if h.cover["motor"]:
         lines.append(f"Input: {h.cover['motor']}.")
     if h.cover.get("host"):
-        lines.append(f"Input side closed by the host's wall: spigot Ø{h.cover['spigot_d']:g} g6 in the ring seat bore, "
+        lines.append(f"Input side closed by the host's wall: spigot Ø{h.cover['spigot_d']:g} {h.cover.get('spigot_fit', 'g6')} in the ring seat bore, "
                      f"{h.cover['screws']} screws {h.cover['screw']} into face B on Ø{h.cover['screw_pcd']:g}, sealed input "
                      "bearing in the wall (no input seal); the wall is drawn and listed with the host.")
     if h.housing["envelope_note"]:
@@ -1346,7 +1350,7 @@ def housing_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Hous
                 "Turn the ring seat, the bearing seats, the seal bore and face B in one clamping; the bearing seats and the "
                 "ring seat on a common axis A.",
                 "Break the lead-in of the ring seat 1 × 15° and polish; press the ring in with a guided ram against the "
-                "shoulder at the ring's output face.",
+                "shoulder at the ring's output face" + (f"; {_GLUE_STEPS}." if h.ring_fixing.get("compound") else "."),
                 "Corrosion protection: black oxide (DIN 50938) after machining; mask the bearing and ring seats."]
            + inspection_notes(d, "housing"), info)
     _title(sh, "Housing", d, s, info, "housing", mat.name + ", " + mat.standard, part_mass(d, h, "housing"))
@@ -1581,7 +1585,8 @@ def _housing_face_drawing(d: PlanetaryDesign, info: DrawingInfo, h: HousingDesig
     _notes(sh, [f"Material: {mat.text()}.",
                 "Turn the ring seat, the bearing seat, the shoulder face and both end faces in one clamping; the bearing seat "
                 "and the ring seat on a common axis A.",
-                "Break the lead-in of the ring seat 1 × 15° and polish; press the ring in with a guided ram.",
+                "Break the lead-in of the ring seat 1 × 15° and polish; press the ring in with a guided ram"
+                + (f"; {_GLUE_STEPS}." if h.ring_fixing.get("compound") else "."),
                 "Corrosion protection: anodize (ISO 7599, AA10) after machining; mask the bearing and ring seats."]
            + inspection_notes(d, "housing"), info)
     _title(sh, "Housing", d, s, info, "housing", mat.name + ", " + mat.standard, part_mass(d, h, "housing"))
