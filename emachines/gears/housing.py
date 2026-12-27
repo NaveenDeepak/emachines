@@ -15,10 +15,11 @@ from .design import PlanetaryDesign, parts_list
 
 # %% auto #0
 __all__ = ['FLANGE_SIGMA_ALLOW', 'FLANGE_TAU_COMPOUND', 'BALL_BEARINGS', 'DIN471', 'DIN471_RING', 'DIN472_RING',
-           'PLANET_TIP_CLEAR', 'DIN472', 'SHAFT_SEALS', 'ISO4762_LENGTHS', 'CROSSED_ROLLER_BEARINGS',
-           'ISO10642_LENGTHS', 'CSK_HEAD', 'FACE_LIP', 'CROSSED_ROLLER_BEARINGS_RB', 'FACE_WEB', 'BOLT_GRADES',
-           'FACE_FS_MIN', 'FACE_PROUD', 'FACE_FLAT', 'retaining_ring', 'HousingDesign', 'design_housing', 'segments',
-           'part_mass', 'assembly_parts', 'part_inertia', 'input_inertia', 'output_load_rating']
+           'PLANET_TIP_CLEAR', 'DIN472', 'SHAFT_SEALS', 'ISO4762_LENGTHS', 'RING_COMPOUND_SHEAR',
+           'CROSSED_ROLLER_BEARINGS', 'ISO10642_LENGTHS', 'CSK_HEAD', 'FACE_LIP', 'CROSSED_ROLLER_BEARINGS_RB',
+           'FACE_WEB', 'BOLT_GRADES', 'FACE_FS_MIN', 'FACE_PROUD', 'FACE_FLAT', 'retaining_ring', 'HousingDesign',
+           'design_housing', 'segments', 'part_mass', 'assembly_parts', 'part_inertia', 'input_inertia',
+           'output_load_rating']
 
 # %% ../../nbs/gears/10_housing.ipynb #3edd5f41
 FLANGE_SIGMA_ALLOW = 650.0     # equivalent stress at the output flange bore [MPa], 42CrMo4+QT (Rp0.2 ≥ 750 at this section)
@@ -61,6 +62,7 @@ SHAFT_SEALS = [(6, 16, 7), (7, 22, 7), (8, 22, 7), (10, 22, 7), (10, 26, 7), (12
                (65, 85, 10), (70, 90, 10), (80, 100, 10)]                 # (d, D, b), ISO 6194-1
 
 ISO4762_LENGTHS = (5, 6, 8, 10, 12, 16, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 80, 90, 100)
+RING_COMPOUND_SHEAR = 10.0  # working shear strength of an anaerobic retaining compound in the ring seat [N/mm²] (rated ≥ 25)
 
 CROSSED_ROLLER_BEARINGS = [   # THK RA series (separable outer ring), all B = 8 mm:
     # (designation, d, D, d_p (roller pitch circle), B, d_s max (shaft shoulder), D_h min (housing shoulder), C [kN], C0 [kN], mass [kg])
@@ -609,16 +611,18 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
                     "bolt_len": _screw_length(x_end - x_g1 + 1.5 * float(req.component_inputs().bolt[1:])),
                     "dowels": 2, "dowel_d": 3.0, "compound": False, "ok": clear_ok}
     else:
-        dd = 2.0 if ring_od < 80 else 3.0
-        split_ok = rm["ring_rim"] >= dd
-        # the dowel holes are drilled half in the ring: its outside is kept soft (masked from nitriding) so the drill does
-        # not run off its hard skin into the aluminium
-        ring_fix = {"method": ("ring pressed in (H7/s6); 2 split dowels ISO 8734 Ø{:g} on the joint line, drilled and reamed "
-                               "after pressing; the ring's outside diameter is masked from nitriding so it stays soft for "
-                               "the holes".format(dd) if split_ok else
-                               "ring pressed in (H7/s6) with anaerobic retaining compound (shear strength ≥ 25 N/mm²); "
-                               f"rim {rm['ring_rim']:.2f} mm is too thin for split dowels"),
-                    "bolts": 0, "dowels": 2 if split_ok else 0, "dowel_d": dd, "compound": not split_ok}
+        # press fit with retaining compound, no dowels: an aluminium housing loses the steel ring's interference as it
+        # warms (about 36 µm at +40 K on Ø40), so the compound carries the torque and keeps the ring centred; split
+        # dowels would have to be drilled through the ring's nitrided skin
+        A_j = math.pi * ring_od * g.ring.b                          # bonded area [mm²]
+        T_glue = RING_COMPOUND_SHEAR * A_j * ring_od / 2 / 1000     # [N·m], at a cautious working shear strength
+        T_ring = max(K_A * T_c, req.output_peak_torque) * (1 - 1 / g.ratio)
+        checks.append(Check("ring compound joint torque / (S · ring reaction torque at the peak)", T_glue / (1.5 * T_ring), 1.0,
+                            "", upper=False))
+        ring_fix = {"method": "ring pressed in (H7/s6) with anaerobic retaining compound (shear strength ≥ 25 N/mm², ISO 10123); "
+                              f"the joint holds {T_glue:.0f} N·m at {RING_COMPOUND_SHEAR:g} N/mm², also when the housing has "
+                              "grown off the interference",
+                    "bolts": 0, "dowels": 0, "dowel_d": 0.0, "compound": True, "T_joint": T_glue}
     # --- lubricant ------------------------------------------------------------------------------
     lub_txt = c.lubrication.split(": ", 1)[-1].split(" or ")[0].split(", spray")[0]
     V_free = 0.5 * math.pi / 4 * ring_od ** 2 * S / 1000            # cm³, about half the cavity is free
