@@ -611,8 +611,11 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
     else:
         dd = 2.0 if ring_od < 80 else 3.0
         split_ok = rm["ring_rim"] >= dd
-        ring_fix = {"method": ("ring pressed in (H7/s6); 2 split dowels ISO 8734 Ø{:g} on the joint line, drilled after pressing"
-                               .format(dd) if split_ok else
+        # the dowel holes are drilled half in the ring: its outside is kept soft (masked from nitriding) so the drill does
+        # not run off its hard skin into the aluminium
+        ring_fix = {"method": ("ring pressed in (H7/s6); 2 split dowels ISO 8734 Ø{:g} on the joint line, drilled and reamed "
+                               "after pressing; the ring's outside diameter is masked from nitriding so it stays soft for "
+                               "the holes".format(dd) if split_ok else
                                "ring pressed in (H7/s6) with anaerobic retaining compound (shear strength ≥ 25 N/mm²); "
                                f"rim {rm['ring_rim']:.2f} mm is too thin for split dowels"),
                     "bolts": 0, "dowels": 2 if split_ok else 0, "dowel_d": dd, "compound": not split_ok}

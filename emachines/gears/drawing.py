@@ -812,7 +812,7 @@ def carrier_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Hous
               if "pockets" in c.carrier else ()),
             *((("Output bearing", f"{ob['designation']} crossed roller on Ø{ob['d']:g} {ob['hub_fit']} (datum A), against the "
                                 f"step Ø{ob['hub_shoulder_d']:g}; clamped by the output plate {info.part_number('flange')}"),
-               ("Output", f"{o['bolts']} × {o['thread']}-6H for the output bolts and 4 × {o['thread']}-6H for the plate screws "
+               ("Output", f"{o['bolts']} × {o['thread']}-6H for the output bolts and {o['plate_screws']} × {o['thread']}-6H for the plate screws "
                           f"on Ø{o['bolt_circle']:g}; bore Ø{o['ext_bore']:g} (the pin holes stay open)"))
               if face else
               (("Output bearings", f"2 × {ob['designation']} on Ø{ob['d']:g} k5 (datum A), spacing {ob['spacing']:g} mm; "
@@ -1463,7 +1463,7 @@ def _face_hub_section(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, X, Y, cy
     sh.chain([[X(e - o["drill_depth"]) - 2, Y(rbc)], [X(e) + 2, Y(rbc)]])
     sh.leader([X(e), Y(rbc + dt / 2)], [X(e) + 12, Y(Rp) + 12],
               f"{o['bolts']} × {o['thread']}-6H ↧{o['thread_depth']:g} (output) + {o['plate_screws']} × {o['thread']}-6H "
-              f"↧{o['thread_depth']:g} (plate) on Ø{o['bolt_circle']:g}"
+              f"↧{o['thread_depth']:g} (plate)\non Ø{o['bolt_circle']:g}"
               + (f"; {o['dowels']['n']} × Ø{o['dowels']['d']:g} H7 ↧{o['dowels']['depth']:g} (dowels)" if o.get("dowels") else ""),
               char=True)
     sh.chain([[X(x_lo) - 6, cy], [X(e) + 6, cy]])

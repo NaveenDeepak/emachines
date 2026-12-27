@@ -8,6 +8,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- PG-150's data table gives the real plate screw count (2), and its tapped-hole callout wraps clear of the table.
+- Split ring dowels: the ring's outside diameter is masked from nitriding, so the holes on the joint line can be drilled
+  and reamed after pressing.
+- Sheet text falls back to fonts that carry the counterbore (⌴) and countersink (⌵) symbols, with a stand-in where no
+  installed font has them, so they no longer print as empty boxes.
 - The actuator parts list has a line for the thermal compound in the heat path's two joints (face B and the carrier spigot).
 - **Gears at module 0.5 at least** (`ACTUATOR_GEAR_OPTIONS`: `m_min` 0.5, ISO 54 series I only): module 0.25 teeth are
   thinner than any case depth and few shops hob or grind them. The example actuator is now 17/61/139 × m 0.5, b 8,
