@@ -150,13 +150,16 @@ class StackedAssembly:
                 sp, rc, shd = w["spigot"], w.get("recess"), w["shoulder"]
                 # the spigot's bore: the seat up to the gear-side shoulder, then the shoulder's bore; the pin recess
                 # in its face
+                # the shoulder may start inside the wall, in front of the spigot: the wall's slices end where it starts
                 z_cuts = sorted({sp[0], shd[0], sp[1], *((rc[0],) if rc else ())})
+                z_st = z_cuts[0]
                 spig = []
                 for za, zb in zip(z_cuts[:-1], z_cuts[1:]):
                     ri = w["seat"][1] if zb <= shd[0] + 1e-9 else shd[2]
-                    spig += ([(za, zb, ri, rc[1]), (za, zb, rc[2], sp[2])] if rc and za >= rc[0] - 1e-9 else [(za, zb, ri, sp[2])])
+                    ro = c["r_out"] if zb <= sp[0] + 1e-9 else sp[2]   # in the wall, or in the spigot
+                    spig += ([(za, zb, ri, rc[1]), (za, zb, rc[2], ro)] if rc and za >= rc[0] - 1e-9 else [(za, zb, ri, ro)])
                 return ([(c["z0"], w["z0"], c["r_in"], c["r_out"])]
-                        + [(z0, z1, r, c["r_out"]) for z0, z1, r in w["segments"] if z1 > z0 + 1e-9] + spig)
+                        + [(z0, min(z1, z_st), r, c["r_out"]) for z0, z1, r in w["segments"] if min(z1, z_st) > z0 + 1e-9] + spig)
             return [(c["z0"], w["z0"], c["r_in"], c["r_out"]), (w["z0"], w["z1"], w["r_hole"], c["r_out"])]
         if part == "carrier":
             t, cr, c, b = self.tube, self.carrier, self.can, self.bearing
@@ -180,11 +183,15 @@ class StackedAssembly:
         raise ValueError(f"no part {part!r}; one of 'housing', 'carrier', 'shaft', 'rear cover', 'clamp ring'")
 
     def mass(self, part: str) -> float:
-        "Mass [kg] of 'housing', 'carrier', 'shaft' (behind the gear unit's sun stub), 'rear cover' or 'clamp ring' from its segments."
+        """Mass [kg] of 'housing', 'carrier', 'shaft', 'rear cover' or 'clamp ring' from its segments. The shaft's is what
+        the gear unit's mass leaves out: everything behind the sun teeth less the plain stub the gear unit counts."""
         segs = self.segments(part)
         if part == "shaft":
-            segs = [(z0, min(z1, self.shaft["stub_from"]), ri, ro) for z0, z1, ri, ro in segs if z0 < self.shaft["stub_from"]]
+            sh = self.shaft
+            segs = [(z0, min(z1, sh["teeth_from"]), ri, ro) for z0, z1, ri, ro in segs if z0 < sh["teeth_from"]]
         V = sum(math.pi * (ro ** 2 - ri ** 2) * (z1 - z0) for z0, z1, ri, ro in segs)
+        if part == "shaft":
+            V -= math.pi / 4 * sh["stub_d"] ** 2 * sh["stub"]
         return V * 1e-9 * (STEEL if part in ("shaft", "clamp ring") else ALUMINIUM)
 
 # %% ../../nbs/actuator/04_assembly.ipynb #68ab1255
@@ -246,6 +253,13 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
         zw = math.floor(min(zc, z_face - web_min - cb_t) * 10) / 10
         z_head = zw + cb_t
         L_cs = float(next(n for n in ISO4762_LENGTHS if n >= (z_face - z_head) + 1.5 * dt))
+        if L_cs - (z_face - z_head) > 1.5 * dt + 1.0:
+            # the next standard length would run past the tapped depth: take the shorter one and sink the head deeper
+            # so it still engages 1.5 d
+            L_s = float(max(n for n in ISO4762_LENGTHS if n < L_cs))
+            if L_s - 1.5 * dt >= web_min:
+                L_cs, z_head = L_s, z_face - (L_s - 1.5 * dt)
+                cb_t = round(z_head - zw, 1)
         r_sh = (ib["D"] - 0.3 * (ib["D"] - ib["d"])) / 2
         wall = {"z0": zw, "z1": z_face, "t": z_face - zw, "screws": C["screws"], "screw": C["screw"], "pcd": C["screw_pcd"],
                 "hole": C["clearance_hole"], "cb_d": cb_d, "cb_t": cb_t, "screw_len": L_cs, "z_head": z_head, "r_hole": r_sh,
@@ -398,7 +412,8 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
              "flange": {"D": D_fl, "t": t_fl, "z": (z_fr, z_dc), "thread": "M3", "holes": cup.n_bolts, "pcd": cup.pcd,
                         "thread_depth": L_rs - cup.t_end + 0.5},
              "spigot": {"d": cup.d_hub, "fit": cup_fit, "text": f"{cup_fit} (hub bore H7), pressed on", "z": (z_dc, z_do)},
-             "collar": {"d": d_col, "z": (z_do, z_col)}, "land": d_land, "stub_from": xg0 - stub, "pocket": (magnet[0] + 0.05, magnet[1] - 1.0)}
+             "collar": {"d": d_col, "z": (z_do, z_col)}, "land": d_land, "stub_from": xg0 - stub, "teeth_from": xg0,
+             "stub_d": d.components.sun_hub.get("journal_d", dj), "stub": stub, "pocket": (magnet[0] + 0.05, magnet[1] - 1.0)}
     # rear cover in the carrier's rim, behind the PCB
     t_r = rear_t if rear_t is not None else max(2.0, lay.housing_wall * k)
     l_rs, w_rs = 5.0, 5.0
@@ -601,6 +616,8 @@ def part_solid(a: ActuatorDesign, part: str, asm: StackedAssembly | None = None)
         body = body.cut(ring_of_holes(ld["d"] / 2, 2 * ld["r"], ld["n"], cr["plate"][0] - 1, cr["plate"][1] + 1, math.pi / 6))
         ps = cr["pcb_screws"]                          # tapped M2 for the PCB in the plate's rear face
         body = body.cut(ring_of_holes(0.8, 2 * ps["r"], ps["n"], cr["plate"][0] - 1, cr["plate"][0] + ps["depth"], ps["angle"]))
+        b, gx = asm.bearing, asm.bearing["groove_housing_x"]   # groove for the rear bearing's DIN 472 ring
+        body = body.cut(turned([(gx[0], gx[1], b["D"] / 2 - 0.01, b["groove_housing"][0] / 2)]))
         return body.cut(ring_of_holes(1.025, cl["pcd"], cl["screws"], cl["z"][0] - cl["thread_depth"], cl["z"][0] + 1, math.pi / 4))
     if part == "clamp ring":
         cl = asm.clamp
@@ -613,6 +630,8 @@ def part_solid(a: ActuatorDesign, part: str, asm: StackedAssembly | None = None)
         f = sh["flange"]                               # tapped holes for the rotor screws, from the cup side (front)
         body = body.cut(ring_of_holes(1.25, f["pcd"], f["holes"], f["z"][1] - f["thread_depth"], f["z"][1] + 1))
         z_se = sh["segments"][0][0]
+        b, gx = asm.bearing, asm.bearing["groove_shaft_x"]      # groove for the rear bearing's DIN 471 ring
+        body = body.cut(turned([(gx[0], gx[1], b["groove_shaft"][0] / 2, b["d"] / 2 + 0.01)]))
         return body.cut(cyl(sh["pocket"][0] / 2, z_se - 1, z_se + sh["pocket"][1]))
     if part == "rear cover":
         rc = asm.rear_cover
@@ -809,7 +828,10 @@ def actuator_parts(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
         ("PCB shim", cr["pcb_screws"]["n"], "DIN 988 shim ring 2.2 × 5 × 0.5, under the PCB", "spring steel"),
         ("Cable grommet", 1, f"for a Ø{rc['cable_exit']['d']:g} hole in a 2 mm panel, cable Ø ≤ 5", "TPE")]
         + ([("Dowel pin", w["pins"]["n"], f"{w['pins']['type']}; {w['pins']['holes']}, on Ø{w['pins']['pcd']:g}",
-             "steel, hardened, ISO 8734 type A")] if w["pins"] else []))
+             "steel, hardened, ISO 8734 type A")] if w["pins"] else [])
+        + [("Thermal compound", 1, "thin layer on face B of the stator carrier and on its spigot in the can bore (the "
+                                   "heat path from the stator to the gear unit); about 0.5 g", "non-curing silicone paste, "
+                                   "≥ 1 W/(m·K), e.g. Arctic MX-4")])
 
 
 def stator_parts(a: ActuatorDesign, asm: StackedAssembly | None = None, info: DrawingInfo | None = None,

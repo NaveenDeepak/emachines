@@ -837,7 +837,9 @@ def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | N
               ("Copper area", f"{wire.area:.3f} mm² (model {wire.area_model:.3f} mm²)"),
               ("Slot fill", f"copper {wire.fill_cu:.2f}, with enamel {wire.fill_gross:.2f} of the net slot"),
               ("Wire per coil", f"≈ {coil_len:.0f} mm incl. 2 × 30 mm leads"),
-              ("Phase resistance", f"{R20 * 1e3:.1f} mΩ at 20 °C ±5 %, balance ±2 %"),
+              ("Phase resistance", f"{R20 * 1e3:.1f} mΩ at 20 °C ±5 %, balance ±2 %: the coils alone, measured across the "
+                                   f"phase's coil ends at the connection; with the {G.Q // 3 // W.parallel_paths} coils' 2 × 30 mm "
+                                   f"leads ≈ {(R20 + RHO_CU_20 * (G.Q // 3 // W.parallel_paths) * 0.06 / (wire.area * 1e-6 * W.parallel_paths)) * 1e3:.1f} mΩ"),
               ("Current density", f"{i_rms / (wire.area * W.parallel_paths):.1f} A/mm² rated"),
               ("Winding method", "needle (or flyer) winding on the insulated core, tooth by tooth")]
     table(sh, "WINDING DATA", rows_w, (38.0, 87.0), (22, 52), y_top=287.0, y_bot=172.0, max_lh=4.0)

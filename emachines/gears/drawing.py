@@ -1232,7 +1232,8 @@ def assembly_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Hou
              f"Planets: {ph['assembly_rule']}; one matched set (see the planet sheet); mesh {ph['mesh_phasing']}.",
              f"Ring: {h.ring_fixing['method']}.",
              (f"Fits: ring/housing {'H7/h7' if c.ring_mount['bolts'] else 'H7/s6'}; output bearing "
-              f"{h.out_bearing['hub_fit']} (carrier) / {h.out_bearing['housing_fit']} (housing); input seal H8; cover spigot H7/g6."
+              f"{h.out_bearing['hub_fit']} (carrier) / {h.out_bearing['housing_fit']} (housing); input seal H8; "
+              f"cover spigot H7/{h.cover.get('spigot_fit', 'g6')}."
               if h.output["type"] == "face" else
               f"Fits: ring/housing {'H7/h7' if c.ring_mount['bolts'] else 'H7/s6'}; output bearings k5 (hub) / H7 (housing); "
               f"seals H8 bore, h11 counterface; cover spigot H7/g6."),
@@ -1335,7 +1336,7 @@ def housing_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Hous
             ("Bearing seats", f"2 × {_lim(ob['D'], ob['housing_fit'])} for {ob['designation']} (point load on the outer ring)"),
             ("Bearing shoulder", f"Ø{ob['housing_shoulder_d']:g} × {ob['spacer_len']:g} between the outer rings"),
             ("Seal bore", f"{_lim(D_sb, 'H8')} for {so['size'][0]:g} × {so['size'][1]:g} × {so['size'][2]:g} ISO 6194-1, Ra 1.6, 15° × 1 lead-in"),
-            ("Cover seat", f"face B, {H['tapped']}; cover spigot g6 in the ring seat bore"),
+            ("Cover seat", f"face B, {H['tapped']}; cover spigot {h.cover.get('spigot_fit', 'g6')} in the ring seat bore"),
             ("Ring fixing", h.ring_fixing["method"]),
             ("Material", mat.text())]
     if H["envelope_note"]:
@@ -1461,8 +1462,10 @@ def _face_hub_section(sh: _Sheet, d: PlanetaryDesign, h: HousingDesign, X, Y, cy
         sh.line([[X(e), Y(r_)], [X(e - o["drill_depth"]), Y(r_)]], lw=_THIN)
     sh.chain([[X(e - o["drill_depth"]) - 2, Y(rbc)], [X(e) + 2, Y(rbc)]])
     sh.leader([X(e), Y(rbc + dt / 2)], [X(e) + 12, Y(Rp) + 12],
-              f"{o['bolts']} × {o['thread']}-6H ↧{o['thread_depth']:g} (output) + 4 × {o['thread']}-6H ↧{o['thread_depth']:g} "
-              f"(plate) on Ø{o['bolt_circle']:g}", char=True)
+              f"{o['bolts']} × {o['thread']}-6H ↧{o['thread_depth']:g} (output) + {o['plate_screws']} × {o['thread']}-6H "
+              f"↧{o['thread_depth']:g} (plate) on Ø{o['bolt_circle']:g}"
+              + (f"; {o['dowels']['n']} × Ø{o['dowels']['d']:g} H7 ↧{o['dowels']['depth']:g} (dowels)" if o.get("dowels") else ""),
+              char=True)
     sh.chain([[X(x_lo) - 6, cy], [X(e) + 6, cy]])
     xb = (ob["x1"][0] + e) / 2
     sh.dim([X(xb), Y(ob["d"] / 2, -1)], [X(xb), Y(ob["d"] / 2, 1)], _lim(ob["d"], ob["hub_fit"]), (0, 0))
@@ -1569,7 +1572,7 @@ def _housing_face_drawing(d: PlanetaryDesign, info: DrawingInfo, h: HousingDesig
                             f"on Ø{H['mount']['pcd']:g} in the output end face, offset {180 / H['mount']['n']:g}°; pilot OD "
                             f"{_lim(H['mount']['pilot_d'], 'h7')} over the front {H['mount']['pilot_len']:g} mm; end face flat 0.02"),)
               if H.get("mount") else ()),
-            ("Cover seat", f"face B, {H['tapped']}; cover spigot g6 in the ring seat bore"),
+            ("Cover seat", f"face B, {H['tapped']}; cover spigot {h.cover.get('spigot_fit', 'g6')} in the ring seat bore"),
             ("Ring fixing", h.ring_fixing["method"]),
             ("Material", mat.text())]
     if H["envelope_note"]:
@@ -1655,7 +1658,8 @@ def _plate_drawing(d: PlanetaryDesign, info: DrawingInfo, h: HousingDesign) -> F
     _notes(sh, [f"Material: {mat.text()}.",
                 "Turn the bore, face B and the output face in one clamping; grind or lap face B flat to 0.005.",
                 f"Assembly: after the {ob['designation']} is on the carrier, place the plate on the inner ring and tighten the {n_ps} "
-                f"plate screws to {o['tightening_torque']:g} N·m; the carrier end face stays 0.2 mm below the inner ring.",
+                f"plate screws to {o['tightening_torque']:g} N·m; the plate seats on the carrier end, ground so the inner ring "
+                f"stands {FACE_PROUD[0]:g}…{FACE_PROUD[1]:g} proud.",
                 "After assembly: output face total runout ≤ 0.010 to the bearing axis."]
            + inspection_notes(d, "flange"), info)
     _title(sh, "Output plate", d, s, info, "flange", mat.name + ", " + mat.standard, part_mass(d, h, "flange"))

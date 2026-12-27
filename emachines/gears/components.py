@@ -14,10 +14,10 @@ from .manufacturing import iso286_limits
 
 # %% auto #0
 __all__ = ['DIN6885_KEYS', 'E_STEEL', 'NU_STEEL', 'ALPHA_STEEL', 'SPLINE_FITS', 'PRESS_FITS', 'BEARING_BORES', 'SHAPING_RUNOUT',
-           'DRAWN_CUP_HK', 'PLANET_FS_MIN', 'BOLTS_88', 'ISO4762_HEADS', 'ParallelKey', 'spline_geometry',
-           'spline_pressure', 'PressFit', 'press_fit', 'select_press_fit', 'adhesive_torque', 'hob_runout',
-           'needle_roller_diameter', 'needle_cage_rating', 'ComponentInputs', 'max_planet_bore', 'rim_thicknesses',
-           'Check', 'PlanetaryComponents', 'lubrication_advice', 'size_components']
+           'GRIND_WHEEL_D', 'DRAWN_CUP_HK', 'PLANET_FS_MIN', 'BOLTS_88', 'ISO4762_HEADS', 'ParallelKey',
+           'spline_geometry', 'spline_pressure', 'PressFit', 'press_fit', 'select_press_fit', 'adhesive_torque',
+           'hob_runout', 'needle_roller_diameter', 'needle_cage_rating', 'ComponentInputs', 'max_planet_bore',
+           'rim_thicknesses', 'Check', 'PlanetaryComponents', 'lubrication_advice', 'size_components']
 
 # %% ../../nbs/gears/04_components.ipynb #1195007d
 # DIN 6885-1 parallel keys: (d_min, d_max] → (b, h, t1 shaft groove, t2 hub groove), mm
@@ -144,6 +144,7 @@ def adhesive_torque(d: float, L: float, tau_allow: float) -> float:
 
 BEARING_BORES = (6, 7, 8, 9, 10, 12, 15, 17, 20, 25, 30, 35, 40, 45, 50, 55, 60)   # ball bearing bores [mm] (ISO 15)
 SHAPING_RUNOUT = 2.5        # relief groove length for shaped teeth in front of a shoulder [mm]
+GRIND_WHEEL_D = 20.0        # smallest profile grinding wheel the relief groove leaves room for [mm]
 
 
 def hob_runout(c: float, hob_d: float) -> float:
@@ -469,8 +470,11 @@ def size_components(ps: PlanetarySet, rating: PlanetaryRating, ci: ComponentInpu
         L_ro = hob_runout(dj / 2 - (sun.df / 2 - 0.25 * sun.m), ci.hob_d)
         relief = None
         if ci.bearings_over_sun:
-            relief = {"d": math.floor((sun.df - 0.3) * 10) / 10, "L": max(SHAPING_RUNOUT, 3.0 * sun.m),
-                      "method": "teeth shaped with a pinion-type cutter into the relief groove"}
+            # long enough for a Ø20 grinding wheel to reach the root in front of the journal
+            L_gr = math.ceil(hob_runout(dj / 2 - sun.df / 2, GRIND_WHEEL_D) * 2) / 2
+            relief = {"d": math.floor((sun.df - 0.3) * 10) / 10, "L": max(SHAPING_RUNOUT, 3.0 * sun.m, L_gr),
+                      "method": f"teeth shaped with a pinion-type cutter into the relief groove, ground with a wheel up to "
+                                f"Ø{GRIND_WHEEL_D:g}"}
         hub.update(bore_fit="none: teeth cut on the shaft", backlash="none", shaft_torsion=tau,
                    journal_d=dj, hob_runout=L_ro, relief=relief,
                    note=((f"bearings go on over the teeth: journals Ø{dj:g} above the tip Ø{sun.da:.2f}; teeth shaped "

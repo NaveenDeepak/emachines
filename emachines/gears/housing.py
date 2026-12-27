@@ -504,6 +504,8 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
         si = _seal_for(id_)
         g472 = DIN472.get(int(iD), (iD * 1.06, 1.1))
         x_b1 = -(g472[1] + 0.5)
+        if hub.get("relief"):                          # the relief groove (the cutter's and wheel's run-out) sets it back
+            x_b1 = min(x_b1, x_g0 - hub["relief"]["L"])
         x_b0 = x_b1 - iB
         shoulder_needed = si[1] >= iD or host
         x_s1 = x_b0 - (1.0 if shoulder_needed else 0.0)

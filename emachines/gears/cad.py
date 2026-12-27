@@ -15,7 +15,7 @@ from ..drafting.cad import (require_cadquery as _cq, clean as _clean, rot as _ro
                                     has_cadquery as _has_cadquery, cut_away as _cut_away, render_solids as _render_solids)
 from .design import PlanetaryDesign
 from .manufacturing import gear_outline
-from .housing import HousingDesign, design_housing, segments, part_mass, FACE_WEB
+from .housing import HousingDesign, design_housing, segments, part_mass, FACE_WEB, DIN471
 from .release import DrawingInfo
 from .drawing import _ds, _stack
 
@@ -88,7 +88,12 @@ def part_solid(d: PlanetaryDesign, part: str, h: HousingDesign | None = None) ->
         return _cyl(c.ring_mount["ring_od"] / 2, z0, z1).cut(_prism(P, z0 - 1, z1 + 1))
     if part == "pin":
         p0, p1 = st["pin"]
-        return _cyl(c.pin["d"] / 2, p0, p1).faces("<Z or >Z").chamfer(min(0.5, 0.1 * c.pin["d"]))
+        pin = _cyl(c.pin["d"] / 2, p0, p1).faces("<Z or >Z").chamfer(min(0.5, 0.1 * c.pin["d"]))
+        if d.req.carrier == "single" and int(round(c.pin["d"])) in DIN471:   # groove for the DIN 471 ring at the free end
+            d2, w_g = DIN471[int(round(c.pin["d"]))]
+            zr = st["x_g0"] - st["w"]                  # the ring bears on the planet's outer thrust washer
+            pin = pin.cut(_cyl(c.pin["d"] / 2 + 1, zr - w_g, zr).cut(_cyl(d2 / 2, zr - w_g - 1, zr + 1)))
+        return pin
     if part == "carrier":
         N, Dc = g.n_planets, c.carrier["plate_d"]
         body: Any = None

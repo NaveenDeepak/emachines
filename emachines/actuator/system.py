@@ -17,6 +17,10 @@ __all__ = ['ACTUATOR_GEAR_OPTIONS', 'StackedLayout', 'ActuatorRequirements', 'Ac
 
 # %% ../../nbs/actuator/02_system.ipynb #51e97e96
 ACTUATOR_GEAR_OPTIONS = {"hub_joint": "integral", "carrier": "single",
+                         # module 0.5 at least: finer teeth can't be case hardened (the case would go right through)
+                         # and few shops hob or grind them
+                         "m_min": 0.5,
+                         "series_ii": False,     # ISO 54 series I only: stock hobs and cutters
                          "part_materials": {"housing": "EN_AW_6082_T6"},
                          # the rotor flange closes the motor end of the shaft: its bearings go on over the sun teeth
                          # the carrier plate only as large as the pins need ("max": just inside the ring's teeth), with
