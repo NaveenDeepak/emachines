@@ -13,6 +13,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   the actuator parts list carries the grease. `ActuatorDesign.T_rated_with_drag` and a datasheet row give the
   continuous torque with an estimated grease and seal drag (0.04 N·m at the motor: 8.3 N·m for the example),
   provisional until measured.
+- **Grease kept in the gear unit:** the thermal compound covers the whole of the bulkhead's face round its screw
+  holes (heat path and seal); a flexible anaerobic flange sealant fills the retainer's 0.02–0.05 mm gap to the
+  housing; the gear sheets name the output bearing's sealed UU version; the planet pins are pressed with retaining
+  compound. The ACT-100 notes take their item numbers from the parts list.
 
 ### Changed
 
