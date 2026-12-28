@@ -52,7 +52,7 @@ _GLUE_STEPS = ("degrease the ring's outside and the seat bore, coat both thinly 
 
 def _ob_name(ob: dict) -> str:
     "The output bearing as it must be ordered: a crossed-roller bearing in its sealed (UU) version, which keeps the gear grease in."
-    return f"{ob['designation']}UU (sealed both sides)" if "crossed roller" in str(ob.get("type", "")) else str(ob["designation"])
+    return f"{ob['designation']}UUCC0 (sealed both sides, clearance C0)" if "crossed roller" in str(ob.get("type", "")) else str(ob["designation"])
 
 
 def _gear_table(sh: _Sheet, rows, face: str | None = None, extra: Sequence[tuple[str, str, str]] = ()):
@@ -1734,9 +1734,10 @@ def retainer_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Hou
                 "Turn face B, the lip bore and the outer face in one clamping; face B flat to 0.010.",
                 f"Assembly: after the output plate is fitted, place the retainer on the outer ring and tighten the "
                 f"{rt['screws']} screws crosswise in two passes; the housing seat depth is 0.02–0.05 below B, so the land "
-                "clamps the outer ring before the retainer touches the housing. Fill that gap: a thin bead of flexible "
-                "anaerobic flange sealant (e.g. Loctite 5188, cures on anodised faces) on face B outside the land keeps "
-                "the grease in.",
+                "clamps the outer ring before the retainer touches the housing. Fill that gap to keep the grease in: a thin "
+                f"bead of flexible anaerobic flange sealant (e.g. Loctite 5188) on face B outside Ø{h.out_bearing['D']:g}, "
+                "clear of the bearing, and round every screw hole; anodised faces cure slowly, so wet both faces with "
+                "activator (e.g. Loctite SF 7649) first, or confirm the cure with the maker.",
                 "Anodize to ISO 7599, AA10, after machining."] + inspection_notes(d, "retainer"), info)
     _title(sh, "Bearing retainer", d, s, info, "retainer", mat.name + ", " + mat.standard, part_mass(d, h, "retainer"))
     setattr(sh.fig, "fai", sh.chars)

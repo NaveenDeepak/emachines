@@ -17,6 +17,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   holes (heat path and seal); a flexible anaerobic flange sealant fills the retainer's 0.02–0.05 mm gap to the
   housing; the gear sheets name the output bearing's sealed UU version; the planet pins are pressed with retaining
   compound. The ACT-100 notes take their item numbers from the parts list.
+- Second review: the no-load drag run moves to after the controller is fitted and run in, followed by a leak check
+  at the bulkhead joint and the retainer; the retainer's sealant bead runs outside the bearing's outer ring and round
+  every screw hole, with activator on the anodised faces; the gear unit's parts list gains the flange sealant and the
+  planet pins' retaining compound (kept off the raceway); the output bearing is RB2508UUCC0 everywhere.
 
 ### Changed
 

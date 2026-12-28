@@ -579,7 +579,8 @@ def size_components(ps: PlanetarySet, rating: PlanetaryRating, ci: ComponentInpu
                "slope_per_10mm": tilt, "K_Hbeta_from_slope": K_Hb, "plate_pressure": p_plate,
                "material": "100Cr6 (1.3505), EN ISO 683-17, through hardened and tempered 58–64 HRC",
                "fit_in_plates": (f"pressed into the plate over {t_c:g} mm: hole R7 on the {rf} pin, retaining compound wiped on "
-                                 "(it seals the hole against the grease); retaining ring at the free end"),
+                                 "the plate seat only, kept off the raceway (it seals the hole against the grease); retaining ring "
+                                 "at the free end"),
                "raceway_fit": rf, "surface": "Ra ≤ 0.2 µm on raceway"}
         checks += [Check("pin bending stress (cantilever)", sig_pin, ci.sigma_pin_allow, "MPa"),
                    Check("pin edge pressure in plate bore", p_plate, ci.p_plate_allow, "MPa"),

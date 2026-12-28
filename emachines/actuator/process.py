@@ -145,11 +145,7 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                         f"positions over one output turn, then turn the output slowly and record the turning torque at the "
                         f"same positions. There must be backlash at every position and no position over {TIGHT_SPOT_RATIO:g} "
                         "× the mean torque, or a mesh binds: the sun's offset passes only statistically, from the seats, "
-                        "the bulkhead spigot and the output bearing, which only the built unit shows. Then run the unit warm at "
-                        f"{a.n_motor:.0f} rpm at the motor, no load, and read the torque from the controller's current: what "
-                        f"exceeds the motor's own loss ({a.motor.loss_torque(a.n_motor):.3f} N·m at that speed, its drag and "
-                        "iron loss) is the drag of the grease and the seals, which sets the continuous rating "
-                        f"(estimated 0.04 N·m)." if host else ""),
+                        "the bulkhead spigot and the output bearing, which only the built unit shows." if host else ""),
                      F1, F2, -dz),
         AssemblyStep("final assembly", "Leads, motor controller and rear cover",
                      f"Sleeve the phase leads, which come straight through the carrier plate under the board's pads, and "
@@ -161,7 +157,14 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      f"bundle to the carrier and lead it through the grommet. Dispense the thermal gel on the cover's "
                      f"land and close the electronics bay with "
                      f"the rear cover and its {rc['screws']} radial screws. Check free rotation, backlash and back-drive "
-                     "torque; run in.", ("controller board", "rear cover"), F3, -15)]
+                     "torque; run in."
+                     + (f" Then run the unit warm at {a.n_motor:.0f} rpm at the motor, no load, and read the torque from the "
+                        f"controller's current: what exceeds the motor's own loss ({a.motor.loss_torque(a.n_motor):.3f} N·m at "
+                        "that speed, its drag and iron loss) is the drag of the grease and the seals, which sets the "
+                        "continuous rating (estimated 0.04 N·m). After the warm run, check the bulkhead joint and the "
+                        "retainer for grease seeping out (the thermal compound on the bulkhead face is not a rated sealant): "
+                        "wipe both joints clean, run 30 min warm and look again." if asm.wall.get("host") else ""),
+                     ("controller board", "rear cover"), F3, -15)]
 
 # %% ../../nbs/actuator/07_assembly_process.ipynb #55ac0c15
 class StepRenderer:

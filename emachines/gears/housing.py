@@ -324,7 +324,7 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
                            f"carrier through the plate, on Ø{D_bc:g}; pilot Ø{pilot_d:g} H7; friction torque {T_slip:.1f} N·m "
                            f"with {grade} bolts at {M_A:.1f} N·m" + (f"; {dowels['text']} for the peak" if dowels else ""))}
         out_brg = {"designation": name, "kind": "crossed roller",
-                   "type": f"crossed roller bearing {name}CUU, sealed both sides, clearance C0 ({d_b:g} × {D_b:g} × {B:g}), THK or equivalent",
+                   "type": f"crossed roller bearing {name}UUCC0 (THK order code), sealed both sides, clearance C0 ({d_b:g} × {D_b:g} × {B:g}), THK or equivalent",
                    "d": float(d_b), "D": float(D_b), "B": float(B), "dp": float(d_p), "C_r": C, "C0": C0, "qty": 1,
                    "mass": m_b, "x1": (b0, b1), "x2": None, "F_r": F_r, "F_a": F_a, "M": M, "F_eq": F_eq, "P": P,
                    "P0": P0, "fs": fs, "L10h": L10h, "hub_fit": "h6", "housing_fit": "H7", "hub_shoulder_d": d_sh,
@@ -347,7 +347,7 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
                     "text": (f"retainer Ø{D_r:g}/Ø{D_p + 1.0:g} × {t_r:g}, {n_r} × ISO 10642 {r_scr} × {L_rs:g} on Ø{pcd_r:g}; "
                              f"clamps the outer ring of the {name}")}
         seal_out: dict[str, Any] = {"size": None, "x": None, "bore_fit": None, "shaft_fit": None, "counterface": None,
-                    "text": (f"{name}CUU sealed on both sides; 0.5 mm radial labyrinth between the output plate and the "
+                    "text": (f"{name}UUCC0 sealed on both sides; 0.5 mm radial labyrinth between the output plate and the "
                              "retainer lip")}
         neck_d, end_wall, s0 = D_h, 0.0, None
         checks += [
@@ -838,7 +838,13 @@ def assembly_parts(d: PlanetaryDesign, h: HousingDesign) -> list[tuple[int, str,
     if not host:
         rows += [["Input seal", 1, f"radial shaft seal {si[0]:g} × {si[1]:g} × {si[2]:g} form AS, ISO 6194-1", "NBR 70, spring 1.4310"],
                  ["Cover screw", h.cover["screws"], f"ISO 4762 {h.cover['screw']} × {h.cover['screw_len']:g}", "property class 8.8, zinc flake coated"]]
-    rows += [["Lubricant", 1, h.lubricant["text"], "fill at assembly"]]
+    rows += [["Lubricant", 1, h.lubricant["text"], "fill at assembly"],
+             ["Retaining compound, planet pins", 1, "anaerobic retaining compound wiped on the pins' plate seats (kept off "
+              "the raceway); it seals the pin holes against the grease", "e.g. Loctite 648"]]
+    if face:
+        rows.append(["Flange sealant", 1, f"flexible anaerobic flange sealant, a bead on the retainer's face B outside "
+                     f"Ø{h.out_bearing['D']:g} and round each screw hole; activator on the anodised faces",
+                     "e.g. Loctite 5188 with activator SF 7649"])
     if h.output["type"] == "flange":
         o = h.output
         rows += [["Output flange", 1, f"Ø{o['D_f']:g} × {o['t_f']:g}, bore Ø{o['spigot_d']:g} {o['press']['hole']}; "
