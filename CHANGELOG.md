@@ -17,6 +17,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   the connector edge; the separate encoder PCB, its M2 screws and shims leave the parts list. New checks cover the
   board's corners, spacers, screw heads and parts against the bay, the plate and the cover, the screws' thread, the
   lead holes and the thermal land.
+- **Design review of the controller fit:** the board screws are tapped through the plate (the longest ends 0.2 mm
+  inside it); the rear cover's spigot seats on the carrier's joint ring, and a dispensed insulating thermal gel
+  replaces the pad, with a new stack-up chain for its bond line (0.55 to 1.45 mm worst case); the controller's loss
+  (3 W, estimated) is in the heat path, and the motor housing and stator carrier move to EN AW-6063 T6 (about
+  200 W/(m·K)), so the stator seat stays at 18.8 K against 20 K; the stator's sensor is a 10 kΩ NTC, whose leads come
+  through a Ø3 hole under the board's thermistor header; ACT-170 gives the board holes a position tolerance and
+  dimensions the bay and the joint ring; the encoder magnet is N35SH.
 
 ### Fixed
 

@@ -849,7 +849,7 @@ def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | N
               ("Phase separator", f"Mylar {sep:.2f} mm between coil sides of different phases"),
               ("Impregnation", "class H resin (IEC 60464-3), trickle or dip, cured"),
               ("Phase leads", f"{a_lead:g} mm² stranded, PTFE or silicone, 300 mm, U brown, V black, W grey"),
-              ("Temperature sensor", "PT1000 class B (IEC 60751) in the end winding, PTFE leads 300 mm, white"),
+              ("Temperature sensor", "NTC 10 kΩ ±1 % at 25 °C, B25/85 ≈ 3435 K, glass-encapsulated, rated ≥ 155 °C, in the end winding, PTFE leads 300 mm, white"),
               ("Hipot", f"{U_test:.0f} V AC 1 min, winding to core and sensor (IEC 60034-1); production 1.2 × for 1 s"),
               ("Surge test", f"{math.ceil(2 * math.sqrt(2) * U_test / 100) * 100:.0f} V peak, phase to phase, EAR ≤ 10 %"),
               ("Insulation resistance", "≥ 100 MΩ at 500 V DC")]

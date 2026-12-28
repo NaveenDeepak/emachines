@@ -147,8 +147,10 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      f"set the {asm.encoder['board']} on its {cr['pcb_screws']['n']} spacers with the leads through pads "
                      f"C, B and A; screw it down ({cr['pcb_screws']['text'].split(', ')[-1]}): the {asm.encoder['chip']} "
                      f"encoder is then {asm.encoder['chip_gap']:g} mm from the magnet. Solder the leads from the rear "
-                     f"and the power pair to V+ and V−, plug in the CAN lead, tie the bundle to the carrier and lead it "
-                     f"through the grommet. Lay the thermal pad on the cover's land and close the electronics bay with "
+                     f"and the power pair to V+ and V−, plug the thermistor's leads (through their own hole) into its "
+                     f"header and the CAN lead into its socket; run the power pair round the board's +x side, tie the "
+                     f"bundle to the carrier and lead it through the grommet. Dispense the thermal gel on the cover's "
+                     f"land and close the electronics bay with "
                      f"the rear cover and its {rc['screws']} radial screws. Check free rotation, backlash and back-drive "
                      "torque; run in.", ("controller board", "rear cover"), F3, -15)]
 
