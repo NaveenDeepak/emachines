@@ -929,7 +929,9 @@ def actuator_parts(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
          "property class 8.8, zinc flake coated"),
         ("Motor controller", 1, f"{asm.encoder['board']}: {asm.encoder['pcb']['size']:g} × {asm.encoder['pcb']['size']:g} board, "
                                 f"{asm.encoder['chip']} encoder on the plate side {asm.encoder['chip_gap']:g} mm from the magnet; "
-                                "phase leads soldered into its pads", "bought (mjbots)"),
+                                "phase leads soldered into its pads; supply 48 V nominal, 54 V maximum at the board (braking "
+                                "energy absorbed outside the actuator); PWM ≥ 21 kHz for the peak torque at 200 rpm",
+         "bought (mjbots)"),
         ("Board screw", cr["pcb_screws"]["n"], f"ISO 7045 {cr['pcb_screws']['thread']} × {cr['pcb_screws']['screw_len']:g} pan head, "
                                                f"board to the carrier plate, {cr['pcb_screws']['torque']:g} N·m", "A2 stainless"),
         ("Board spacer", cr["pcb_screws"]["n"], f"round spacer Ø{cr['pcb_screws']['spacer'][0]:g} × {cr['pcb_screws']['spacer'][1]:g}, "
