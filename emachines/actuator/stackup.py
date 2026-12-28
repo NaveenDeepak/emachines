@@ -391,8 +391,10 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
     standoff = (z_pf - tp) - pcb["z"][1]
     chip = Chain("encoder magnet to chip (air gap)", to_shaft(z_se, "rear end", tol=0.05) + (
         Link("magnet proud of the shaft end", "ACT-120", 1.0, 0.10, -0.10, -1, at=(z_se - 1.0, z_se, asm.encoder["magnet"]["d"] / 2)),
-        Link("plate front face to B", "ACT-170", z_pf - zB, 0.05, -0.05, -1, at=(zB, z_pf, c["r_in"] - 2.0)),
-        Link("plate thickness", "ACT-170", tp, 0.05, -0.05, at=(z_pf - tp, z_pf, cr["r_bay"] - 2.0)),
+        Link("joint ring (rear cover seat) to B", "ACT-170", cr["joint"], 0.05, -0.05,
+             at=(zB - cr["joint"], zB, cr["r_bay"] - 1.0)),
+        Link("joint ring to the plate's rear face (board seat)", "ACT-170", (z_pf - tp) - (zB - cr["joint"]), 0.05, -0.05, -1,
+             at=(zB - cr["joint"], z_pf - tp, cr["r_bay"] - 2.0)),
         Link("board spacers (board standoff from the plate)", "board spacers", standoff, 0.10, -0.10,
              at=(pcb["z"][1], z_pf - tp, pcb["r"] - 3.0)),
         Link(f"encoder chip ({asm.encoder.get('chip', 'chip')}) face above the board", "controller data",

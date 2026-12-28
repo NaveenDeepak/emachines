@@ -278,7 +278,7 @@ def carrier_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
                        (t["collar"][0] + 1.0, t["collar"][2], f"Ø{2 * t['collar'][2]:.2f}"),
                        ((zB + cr["spigot"][1]) / 2, c["r_in"], _lim(d_sp, cr["fit_class"])),
                        (z_lo + 1.0, c["r_in"], _lim(2 * rc["r"], "H8")), (cr["plate"][0] + 0.5, t["r_in"], f"Ø{2 * t['r_in']:.2f}"),
-                       ((cr["z_face"] + cr["plate"][0]) / 2, cr["r_bay"], f"Ø{2 * cr['r_bay']:g} ±0.1 (bay)")):
+                       (cr["z_face"] - cr["joint"] / 2, cr["r_bay"], f"Ø{2 * cr['r_bay']:g} ±0.1 (bay)")):
         sh.dim([X(z), cy], [X(z), Y(r)], text, (0, 0))
     sh.dim([X(z_lo) - 4, cy], [X(z_lo) - 4, Y(R)], f"Ø{2 * R:g}", (-6, 0))
     sh.char(f"stator seat {_lim(d_seat, t['seat_fit'])}", "micrometer")
@@ -290,9 +290,15 @@ def carrier_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
     xs = [(X(zc), f"{zc - zB:.2f} ±0.02"), (X(b["shoulder"][0]), f"{b['shoulder'][0] - zB:.2f} ±0.02"),
           (X(gx1), f"{gx1 - zB:.2f} ±0.05"), (X(z_web), f"{z_web - zB:.2f} ±0.05"),
           (X(t["z_end"]), f"{t['z_end'] - zB:.2f} ±0.05"), (X(cr["spigot"][1]), f"{cr['spigot'][1] - zB:.2f} ±0.05"),
-          (X(zB - cr["joint"]), f"{cr['joint']:g} ±0.05 (joint ring: the rear cover's seat)"), (X(z_lo), f"{zB - z_lo:.2f} ±0.1")]
+          (X(z_lo), f"{zB - z_lo:.2f} ±0.1")]
     axial(sh, X(zB), xs, Y(R) + 6, -6.0)
+    # from the joint ring (the rear cover's seat), in the bay: face B and the plate's rear face (the board's seat);
+    # these set the encoder chain and the thermal gel's bond line
+    zJ = zB - cr["joint"]
+    axial(sh, X(zJ), [(X(zB), f"{cr['joint']:g} ±0.05"), (X(cr["plate"][0]), f"{cr['plate'][0] - zJ:.2f} ±0.05")],
+          Y(cr["r_bay"]) - 26, -6.0)
     sh.char(f"joint ring (rear cover seat) to B: {cr['joint']:g} ±0.05", "height gauge")
+    sh.char(f"plate rear face (board seat) to the joint ring: {cr['plate'][0] - zJ:.2f} ±0.05", "height gauge")
     sh.char(f"collar face to B: {zc - zB:.2f} ±0.02", "height gauge")
     sh.char(f"bearing shoulder to B: {b['shoulder'][0] - zB:.2f} ±0.02", "height gauge")
     sh.char(f"groove to B: {gx1 - zB:.2f} ±0.05", "height gauge")
