@@ -85,6 +85,31 @@ SCALES = (10.0, 5.0, 2.0, 1.0, 0.5, 0.2)
 INK, THIN = 0.5, 0.25           # line widths [pt]
 
 
+def _sheet_fonts() -> tuple[list[str], dict[str, str]]:
+    """Font families for sheet text, DejaVu Sans first, then fonts that carry the ISO 129 hole symbols (counterbore
+    ⌴, countersink ⌵), and the stand-ins for any symbol none of them has (⊔ for ⌴, which DejaVu Sans has)."""
+    from matplotlib import font_manager as fm
+    fams, have = ["DejaVu Sans"], set()
+    for f in ("DejaVu Sans", "DejaVu Sans Mono", "FreeSerif"):
+        try:
+            path = fm.findfont(f, fallback_to_default=False)
+        except ValueError:
+            continue
+        try:
+            from fontTools.ttLib import TTFont
+            cmap = set(TTFont(path, lazy=True).getBestCmap())
+        except Exception:
+            cmap = set()
+        if f != "DejaVu Sans" and cmap & {0x2334, 0x2335}:
+            fams.append(f)
+        have |= cmap & {0x2334, 0x2335}
+    subs = {s: r for s, r in (("⌴", "⊔"), ("⌵", "∨")) if ord(s) not in have}
+    return fams, subs
+
+
+_FONTS, _SYMBOL_SUBS = _sheet_fonts()
+
+
 def scale_for(width: float, height: float, field_w: float, field_h: float) -> float:
     "Largest standard scale (ISO 5455) that fits a part of width × height [mm] into the field."
     for s in SCALES:
@@ -143,8 +168,9 @@ class Sheet:
         self.chain([[c[0] - R, c[1]], [c[0] + R, c[1]]]); self.chain([[c[0], c[1] - R], [c[0], c[1] + R]])
 
     def text(self, x, y, s, size=2.5, ha="left", va="baseline", rot=0, weight="normal"):
-        self.ax.text(x, y, s, fontsize=size / 0.3528, ha=ha, va=va, rotation=rot, weight=weight,
-                     family="DejaVu Sans")
+        for a_, b_ in _SYMBOL_SUBS.items():
+            s = s.replace(a_, b_)
+        self.ax.text(x, y, s, fontsize=size / 0.3528, ha=ha, va=va, rotation=rot, weight=weight, family=_FONTS)
 
     def dim(self, p0, p1, text, off, size=2.5):
         "Linear dimension between p0 and p1; the dimension line is offset by the vector `off` [mm]."
