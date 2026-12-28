@@ -52,7 +52,7 @@ _GLUE_STEPS = ("degrease the ring's outside and the seat bore, coat both thinly 
 
 def _ob_name(ob: dict) -> str:
     "The output bearing as it must be ordered: a crossed-roller bearing in its sealed (UU) version, which keeps the gear grease in."
-    return f"{ob['designation']}UUCC0 (sealed both sides, clearance C0)" if "crossed roller" in str(ob.get("type", "")) else str(ob["designation"])
+    return f"{ob['designation']}UUC0 (sealed both sides, clearance C0)" if "crossed roller" in str(ob.get("type", "")) else str(ob["designation"])
 
 
 def _gear_table(sh: _Sheet, rows, face: str | None = None, extra: Sequence[tuple[str, str, str]] = ()):

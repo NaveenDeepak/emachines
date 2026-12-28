@@ -20,7 +20,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - Second review: the no-load drag run moves to after the controller is fitted and run in, followed by a leak check
   at the bulkhead joint and the retainer; the retainer's sealant bead runs outside the bearing's outer ring and round
   every screw hole, with activator on the anodised faces; the gear unit's parts list gains the flange sealant and the
-  planet pins' retaining compound (kept off the raceway); the output bearing is RB2508UUCC0 everywhere.
+  planet pins' retaining compound (kept off the raceway); the output bearing is RB2508UUC0 everywhere.
+  The sun offset chain takes the C0 clearance as 0 to +0.015 mm (was ≤ 0.010).
 
 ### Changed
 

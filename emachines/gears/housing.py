@@ -324,7 +324,7 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
                            f"carrier through the plate, on Ø{D_bc:g}; pilot Ø{pilot_d:g} H7; friction torque {T_slip:.1f} N·m "
                            f"with {grade} bolts at {M_A:.1f} N·m" + (f"; {dowels['text']} for the peak" if dowels else ""))}
         out_brg = {"designation": name, "kind": "crossed roller",
-                   "type": f"crossed roller bearing {name}UUCC0 (THK order code), sealed both sides, clearance C0 ({d_b:g} × {D_b:g} × {B:g}), THK or equivalent",
+                   "type": f"crossed roller bearing {name}UUC0 (THK order code: sealed both sides, clearance C0, 0 to +15 µm) ({d_b:g} × {D_b:g} × {B:g}), THK or equivalent",
                    "d": float(d_b), "D": float(D_b), "B": float(B), "dp": float(d_p), "C_r": C, "C0": C0, "qty": 1,
                    "mass": m_b, "x1": (b0, b1), "x2": None, "F_r": F_r, "F_a": F_a, "M": M, "F_eq": F_eq, "P": P,
                    "P0": P0, "fs": fs, "L10h": L10h, "hub_fit": "h6", "housing_fit": "H7", "hub_shoulder_d": d_sh,
@@ -347,7 +347,7 @@ def design_housing(d: PlanetaryDesign) -> HousingDesign:
                     "text": (f"retainer Ø{D_r:g}/Ø{D_p + 1.0:g} × {t_r:g}, {n_r} × ISO 10642 {r_scr} × {L_rs:g} on Ø{pcd_r:g}; "
                              f"clamps the outer ring of the {name}")}
         seal_out: dict[str, Any] = {"size": None, "x": None, "bore_fit": None, "shaft_fit": None, "counterface": None,
-                    "text": (f"{name}UUCC0 sealed on both sides; 0.5 mm radial labyrinth between the output plate and the "
+                    "text": (f"{name}UUC0 sealed on both sides; 0.5 mm radial labyrinth between the output plate and the "
                              "retainer lip")}
         neck_d, end_wall, s0 = D_h, 0.0, None
         checks += [
