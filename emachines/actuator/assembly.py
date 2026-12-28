@@ -29,19 +29,20 @@ from .interface import ARCMIN
 from .system import ActuatorDesign
 
 # %% auto #0
-__all__ = ['ACTUATOR_SHEETS', 'ISO7380_LENGTHS', 'ISO10642_LENGTHS', 'ALUMINIUM', 'STEEL', 'RUNNING_CLEAR', 'CSK_M3',
-           'MESH_CHECK_POSITIONS', 'TIGHT_SPOT_RATIO', 'REAR_GAP', 'WAVE_SPRINGS', 'PCB_COLOUR', 'K_ALUMINIUM',
-           'H_CONTACT', 'H_CONTACT_PASTE', 'DRAWN_PARTS', 'MOTOR_SPEED', 'CARRIER_SPEED', 'Item', 'SECTION_PARTS',
-           'wave_spring', 'actuator_info', 'StackedAssembly', 'stacked_assembly', 'retaining_ring_solids',
-           'sun_offset_limit', 'part_solid', 'assembly_solids', 'speed_group', 'running_clearances', 'save_step',
-           'render_actuator', 'assembled_mass', 'actuator_parts', 'stator_parts', 'rotor_parts', 'actuator_drawing',
-           'stator_drawing', 'rotor_drawing', 'release']
+__all__ = ['ACTUATOR_SHEETS', 'ISO7380_LENGTHS', 'ISO10642_LENGTHS', 'ISO7045_LENGTHS', 'ALUMINIUM', 'STEEL', 'RUNNING_CLEAR',
+           'CSK_M3', 'MESH_CHECK_POSITIONS', 'TIGHT_SPOT_RATIO', 'REAR_GAP', 'WAVE_SPRINGS', 'PCB_COLOUR', 'MOTEUS_X1',
+           'BOARD_CLEAR', 'REAR_PARTS_GAP', 'THERMAL_PAD', 'K_ALUMINIUM', 'H_CONTACT', 'H_CONTACT_PASTE', 'DRAWN_PARTS',
+           'MOTOR_SPEED', 'CARRIER_SPEED', 'Item', 'SECTION_PARTS', 'wave_spring', 'actuator_info', 'StackedAssembly',
+           'stacked_assembly', 'retaining_ring_solids', 'sun_offset_limit', 'part_solid', 'assembly_solids',
+           'speed_group', 'running_clearances', 'save_step', 'render_actuator', 'assembled_mass', 'actuator_parts',
+           'stator_parts', 'rotor_parts', 'actuator_drawing', 'stator_drawing', 'rotor_drawing', 'release']
 
 # %% ../../nbs/actuator/04_assembly.ipynb #512ab04e
 ACTUATOR_SHEETS = ("actuator", "stator_assembly", "rotor_assembly", "motor_housing", "shaft", "rear_cover", "clamp_ring",
                    "stator_carrier")
 ISO7380_LENGTHS = (4, 5, 6, 8, 10, 12, 16, 20)
 ISO10642_LENGTHS = (5, 6, 8, 10, 12, 16, 20)
+ISO7045_LENGTHS = (4, 5, 6, 8, 10, 12, 16, 20)
 ALUMINIUM, STEEL = 2700.0, 7850.0
 RUNNING_CLEAR = 0.3
 CSK_M3 = 6.9         # countersink Ø for an ISO 10642 M3 head, 90° (ISO 15065) [mm]
@@ -65,6 +66,14 @@ def wave_spring(D: float, h: float) -> dict[str, Any]:
     size, d_in, h0, k = WAVE_SPRINGS.get(int(D), (f"for a Ø{D:g} bore", round(0.74 * D, 1), 2.0, 26.0))
     return {"size": size, "d_in": d_in, "F": k * max(h0 - h, 0.0)}       # least gap between a turning part and a fixed one that the layout leaves [mm]
 PCB_COLOUR = (0.10, 0.45, 0.20)
+# the bought motor controller in the electronics bay, in its own coordinates seen from the rear (+y towards the motor
+# pads), from the maker's drawing and STEP model; it is fitted with its axes on the actuator's x and y
+MOTEUS_X1: dict[str, Any] = {"name": "mjbots moteus-x1 r1", "size": 56.0, "corner_r": 3.0, "t": 1.55, "h_front": 2.84, "h_rear": 5.55,
+             "holes": 25.0, "screw": "M3", "encoder": "MA600", "chip_h": 1.0, "pads_y": 25.2,
+             "phase_x": (-10.16, 0.0, 10.16), "fets": (54.0, 8.0, 15.4), "fet_h": 0.9, "standoff": 3.5}
+BOARD_CLEAR = 0.6         # radial room round the board's corners, spacers and screw heads in the bay [mm]
+REAR_PARTS_GAP = 1.0      # the board's tallest rear parts to the rear cover [mm]
+THERMAL_PAD = 1.0         # compressed thickness of the insulating pad between the MOSFETs and the cover's land [mm]
 
 
 def actuator_info(**kw) -> DrawingInfo:
@@ -99,7 +108,7 @@ class StackedAssembly:
     shaft      : the motor shaft: sun pinion, front journal, spigot, rotor flange, land, rear journal, magnet pocket
     bearing    : the rear (locating) bearing and its retaining rings
     rear_cover : the cover closing the electronics bay, held by radial screws
-    encoder    : magnet and PCB envelope
+    encoder    : magnet and the controller board (with its encoder chip)
     screws     : rotor screws (cup to flange), carrier screws and rear cover screws
     thermal    : heat path from the stator to the gear unit (thermal resistances [K/W], rises [K])
     checks     : `gears.Check` list
@@ -190,6 +199,9 @@ class StackedAssembly:
             sh = self.shaft
             segs = [(z0, min(z1, sh["teeth_from"]), ri, ro) for z0, z1, ri, ro in segs if z0 < sh["teeth_from"]]
         V = sum(math.pi * (ro ** 2 - ri ** 2) * (z1 - z0) for z0, z1, ri, ro in segs)
+        if part == "rear cover" and self.rear_cover.get("land"):
+            ld = self.rear_cover["land"]
+            V += (ld["x"][1] - ld["x"][0]) * (ld["y"][1] - ld["y"][0]) * (ld["z"][1] - ld["z"][0])
         if part == "shaft":
             V -= math.pi / 4 * sh["stub_d"] ** 2 * sh["stub"]
         return V * 1e-9 * (STEEL if part in ("shaft", "clamp ring") else ALUMINIUM)
@@ -201,7 +213,7 @@ H_CONTACT_PASTE = 10000.0 # the same joint with a thermal interface compound in 
 
 
 def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0, rear_t: float | None = None,
-                     magnet: tuple[float, float] = (6.0, 2.5), chip_gap: float = 1.5, pcb_t: float = 1.6,
+                     magnet: tuple[float, float] = (6.0, 2.5), chip_gap: float = 1.75, controller: dict | None = None,
                      stack_proud: float = 0.2, clamp_torque: float = 0.30, stator_seat: str = "e7",
                      cup_fit: str = "m6", plate_t: float = 4.0, carrier_fit: str = "m6",
                      dT_stator: float = 20.0, dT_plate: float = 15.0, rotor_screws: str = "countersunk") -> StackedAssembly:
@@ -213,7 +225,8 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
 
     `gap` is the running clearance between rotating and fixed parts, `tube_wall` the wall of the stator tube,
     `rear_t` the rear cover (default the can wall), `magnet` (Ø, height) the encoder magnet on the shaft end and
-    `chip_gap` its distance to the encoder chip on the PCB (`pcb_t` thick) behind the carrier plate (`plate_t`).
+    `chip_gap` its distance to the encoder chip of the `controller` board (default `MOTEUS_X1`), which stands on spacers
+    behind the carrier plate (`plate_t`).
     The stator stack stands `stack_proud` beyond the tube's front end so the clamp ring always bears on it; the clamp
     screws are tightened to `clamp_torque` [N·m]. The stator seat is the clearance class `stator_seat` (stator bore H7):
     a fixture centres the stack on the rear bearing seat while the retaining compound cures. The rotor cup sits on the
@@ -381,7 +394,13 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
     # radial screws countersunk flush in the can (ISO 10642), so nothing stands outside the envelope
     L_ks = float(next(n for n in ISO10642_LENGTHS if n >= (r_co - r_ci) + 1.5 * 3.0))
     w_sp = L_ks - (r_co - r_ci) + 0.5
-    r_bay = r_ci - w_sp
+    # the bay takes the controller board's corners (and its spacers and screw heads); the radial carrier screws then
+    # tap into the plate itself, behind the bay, so the thinner spigot wall does not weaken them
+    ctl: dict[str, Any] = controller or MOTEUS_X1
+    h_b = ctl["holes"]
+    reach = math.hypot(ctl["size"] / 2 - ctl["corner_r"], ctl["size"] / 2 - ctl["corner_r"]) + ctl["corner_r"]
+    r_bay = max(r_ci - w_sp, math.ceil((max(reach, math.hypot(h_b, h_b) + 3.0) + BOARD_CLEAR) * 2) / 2)
+    w_sp = r_ci - r_bay
     # the screws sit far enough from the can's rear face for their countersinks (0.5 mm left) and leave 1.5 mm of
     # carrier between the tapped hole and the plate's front face
     s_cr = CSK_M3 / 2 + 0.5
@@ -389,17 +408,23 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
     z_cr = z_pf - l_sp                                 # the can's rear face, the carrier's axial datum
     carrier: dict[str, Any] = {"plate": (z_pf - plate_t, z_pf), "t_p": plate_t, "r_bay": r_bay, "w_sp": w_sp,
                "spigot": (z_cr, z_pf), "z_face": z_cr, "joint": 1.5, "fit": f"{carrier_fit} (can bore H7)", "fit_class": carrier_fit,
-               "screws": 4, "screw": "M3", "screw_z": z_cr + s_cr, "screw_len": L_ks,
-               "leads": {"n": 3, "d": 4.0, "r": round((r_to + h_col + r_bay) / 2, 1),
-                         "text": "3 × Ø4 for the phase leads, straight back to the PCB"}}
+               # the screws tap into the plate (mid-thickness) when the bay is wider than the spigot's tapped wall
+               "screws": 4, "screw": "M3", "screw_z": max(z_cr + s_cr, z_pf - plate_t / 2) if w_sp < L_ks - (r_co - r_ci) else z_cr + s_cr,
+               "screw_len": L_ks, "screw_angle": 0.0,
+               # the phase leads come straight through the plate into the board's pads C, B, A
+               "leads": {"n": 3, "d": 4.0, "xy": [(x_, ctl["pads_y"]) for x_ in ctl["phase_x"]],
+                         "r": ctl["pads_y"],
+                         "text": (f"3 × Ø4 under the board's phase pads C, B, A (x {', '.join(f'{x_:+g}' for x_ in ctl['phase_x'])}, "
+                                  f"y +{ctl['pads_y']:g}, seen from the rear): the leads go straight into the pads")}}
     # motor shaft, from the rear end: rear journal (bearing, DIN 471 groove, magnet pocket), land, flange, spigot for
     # the cup, front journal through the front wall and the cover bearing, relief, sun teeth
     xg0 = _stack(d)["x_g0"]
     stub = max(3.0 * d.components.sun_hub.get("journal_d", dj), 15.0)
     x_rel = xg0 - rel["L"] if rel else xg0
-    z_pcb1 = z_pf - plate_t - 0.5                      # PCB front face (the chip side), behind the plate
-    z_pcb = (z_pcb1 - pcb_t, z_pcb1)
-    z_mag = (z_pcb1 + chip_gap, z_pcb1 + chip_gap + magnet[1])
+    z_pcb1 = z_pf - plate_t - ctl["standoff"]          # board front face (the encoder side), on spacers behind the plate
+    z_pcb = (z_pcb1 - ctl["t"], z_pcb1)
+    z_chip = z_pcb1 + ctl["chip_h"]                    # the encoder chip's face
+    z_mag = (z_chip + chip_gap, z_chip + chip_gap + magnet[1])
     z_se = z_mag[0] + 1.0                              # magnet 1 mm proud of the shaft end
     # collar behind the input bearing: its inner ring bears on it (the spring's preload), the bearing goes on from the front
     ib_ = a.gearbox.housing.in_bearing or {}
@@ -416,28 +441,44 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
              "stub_d": d.components.sun_hub.get("journal_d", dj), "stub": stub, "pocket": (magnet[0] + 0.05, magnet[1] - 1.0)}
     # rear cover in the carrier's rim, behind the PCB
     t_r = rear_t if rear_t is not None else max(2.0, lay.housing_wall * k)
-    l_rs, w_rs = 5.0, 5.0
+    l_rs, w_rs = 5.0, r_ci - r_bay                     # the cover's spigot ring has the bay's bore
     z_pr = z_pf - plate_t
-    # the cover's spigot ring sits behind the PCB and behind the ring that joins the carrier's spigot to its rim
-    space = max(lay.rear_length * k - t_r - plate_t, z_pr - z_pcb[0] + 3.0, z_pr - z_pcb[0] + 0.5 + l_rs,
+    # room behind the board's tallest rear parts, and the spigot ring behind the ring that joins the carrier's spigot
+    # to its rim
+    space = max(lay.rear_length * k - t_r - plate_t,
+                math.ceil((z_pr - (z_pcb[0] - ctl["h_rear"]) + REAR_PARTS_GAP) * 2) / 2,
                 z_pr - (z_cr - carrier["joint"] - 0.5 - l_rs))
     z_ri = z_pr - space
     z_r0 = z_ri - t_r
     rear = {"z0": z_r0, "z1": z_ri, "t": t_r, "r": r_ci, "spigot": (z_ri, z_ri + l_rs, r_ci - w_rs), "space": space,
-            "screws": 4, "screw": "M3", "screw_z": z_ri + l_rs / 2,
-            # one cable for power and the bus leaves through a grommet in the cover, between the radial screws
-            "cable_exit": {"d": 8.0, "r": round(min(r_ci - w_rs - 5.5, 0.7 * r_ci), 1), "angle": 0.0,
-                           "text": "Ø8 for a grommet (2 mm panel), one cable Ø ≤ 5 for power and the bus"}}
-    # the PCB is screwed to the carrier plate's rear face, 0.5 mm off it on shims (the encoder chain): 3 × M2 between
-    # the lead holes
-    carrier["pcb_screws"] = {"n": 3, "thread": "M2", "r": round(carrier["leads"]["r"] - 3.0, 1), "angle": math.pi / 2,
-                             "depth": round(min(plate_t - 0.5, 3.0), 1), "head_k": 1.3,
-                             "text": "3 × ISO 7045 M2 × 4 pan head through the PCB, on DIN 988 shims 2.2 × 5 × 0.5"}
+            "screws": 4, "screw": "M3", "screw_z": z_ri + l_rs / 2, "screw_angle": 0.0,
+            # power and the bus leave beside the board's connector edge (−y) through a strain-relief grommet
+            "cable_exit": {"d": 10.0, "r": round(r_bay - 1.0 - 5.0, 1), "angle": -math.pi / 2,
+                           "text": "Ø10 for a strain-relief grommet (2 mm panel): the power pair and the CAN lead, tied "
+                                   "to the carrier inside"},
+            # a raised land over the board's MOSFET strip, with an insulating gap pad (their tops are live)
+            "land": {"x": (-ctl["fets"][0] / 2 - 1.0, ctl["fets"][0] / 2 + 1.0),
+                     "y": (ctl["fets"][2] - ctl["fets"][1] / 2 - 1.0, ctl["fets"][2] + ctl["fets"][1] / 2 + 1.0),
+                     "z": (z_ri, z_pcb[0] - ctl["fet_h"] - THERMAL_PAD),
+                     "pad": (f"electrically insulating gap pad {ctl['fets'][0] + 2:g} × {ctl['fets'][1] + 2:g} × 1.5, "
+                             f"≥ 3 W/(m·K), compressed to {THERMAL_PAD:g} between the MOSFETs and the land")}}
+    # the board is screwed to the plate's rear face through round spacers (the encoder chain); blind tapped holes,
+    # since the rotor cup runs just in front of the plate
+    t_dep = round(min(plate_t - 0.5, 3.5), 1)
+    L_bs = float(next(n for n in ISO7045_LENGTHS if n >= ctl["standoff"] + ctl["t"] + 2.5))
+    carrier["pcb_screws"] = {"n": 4, "thread": ctl["screw"], "r": math.hypot(h_b, h_b), "angle": math.pi / 4,
+                             "depth": t_dep, "thread_depth": round(t_dep - 0.5, 1), "head_k": 2.4, "head_d": 5.6,
+                             "spacer": (6.0, ctl["standoff"]), "screw_len": L_bs, "torque": 0.5,
+                             "text": (f"4 × ISO 7045 {ctl['screw']} × {L_bs:g} pan head through the board and round spacers "
+                                      f"Ø6 × {ctl['standoff']:g} into the plate, 0.5 N·m")}
     carrier["rim"] = (z_r0, z_cr)
     can = {"r_in": r_ci, "r_out": r_co, "z0": z_cr, "z1": zw}
     encoder = {"magnet": {"d": magnet[0], "h": magnet[1], "z": z_mag},
-               "pcb": {"z": z_pcb, "r": r_bay - 0.5, "t": pcb_t}, "chip_gap": chip_gap}
-    L_rc = float(next(n for n in ISO10642_LENGTHS if n >= (r_co - r_ci) + 1.5 * 3.0))
+               "pcb": {"z": z_pcb, "r": reach, "t": ctl["t"], "size": ctl["size"], "corner_r": ctl["corner_r"],
+                       "front": z_pcb[1] + ctl["h_front"], "rear": z_pcb[0] - ctl["h_rear"]},
+               "chip_gap": chip_gap, "chip_z": z_chip, "board": ctl["name"], "chip": ctl["encoder"]}
+    # rear cover screws through the rim into the cover's spigot ring, ending just inside the bay
+    L_rc = float(max(n for n in ISO10642_LENGTHS if n <= (r_co - r_bay) + 0.5))
     screws = {"rotor": f"{cup.n_bolts} × ISO {'10642' if csk else '7380-1'} M3 × {L_rs:g}-8.8"
                        + (", countersunk in the cup's end disc" if csk else "") + ", thread locker", "rotor_len": L_rs,
               "rear": f"4 × ISO 10642 M3 × {L_rc:g}-8.8, radial through the carrier rim, countersunk flush", "rear_len": L_rc,
@@ -501,17 +542,34 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
               Check("rotor flange to clamp ring", z_fr - clamp["z"][1], 0.5, "mm", upper=False),
               Check("rotor flange inside the coil ends", D_fl / 2, G.r_tooth_root * k - gap, "mm"),
               Check("rotor cup open end to carrier plate", z_open - z_pf, 0.5, "mm", upper=False),
-              Check("lead holes between the collar and the carrier spigot", carrier["leads"]["r"] - carrier["leads"]["d"] / 2
-                    - (r_to + h_col), 0.5, "mm", upper=False),
+              Check("lead holes between the collar and the carrier spigot",
+                    min(math.hypot(*xy) for xy in carrier["leads"]["xy"]) - carrier["leads"]["d"] / 2 - (r_to + h_col), 0.5,
+                    "mm", upper=False),
               Check("rear cover spigot behind the carrier's joint ring", (z_cr - carrier["joint"]) - (z_ri + l_rs), 0.3, "mm",
                     upper=False),
-              Check("rear cover spigot behind the PCB", z_pcb[0] - (z_ri + l_rs), 0.3, "mm", upper=False),
-              Check("PCB screw heads to the rear cover", (z_pcb[0] - carrier["pcb_screws"]["head_k"]) - z_ri, 0.5, "mm",
+              Check("board corners inside the bay (radial)", r_bay - reach, 0.5, "mm", upper=False),
+              Check("board spacers and screw heads inside the bay (radial)", r_bay - (math.hypot(h_b, h_b) + 3.0), 0.5, "mm",
                     upper=False),
-              Check("PCB screws (M2) clear of the lead holes (60° apart, edge to edge)",
-                    math.hypot(carrier["pcb_screws"]["r"] - carrier["leads"]["r"] * math.cos(math.pi / 3),
-                               carrier["leads"]["r"] * math.sin(math.pi / 3)) - 1.0 - carrier["leads"]["d"] / 2,
-                    0.5, "mm", upper=False),
+              Check("board's encoder-side parts to the carrier plate", ctl["standoff"] - ctl["h_front"], 0.5, "mm", upper=False),
+              Check("board's rear parts to the rear cover", (z_pcb[0] - ctl["h_rear"]) - z_ri, 0.5, "mm", upper=False),
+              Check("board screw heads to the rear cover", (z_pcb[0] - carrier["pcb_screws"]["head_k"]) - z_ri, 0.5, "mm",
+                    upper=False),
+              Check("board screws: thread engaged in the plate", L_bs - ctl["standoff"] - ctl["t"], 2.5, "mm", upper=False),
+              Check("board screws: end inside the plate's full thread", L_bs - ctl["standoff"] - ctl["t"],
+                    carrier["pcb_screws"]["thread_depth"], "mm"),
+              Check("board's tapped holes clear of the radial carrier screws (in the plate)",
+                    math.hypot(h_b, h_b) * math.sin(math.pi / 4) - 1.25 - 1.25, 0.5, "mm", upper=False),
+              Check("carrier screws tapped into the plate, behind the bay (axial)",
+                    min(carrier["screw_z"] - 1.25 - z_pr, z_pf - (carrier["screw_z"] + 1.25)), 0.3, "mm", upper=False),
+              Check("rear cover screws: thread in the cover's spigot ring", r_ci - r_bay, 3.0, "mm", upper=False),
+              Check("lead holes inside the bay, clear of the board screws",
+                    min(math.hypot(x_ - h_b * s_, y_ - h_b) for x_, y_ in carrier["leads"]["xy"] for s_ in (-1, 1))
+                    - carrier["leads"]["d"] / 2 - 3.0, 0.5, "mm", upper=False),
+              Check("thermal land inside the bay", r_bay - math.hypot(rear["land"]["x"][1], rear["land"]["y"][1]), 0.5, "mm",
+                    upper=False),
+              Check("thermal land clear of the phase pads and their solder", (ctl["pads_y"] - 1.5) - rear["land"]["y"][1], 1.0,
+                    "mm", upper=False),
+              Check("encoder magnet to the chip", chip_gap, 2.5, "mm"),
               Check("cable exit inside the rear cover's spigot", (r_ci - w_rs) - (rear["cable_exit"]["r"] + rear["cable_exit"]["d"] / 2),
                     1.0, "mm", upper=False),
               Check("carrier screws: shear from the motor's peak torque / allowable",
@@ -594,14 +652,15 @@ DRAWN_PARTS = ("housing", "carrier", "shaft", "rear cover", "clamp ring")
 
 def part_solid(a: ActuatorDesign, part: str, asm: StackedAssembly | None = None) -> Any:
     "CadQuery solid of a drawn part of the actuator layer, one of `DRAWN_PARTS` (assembly frame, mm)."
+    cq = require_cadquery()
     asm = asm or stacked_assembly(a)
     if part == "housing":
         w, c, cr = asm.wall, asm.can, asm.carrier
         body = turned(asm.segments("housing"))
         body = body.cut(ring_of_holes(w["hole"] / 2, w["pcd"], w["screws"], w["z0"] - 1, w["z1"] + 1, math.pi / 2))
         body = body.cut(ring_of_holes(w["cb_d"] / 2, w["pcd"], w["screws"], w["z0"] - 1, w["z0"] + w["cb_t"], math.pi / 2))
-        body = body.cut(_radial_holes(1.7, cr["screws"], cr["screw_z"], c["r_in"] - 1, c["r_out"] + 1, math.pi / 4))
-        body = body.cut(_radial_csk(cr["screws"], cr["screw_z"], c["r_out"], CSK_M3, 1.7, math.pi / 4))
+        body = body.cut(_radial_holes(1.7, cr["screws"], cr["screw_z"], c["r_in"] - 1, c["r_out"] + 1, cr["screw_angle"]))
+        body = body.cut(_radial_csk(cr["screws"], cr["screw_z"], c["r_out"], CSK_M3, 1.7, cr["screw_angle"]))
         pn = w["pins"]                                 # dowel pin holes, reamed with the gear cover at assembly
         if pn is None:                                 # bulkhead: the spigot locates the gear unit
             return body
@@ -609,13 +668,15 @@ def part_solid(a: ActuatorDesign, part: str, asm: StackedAssembly | None = None)
     if part == "carrier":
         cr, c, rc, cl = asm.carrier, asm.can, asm.rear_cover, asm.clamp
         body = turned(asm.segments("carrier"))
-        body = body.cut(_radial_holes(1.25, cr["screws"], cr["screw_z"], cr["r_bay"] - 1, c["r_in"] + 0.01, math.pi / 4))
-        body = body.cut(_radial_holes(1.7, rc["screws"], rc["screw_z"], c["r_in"] - 0.01, c["r_out"] + 1, math.pi / 4))
-        body = body.cut(_radial_csk(rc["screws"], rc["screw_z"], c["r_out"], CSK_M3, 1.7, math.pi / 4))
+        r_tip = c["r_out"] - asm.screws["carrier_len"] - 0.5   # the carrier screws' tapped holes run into the plate
+        body = body.cut(_radial_holes(1.25, cr["screws"], cr["screw_z"], r_tip, c["r_in"] + 0.01, cr["screw_angle"]))
+        body = body.cut(_radial_holes(1.7, rc["screws"], rc["screw_z"], c["r_in"] - 0.01, c["r_out"] + 1, rc["screw_angle"]))
+        body = body.cut(_radial_csk(rc["screws"], rc["screw_z"], c["r_out"], CSK_M3, 1.7, rc["screw_angle"]))
         ld = cr["leads"]
-        body = body.cut(ring_of_holes(ld["d"] / 2, 2 * ld["r"], ld["n"], cr["plate"][0] - 1, cr["plate"][1] + 1, math.pi / 6))
-        ps = cr["pcb_screws"]                          # tapped M2 for the PCB in the plate's rear face
-        body = body.cut(ring_of_holes(0.8, 2 * ps["r"], ps["n"], cr["plate"][0] - 1, cr["plate"][0] + ps["depth"], ps["angle"]))
+        for x_, y_ in ld["xy"]:                        # under the board's phase pads
+            body = body.cut(cyl(ld["d"] / 2, cr["plate"][0] - 1, cr["plate"][1] + 1, (x_, y_)))
+        ps = cr["pcb_screws"]                          # blind tapped holes for the board in the plate's rear face
+        body = body.cut(ring_of_holes(1.25, 2 * ps["r"], ps["n"], cr["plate"][0] - 1, cr["plate"][0] + ps["depth"], ps["angle"]))
         b, gx = asm.bearing, asm.bearing["groove_housing_x"]   # groove for the rear bearing's DIN 472 ring
         body = body.cut(turned([(gx[0], gx[1], b["D"] / 2 - 0.01, b["groove_housing"][0] / 2)]))
         return body.cut(ring_of_holes(1.025, cl["pcd"], cl["screws"], cl["z"][0] - cl["thread_depth"], cl["z"][0] + 1, math.pi / 4))
@@ -636,9 +697,14 @@ def part_solid(a: ActuatorDesign, part: str, asm: StackedAssembly | None = None)
     if part == "rear cover":
         rc = asm.rear_cover
         ce = rc["cable_exit"]
-        body = turned(asm.segments("rear cover")).cut(cyl(ce["d"] / 2, rc["z0"] - 1, rc["z1"] + 1,
-                                                          (ce["r"] * math.cos(ce["angle"]), ce["r"] * math.sin(ce["angle"]))))
-        return body.cut(_radial_holes(1.25, rc["screws"], rc["screw_z"], rc["spigot"][2] - 1, rc["r"] + 1, math.pi / 4))
+        body = turned(asm.segments("rear cover"))
+        ld = rc.get("land")
+        if ld:                                         # the thermal land over the board's MOSFETs
+            body = body.union(cq.Workplane("XY").box(ld["x"][1] - ld["x"][0], ld["y"][1] - ld["y"][0], ld["z"][1] - ld["z"][0],
+                                                     centered=False).translate((ld["x"][0], ld["y"][0], ld["z"][0])))
+        body = body.cut(cyl(ce["d"] / 2, rc["z0"] - 1, rc["z1"] + 1,
+                            (ce["r"] * math.cos(ce["angle"]), ce["r"] * math.sin(ce["angle"]))))
+        return body.cut(_radial_holes(1.25, rc["screws"], rc["screw_z"], rc["spigot"][2] - 1, rc["r"] + 1, rc["screw_angle"]))
     raise ValueError(f"no part {part!r}; one of {', '.join(map(repr, DRAWN_PARTS))}")
 
 
@@ -652,7 +718,7 @@ def assembly_solids(a: ActuatorDesign, asm: StackedAssembly | None = None) -> li
     (name, colour key, solid) of every part of the actuator in the gear unit's frame [mm]: the gear unit's placed
     parts (its sun replaced by the motor shaft), the motor's active parts turned round and moved to `motor_z0`, the
     motor housing, stator carrier, clamp ring, rear cover, rear bearing (envelope), wave spring, dowel pins, the
-    retaining rings (`retaining_ring_solids`), encoder magnet and PCB envelope.
+    retaining rings (`retaining_ring_solids`), encoder magnet and the controller board.
     """
     asm = asm or stacked_assembly(a)
     d, h = a.gearbox.planetary, a.gearbox.housing
@@ -672,7 +738,11 @@ def assembly_solids(a: ActuatorDesign, asm: StackedAssembly | None = None) -> li
     parts += retaining_ring_solids(a, asm)
     mg, pcb = asm.encoder["magnet"], asm.encoder["pcb"]
     parts.append(("encoder magnet", "magnet", cyl(mg["d"] / 2, *mg["z"])))
-    parts.append(("encoder PCB (envelope)", "pcb", cyl(pcb["r"], *pcb["z"])))
+    cq = require_cadquery()
+    sz, cr_ = pcb["size"], pcb["corner_r"]
+    board = (cq.Workplane("XY").box(sz, sz, pcb["z"][1] - pcb["z"][0]).edges("|Z").fillet(cr_)
+             .translate((0, 0, (pcb["z"][0] + pcb["z"][1]) / 2)))
+    parts.append(("controller board", "pcb", board))
     return parts
 
 # %% ../../nbs/actuator/04_assembly.ipynb #ba5023af
@@ -822,11 +892,16 @@ def actuator_parts(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                                         "carrier", "property class 8.8, zinc flake coated"),
         ("Rear cover screw", rc["screws"], f"ISO 10642 M3 × {asm.screws['rear_len']:g}, countersunk flush, radial through the carrier rim",
          "property class 8.8, zinc flake coated"),
-        ("Encoder PCB", 1, f"magnetic encoder, chip {asm.encoder['chip_gap']:g} mm from the magnet; envelope Ø"
-                           f"{2 * asm.encoder['pcb']['r']:g} × {asm.encoder['pcb']['t']:g}, 3 holes Ø2.2 on Ø{2 * cr['pcb_screws']['r']:g}", "to suit"),
-        ("PCB screw", cr["pcb_screws"]["n"], "ISO 7045 M2 × 4 pan head, PCB to the carrier plate", "A2 stainless"),
-        ("PCB shim", cr["pcb_screws"]["n"], "DIN 988 shim ring 2.2 × 5 × 0.5, under the PCB", "spring steel"),
-        ("Cable grommet", 1, f"for a Ø{rc['cable_exit']['d']:g} hole in a 2 mm panel, cable Ø ≤ 5", "TPE")]
+        ("Motor controller", 1, f"{asm.encoder['board']}: {asm.encoder['pcb']['size']:g} × {asm.encoder['pcb']['size']:g} board, "
+                                f"{asm.encoder['chip']} encoder on the plate side {asm.encoder['chip_gap']:g} mm from the magnet; "
+                                "phase leads soldered into its pads", "bought (mjbots)"),
+        ("Board screw", cr["pcb_screws"]["n"], f"ISO 7045 {cr['pcb_screws']['thread']} × {cr['pcb_screws']['screw_len']:g} pan head, "
+                                               f"board to the carrier plate, {cr['pcb_screws']['torque']:g} N·m", "A2 stainless"),
+        ("Board spacer", cr["pcb_screws"]["n"], f"round spacer Ø{cr['pcb_screws']['spacer'][0]:g} × {cr['pcb_screws']['spacer'][1]:g}, "
+                                                "bore Ø3.2", "aluminium"),
+        ("Thermal pad", 1, rc["land"]["pad"], "e.g. Bergquist Gap Pad 3000S30"),
+        ("Cable grommet", 1, f"strain-relief grommet for a Ø{rc['cable_exit']['d']:g} hole in a 2 mm panel, the power pair "
+                             "and the CAN lead", "nylon")]
         + ([("Dowel pin", w["pins"]["n"], f"{w['pins']['type']}; {w['pins']['holes']}, on Ø{w['pins']['pcd']:g}",
              "steel, hardened, ISO 8734 type A")] if w["pins"] else [])
         + [("Thermal compound", 1, "thin layer on face B of the stator carrier and on its spigot in the can bore (the "
@@ -883,7 +958,7 @@ def _rect(X, Y, x0, x1, r0, r1, sg) -> np.ndarray:
 
 
 SECTION_PARTS = frozenset({"gear unit", "wound stator", "rotor", "motor housing", "stator carrier", "clamp ring", "rear cover",
-                           "motor shaft", "rear bearing", "ring 472", "ring 471", "encoder magnet", "encoder PCB",
+                           "motor shaft", "rear bearing", "ring 472", "ring 471", "encoder magnet", "controller board",
                            "cover screw", "rotor screw", "carrier screw", "rear cover screw", "clamp screw", "wave spring",
                            "dowel pin"})
 
@@ -984,9 +1059,9 @@ def _section(sh: Sheet, a: ActuatorDesign, asm: StackedAssembly, x_in: float, cy
     if "encoder magnet" in show:
         sh.ax.add_patch(Polygon(R(mg["z"][0], mg["z"][1], -mg["d"] / 2, mg["d"] / 2, 1), closed=True, fc="#888", ec="k", lw=THIN))
         pts["encoder magnet"] = (X(sum(mg["z"]) / 2), Y(mg["d"] / 4, 1))
-    if "encoder PCB" in show:
-        sh.poly(R(pcb["z"][0], pcb["z"][1], -pcb["r"], pcb["r"], 1), lw=THIN, ls="-.")
-        pts["encoder PCB"] = (X(sum(pcb["z"]) / 2), Y(pcb["r"] * 0.7, 1))
+    if "controller board" in show:
+        sh.poly(R(pcb["z"][0], pcb["z"][1], -pcb["size"] / 2, pcb["size"] / 2, 1), lw=THIN, ls="-.")
+        pts["controller board"] = (X(sum(pcb["z"]) / 2), Y(pcb["size"] / 2 * 0.7, 1))
     # screws on the top (not sectioned)
     if "cover screw" in show:
         dt = float(w["screw"][1:])
@@ -1112,7 +1187,7 @@ def actuator_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: St
     keymap = {"Gear unit": "gear unit", "Stator sub-assembly": "stator sub-assembly", "Rotor sub-assembly": "rotor sub-assembly",
               "Motor housing": "motor housing", "Rear cover": "rear cover", "Retaining ring, shaft": "ring 471",
               "Cover screw": "cover screw", "Carrier screw": "carrier screw", "Rear cover screw": "rear cover screw",
-              "Encoder PCB": "encoder PCB", "Dowel pin": "dowel pin"}
+              "Motor controller": "controller board", "Dowel pin": "dowel pin"}
     _balloons(sh, items, keymap, pts, X(z_lo) - 18, X(z_hi) + 20, cy + D / 2 * s + 6, cy - D / 2 * s - 6)
     yb_ = cy - D / 2 * s
     sh.dim([X(z_lo), yb_], [X(z_hi), yb_], f"{z_hi - z_lo:.1f}", (0, -9))
@@ -1160,7 +1235,7 @@ def actuator_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: St
              f"Assembly: see the assembly sequence. Motor housing to the gear unit with items 7 at "
              f"{h.fasteners['cover_screws'].split(', ')[-1]}" + ("" if host else " and the dowel pins") + "; rotor into the "
              "stator sub-assembly in a fixture (magnet pull), item 5 from the rear; motor into the housing from the rear, "
-             "sun into the planets, items 8; encoder PCB; rear cover with items 9." + (
+             "sun into the planets, items 8; motor controller on its spacers, the phase leads soldered into its pads; thermal pad; rear cover with items 9." + (
                  f" With the motor in, check the sun–planet meshes at {MESH_CHECK_POSITIONS} output positions over one "
                  f"turn: backlash at each, turning torque at none over {TIGHT_SPOT_RATIO:g} × the mean (the sun's "
                  "offset passes only statistically)." if host else ""),

@@ -6,6 +6,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Bought motor controller in the electronics bay** (`MOTEUS_X1`, `stacked_assembly(controller=...)`): the mjbots
+  moteus-x1 sits on four Ø6 × 3.5 spacers with ISO 7045 M3 × 8 screws in blind holes in the carrier plate, its MA600
+  encoder 1.75 mm from the magnet (about 92 mT). The bay bore is Ø78 for the board's corners; the radial carrier screws
+  tap into the plate and move to 0/90/180/270°, clear of the board's holes. The phase leads come through three Ø4 holes
+  under the pads C, B, A. The rear space grows from 10 to 12 mm (example: Ø89 × 114.0 mm, 2290 g). The rear cover
+  gets a raised land with an insulating gap pad over the MOSFETs and a Ø10 cable exit with a strain-relief grommet at
+  the connector edge; the separate encoder PCB, its M2 screws and shims leave the parts list. New checks cover the
+  board's corners, spacers, screw heads and parts against the bay, the plate and the cover, the screws' thread, the
+  lead holes and the thermal land.
+
 ### Fixed
 
 - PG-150's data table gives the real plate screw count (2), and its tapped-hole callout wraps clear of the table.

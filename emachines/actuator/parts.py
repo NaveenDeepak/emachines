@@ -171,7 +171,7 @@ def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
     # hole callouts below the axis
     yl = cy - 10
     calls = [((X(w["z0"]), Y(rp + w["cb_d"] / 2)), f"{w['screws']} × Ø{w['hole']:g}, ⌴ Ø{w['cb_d']:g} ↧{w['cb_t']:g}, EQS on Ø{w['pcd']:g} (cover screws)"),
-             ((X(cr["screw_z"]), Y(c["r_in"])), f"{cr['screws']} × Ø3.4 radial, ⌵ Ø6.9 × 90°, EQS at 45° (carrier screws)"),
+             ((X(cr["screw_z"]), Y(c["r_in"])), f"{cr['screws']} × Ø3.4 radial, ⌵ Ø6.9 × 90°, EQS at {math.degrees(cr['screw_angle']):g}° (carrier screws)"),
              ] + ([((X(w["z1"] - 1), Y(rp - rh)), f"{w['pins']['n']} × Ø{w['pins']['d']:g} H7 through, on Ø{w['pins']['pcd']:g} at 30° to "
                                             "the screws: drill and ream with the gear cover at assembly")] if w["pins"] else [])
     if host:
@@ -264,7 +264,8 @@ def carrier_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
     sh.chain([[X(t["z_end"] - td) - 2, Y(rcl)], [X(t["z_end"]) + 2, Y(rcl)]])
     ld = cr["leads"]
     _hole(sh, X(cr["plate"][0]), X(cr["plate"][1]), Y(ld["r"] - ld["d"] / 2), Y(ld["r"] + ld["d"] / 2))
-    _hole(sh, X(cr["screw_z"] - 1.25), X(cr["screw_z"] + 1.25), Y(cr["r_bay"]), Y(c["r_in"]))
+    _hole(sh, X(cr["screw_z"] - 1.25), X(cr["screw_z"] + 1.25), Y(min(cr["r_bay"], c["r_out"] - asm.screws["carrier_len"] - 0.5)),
+          Y(c["r_in"]))
     _hole(sh, X(rc["screw_z"] - 1.7), X(rc["screw_z"] + 1.7), Y(c["r_in"]), Y(c["r_out"]))
     gx0, gx1 = b["groove_housing_x"]
     gd = b["groove_housing"][0]
@@ -296,11 +297,16 @@ def carrier_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
     # hole callouts and surface marks below the axis
     yl = cy - 10
     calls = [((X(t["z_end"] - 0.5), Y(rcl)), f"{cl['screws']} × {cl['screw']}-6H ↧{td - 1.0:g}, drill Ø2.05 ↧{td:g}, EQS on Ø{cl['pcd']:g} at 45° (clamp ring)"),
-             ((X(cr["plate"][0]), Y(ld["r"])), f"{ld['n']} × Ø{ld['d']:g} through, EQS on Ø{2 * ld['r']:g} at 30° (phase leads); deburr, insulating sleeve"),
-             ((X(cr["screw_z"]), Y(cr["r_bay"])), f"{cr['screws']} × M3-6H radial through the spigot, EQS at 45° (carrier screws)"),
-             ((X(cr["plate"][0]), Y(cr["pcb_screws"]["r"])), f"{cr['pcb_screws']['n']} × M2-6H ↧{cr['pcb_screws']['depth']:g} in the rear "
-                                                             f"face, EQS on Ø{2 * cr['pcb_screws']['r']:g} at 90° (PCB screws)"),
-             ((X(rc["screw_z"]), Y(c["r_out"])), f"{rc['screws']} × Ø3.4 radial, ⌵ Ø6.9 × 90°, EQS at 45° (rear cover screws)"),
+             ((X(cr["plate"][0]), Y(ld["r"])), f"{ld['n']} × Ø{ld['d']:g} through at x {', '.join(f'{x_:+g}' for x_, _ in ld['xy'])}, "
+                                               f"y +{ld['xy'][0][1]:g} (seen from the rear; phase leads); deburr, insulating sleeve"),
+             ((X(cr["screw_z"]), Y(cr["r_bay"])), f"{cr['screws']} × M3-6H radial through the spigot into the plate, EQS at "
+                                                  f"{math.degrees(cr['screw_angle']):g}° (carrier screws)"),
+             ((X(cr["plate"][0]), Y(cr["pcb_screws"]["r"])),
+              f"{cr['pcb_screws']['n']} × {cr['pcb_screws']['thread']}-6H ↧{cr['pcb_screws']['thread_depth']:g} (bottoming tap), drill "
+              f"↧{cr['pcb_screws']['depth']:g}, blind, at (±{cr['pcb_screws']['r'] / math.sqrt(2):g}, ±{cr['pcb_screws']['r'] / math.sqrt(2):g}) "
+              "(board screws)"),
+             ((X(rc["screw_z"]), Y(c["r_out"])), f"{rc['screws']} × Ø3.4 radial, ⌵ Ø6.9 × 90°, EQS at {math.degrees(rc['screw_angle']):g}° "
+                                                 "(rear cover screws)"),
              ((X((gx0 + gx1) / 2), Y(gd / 2)), f"groove Ø{gd:g} H11 × {b['groove_housing'][1]:g} H13 ({b['ring_housing']})"),
              ((X((b["shoulder"][0] + b["shoulder"][1]) / 2), Y(b["shoulder"][2])), f"Ø{2 * b['shoulder'][2]:g} (bearing shoulder)")]
     for k, (p, text) in enumerate(calls):
@@ -320,7 +326,9 @@ def carrier_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
     ev = 0.5
     _end_view(sh, 245.0, 225.0, ev, [(R, "solid"), (c["r_in"], "solid"), (t["collar"][2], "hidden"), (t["r_out"], "solid"),
                                      (b["D"] / 2, "solid")],
-              [(rcl, 1.025, cl["screws"], math.pi / 4), (ld["r"], ld["d"] / 2, ld["n"], math.pi / 6)],
+              [(rcl, 1.025, cl["screws"], math.pi / 4)]
+              + [(math.hypot(x_, y_), ld["d"] / 2, 1, math.atan2(y_, -x_)) for x_, y_ in ld["xy"]]   # seen from the front
+              + [(cr["pcb_screws"]["r"], 1.25, cr["pcb_screws"]["n"], cr["pcb_screws"]["angle"])],
               f"View from the front  {scale_text(ev)}")
     rows = [("Material", "EN AW-6082 T6 (EN 573-3, EN 755-2)"),
             ("Finish", "hard anodised 25 µm (ISO 10074) after machining; mask the stator seat, the bearing seat, the spigot, "
@@ -330,6 +338,8 @@ def carrier_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
             ("Bearing", f"{b['designation']}-2Z, floating: outer ring {REAR_GAP:g} mm clear of the front shoulder, the wave spring "
                         f"between it and {b['ring_housing']} preloads both shaft bearings"),
             ("Phase leads", ld["text"]),
+            ("Controller", f"{asm.encoder['board']} on {cr['pcb_screws']['n']} spacers Ø{cr['pcb_screws']['spacer'][0]:g} × "
+                           f"{cr['pcb_screws']['spacer'][1]:g} on the plate's rear face; bay Ø{2 * cr['r_bay']:g} round its corners"),
             ("Mates", f"motor housing {info.part_number('motor_housing')} (spigot in the can bore, face B on its rear face, "
                       f"{cr['screws']} radial screws); rear cover {info.part_number('rear_cover')} in the rim; clamp ring "
                       f"{info.part_number('clamp_ring')}"),
@@ -503,7 +513,16 @@ def rear_cover_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: 
     sh.char(f"spigot {_lim(2 * R, 'g6')}", "micrometer")
     sh.dim([X(z_hi), Y(rc["spigot"][2], -1)], [X(z_hi), Y(rc["spigot"][2])], f"Ø{2 * rc['spigot'][2]:g}", (5, 0))
     sh.leader([X(rc["screw_z"]), Y(R)], [X(z_hi) + 20, Y(R) + 8],
-              f"{rc['screws']} × {rc['screw']} radial through, EQS at 45°", char=True)
+              f"{rc['screws']} × {rc['screw']} radial through, EQS at {math.degrees(rc['screw_angle']):g}°", char=True)
+    ld_ = rc.get("land")
+    if ld_:                                            # the thermal land, cut by the section plane (x = 0) in the upper half
+        _pl = [[X(ld_["z"][0]), Y(ld_["y"][0])], [X(ld_["z"][1]), Y(ld_["y"][0])], [X(ld_["z"][1]), Y(ld_["y"][1])],
+               [X(ld_["z"][0]), Y(ld_["y"][1])]]
+        sh.hatch(_pl, "////")
+        sh.poly(np.array(_pl), lw=INK)
+        sh.leader([X(ld_["z"][1]), Y(sum(ld_["y"]) / 2)], [X(z_hi) + 20, Y(sum(ld_["y"]) / 2) - 4],
+                  f"land {ld_['x'][1] - ld_['x'][0]:g} × {ld_['y'][1] - ld_['y'][0]:g}, {ld_['z'][1] - ld_['z'][0]:.2f} ±0.05 high, "
+                  f"y +{ld_['y'][0]:g} to +{ld_['y'][1]:g}", char=True)
     yb = Y(R, -1) - 8
     axial(sh, X(z_lo), [(X(rc["z1"]), f"{rc['t']:g} ±0.05"), (X(rc["screw_z"]), f"{rc['screw_z'] - z_lo:g} ±0.1"),
                         (X(z_hi), f"{z_hi - z_lo:g} ±0.1")], yb, 6.0)
@@ -519,9 +538,12 @@ def rear_cover_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: 
     rows = [("Material", "EN AW-6082 T6"), ("Finish", "anodised 15 µm (ISO 7599, AA15) after machining"),
             ("Fit", f"spigot {_lim(2 * R, 'g6')} in the rim bore Ø{2 * c['r_in']:g} H8 of {info.part_number('stator_carrier')}"),
             ("Screws", f"{rc['screws']} × ISO 10642 {rc['screw']} × {asm.screws['rear_len']:g} through the carrier rim"),
-            ("Encoder", f"PCB Ø{2 * asm.encoder['pcb']['r']:g} × {asm.encoder['pcb']['t']:g} inside, on the carrier plate"),
-            ("Cable exit", f"Ø{rc['cable_exit']['d']:g} H11 through on Ø{2 * rc['cable_exit']['r']:g}, between two radial "
-                           f"screws: {rc['cable_exit']['text']}"),
+            ("Controller", f"{asm.encoder['board']} inside, on the carrier plate"),
+            *((("Thermal land", f"milled, {rc['land']['x'][1] - rc['land']['x'][0]:g} × {rc['land']['y'][1] - rc['land']['y'][0]:g} at "
+                                f"y +{rc['land']['y'][0]:g} to +{rc['land']['y'][1]:g} (seen from the rear, +y towards the motor pads), "
+                                f"face flat 0.05, Ra 1.6: {rc['land']['pad']}"),) if rc.get("land") else ()),
+            ("Cable exit", f"Ø{rc['cable_exit']['d']:g} H11 through on Ø{2 * rc['cable_exit']['r']:g} at −y, beside the board's "
+                           f"connector edge: {rc['cable_exit']['text']}"),
             ("Mass", f"{asm.mass('rear cover') * 1e3:.0f} g")]
     lines = ["Holes shown rotated into the section plane; threads ISO 965-1 6H.",
              "Break all edges 0.2 × 45°.",

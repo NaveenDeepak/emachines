@@ -393,9 +393,14 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
         Link("magnet proud of the shaft end", "ACT-120", 1.0, 0.10, -0.10, -1, at=(z_se - 1.0, z_se, asm.encoder["magnet"]["d"] / 2)),
         Link("plate front face to B", "ACT-170", z_pf - zB, 0.05, -0.05, -1, at=(zB, z_pf, c["r_in"] - 2.0)),
         Link("plate thickness", "ACT-170", tp, 0.05, -0.05, at=(z_pf - tp, z_pf, cr["r_bay"] - 2.0)),
-        Link("PCB standoff from the plate", "PCB mounting", standoff, 0.10, -0.10, at=(pcb["z"][1], z_pf - tp, pcb["r"] - 3.0)),
+        Link("board spacers (board standoff from the plate)", "board spacers", standoff, 0.10, -0.10,
+             at=(pcb["z"][1], z_pf - tp, pcb["r"] - 3.0)),
+        Link(f"encoder chip ({asm.encoder.get('chip', 'chip')}) face above the board", "controller data",
+             asm.encoder.get("chip_z", pcb["z"][1]) - pcb["z"][1], 0.05, -0.05, -1,
+             at=(pcb["z"][1], asm.encoder.get("chip_z", pcb["z"][1]), 1.5)),
     ), lower=0.5, upper=2.5, purpose="the encoder chip reads the magnet's field reliably between about 0.5 and 2.5 mm "
-                                     "(check the chip's data sheet)")
+                                     "(MA600: 10 to over 100 mT; a Ø6 × 2.5 N35 magnet gives about 130 mT at 1 mm and "
+                                     "64 mT at 2.5 mm)")
     # sun to carrier: the sun runs in the motor's bearings (input bearing in the bulkhead, rear bearing in the carrier
     # web) and overhangs the input bearing; the carrier runs in the output bearing in the gear housing. Their offset
     # tightens one sun–planet mesh. An offset at a bearing moves the sun by the lever of its overhang: × (1 + k) at the
