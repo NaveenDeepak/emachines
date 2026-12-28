@@ -276,9 +276,8 @@ def carrier_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
     d_seat, d_sp = round(2 * t["r_out"], 2), 2 * c["r_in"]
     for z, r, text in ((zs, t["r_out"], _lim(d_seat, t["seat_fit"])), (zb, b["D"] / 2, _lim(b["D"], b["housing_fit"])),
                        (t["collar"][0] + 1.0, t["collar"][2], f"Ø{2 * t['collar'][2]:.2f}"),
-                       ((zB + cr["spigot"][1]) / 2, c["r_in"], _lim(d_sp, cr["fit_class"])),
-                       (z_lo + 1.0, c["r_in"], _lim(2 * rc["r"], "H8")), (cr["plate"][0] + 0.5, t["r_in"], f"Ø{2 * t['r_in']:.2f}"),
-                       (cr["z_face"] - cr["joint"] / 2, cr["r_bay"], f"Ø{2 * cr['r_bay']:g} ±0.1 (bay)")):
+                       (cr["spigot"][1] - 1.0, c["r_in"], _lim(d_sp, cr["fit_class"])),
+                       (z_lo + 1.0, c["r_in"], _lim(2 * rc["r"], "H8")), (zs + 5.0, t["r_in"], f"Ø{2 * t['r_in']:.2f}")):
         sh.dim([X(z), cy], [X(z), Y(r)], text, (0, 0))
     sh.dim([X(z_lo) - 4, cy], [X(z_lo) - 4, Y(R)], f"Ø{2 * R:g}", (-6, 0))
     sh.char(f"stator seat {_lim(d_seat, t['seat_fit'])}", "micrometer")
@@ -296,7 +295,7 @@ def carrier_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
     # these set the encoder chain and the thermal gel's bond line
     zJ = zB - cr["joint"]
     axial(sh, X(zJ), [(X(zB), f"{cr['joint']:g} ±0.05"), (X(cr["plate"][0]), f"{cr['plate'][0] - zJ:.2f} ±0.05")],
-          Y(cr["r_bay"]) - 26, -6.0)
+          Y(2.0), -5.0)                                # low in the bay, under the diameters' labels
     sh.char(f"joint ring (rear cover seat) to B: {cr['joint']:g} ±0.05", "height gauge")
     sh.char(f"plate rear face (board seat) to the joint ring: {cr['plate'][0] - zJ:.2f} ±0.05", "height gauge")
     sh.char(f"collar face to B: {zc - zB:.2f} ±0.02", "height gauge")
@@ -317,6 +316,7 @@ def carrier_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
               "thermistor leads); deburr"),
              ((X(rc["screw_z"]), Y(c["r_out"])), f"{rc['screws']} × Ø3.4 radial, ⌵ Ø6.9 × 90°, EQS at {math.degrees(rc['screw_angle']):g}° "
                                                  "(rear cover screws)"),
+             ((X(cr["z_face"] - cr["joint"] / 2), Y(cr["r_bay"])), f"bay bore Ø{2 * cr['r_bay']:g} ±0.1 (round the board's corners)"),
              ((X((gx0 + gx1) / 2), Y(gd / 2)), f"groove Ø{gd:g} H11 × {b['groove_housing'][1]:g} H13 ({b['ring_housing']})"),
              ((X((b["shoulder"][0] + b["shoulder"][1]) / 2), Y(b["shoulder"][2])), f"Ø{2 * b['shoulder'][2]:g} (bearing shoulder)")]
     for k, (p, text) in enumerate(calls):
