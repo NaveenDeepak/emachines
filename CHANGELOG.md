@@ -6,6 +6,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Gear grease in the actuator build:** the assembly sequence greases the gear unit (ring teeth and planets before
+  the bulkhead closes it, the rest on the sun teeth) and records the motor's no-load turning torque at the mesh check;
+  the actuator parts list carries the grease. `ActuatorDesign.T_rated_with_drag` and a datasheet row give the
+  continuous torque with an estimated grease and seal drag (0.04 N·m at the motor: 8.3 N·m for the example),
+  provisional until measured.
+
 ### Changed
 
 - **Bought motor controller in the electronics bay** (`MOTEUS_X1`, `stacked_assembly(controller=...)`): the mjbots

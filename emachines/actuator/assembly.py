@@ -918,6 +918,10 @@ def actuator_parts(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                                   "encoder magnet; balanced", "see its sheet"),
         ("Rear cover", 1, f"{pn('rear_cover')}: Ø{2 * rc['r']:g} × {rc['spigot'][1] - rc['z0']:g}, {rc['screws']} × M3 radial",
          "EN AW-6082 T6, anodised"),
+        *([("Gear grease", 1, f"{a.gearbox.housing.lubricant['text']}: the gear unit set's lubricant, filled at this "
+                              "assembly (ring teeth and planets before the bulkhead goes on, the rest on the sun teeth)",
+            "synthetic base, EP, e.g. a semi-fluid gear grease for sealed-for-life units")]
+          if w.get("host") and a.gearbox.housing.lubricant else []),
         ("Retaining ring, shaft", 1, f"{b['ring_shaft']}, behind the rear bearing", "C75S (1.1248), DIN 471, spring hardened, phosphated"),
         ("Cover screw", w["screws"], (f"ISO 4762 {w['screw']} × {w['screw_len']:g}, from the rotor side down the can through the bulkhead "
                                       "into the gear unit housing" if w.get("host") else

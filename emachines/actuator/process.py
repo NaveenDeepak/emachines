@@ -108,6 +108,8 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      f"{(h.in_bearing or {})['housing_fit']} seat is open to the motor side; the outer ring slides into it when the "
                      "motor goes in, up to the shoulder on the gear side.", ("input ",), H0, -15),
         AssemblyStep("final assembly", "Motor housing onto the gear unit",
+                     f"Grease the gear unit while its motor side is open: work about {0.8 * h.lubricant['fill_cm3']:.0f} cm³ of "
+                     f"{h.lubricant['spec']} into the ring's teeth and round the planets, turning the output a few turns. "
                      f"Offer the bulkhead's spigot Ø{2 * w['spigot'][2]:g} {h.cover['spigot_fit']} into the gear unit's ring seat bore and fit the "
                      f"{w['screws']} cover screws ISO 4762 {w['screw']} × {w['screw_len']:g} down the can from the rotor side, crosswise. "
                      "Spread a thin layer of thermal compound on face B first (the heat path). The spigot locates the gear unit; no dowel pins.", H0, H1, -20),
@@ -127,7 +129,8 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      f"{b['ring_shaft']} on the shaft from the rear. The shaft now turns freely.",
                      R3, F1, dz),
         AssemblyStep("final assembly", "Motor into the housing",
-                     "Offer the motor to the housing from the rear: "
+                     (f"Coat the sun teeth with the rest of the grease (about {0.2 * h.lubricant['fill_cm3']:.0f} cm³). " if host else "")
+                     + "Offer the motor to the housing from the rear: "
                      + ("the input bearing on the front journal slides into the bulkhead's seat (no press) and the sun teeth, "
                         "through the shoulder's bore, mesh with the planets (turn the output slightly), until the input "
                         f"bearing's outer ring meets the gear-side shoulder; the wave spring then lifts the rear outer ring "
@@ -140,7 +143,9 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                         f"positions over one output turn, then turn the output slowly and record the turning torque at the "
                         f"same positions. There must be backlash at every position and no position over {TIGHT_SPOT_RATIO:g} "
                         "× the mean torque, or a mesh binds: the sun's offset passes only statistically, from the seats, "
-                        "the bulkhead spigot and the output bearing, which only the built unit shows." if host else ""),
+                        "the bulkhead spigot and the output bearing, which only the built unit shows. With the motor free, "
+                        "record the turning torque at the motor shaft too: it is the drag of the grease and the seals, which "
+                        "sets the continuous rating." if host else ""),
                      F1, F2, -dz),
         AssemblyStep("final assembly", "Leads, motor controller and rear cover",
                      f"Sleeve the phase leads, which come straight through the carrier plate under the board's pads, and "
