@@ -26,14 +26,17 @@ from .stackup import RADIAL_RSS, stackup
 
 # %% auto #0
 __all__ = ['TOOL_SHEETS', 'TOOL_TITLES', 'tool_info', 'StatorFixture', 'stator_fixture', 'fixture_chain', 'MagnetJig',
-           'magnet_jig', 'fixture_solids', 'jig_solid', 'tool_solids', 'tool_clashes', 'tool_drawings', 'render_tools',
-           'save_tools']
+           'magnet_jig', 'RotorFixture', 'rotor_fixture', 'fixture_solids', 'jig_solid', 'rotor_fixture_solids',
+           'insertion_clashes', 'tool_solids', 'tool_clashes', 'tool_drawings', 'render_tools', 'save_tools']
 
 # %% ../../nbs/actuator/09_assembly_tools.ipynb #ca14f2ab
-TOOL_SHEETS = ("stator_fixture", "arbor", "sleeve", "collet_bell", "closing_ring", "base", "small_parts", "magnet_jig")
+TOOL_SHEETS = ("stator_fixture", "arbor", "sleeve", "collet_bell", "closing_ring", "base", "small_parts", "magnet_jig",
+               "rotor_fixture", "barrel", "plates", "press_parts")
 TOOL_TITLES = {"stator_fixture": "Stator centring fixture", "arbor": "Arbor", "sleeve": "Expanding sleeve",
                "collet_bell": "Collet bell", "closing_ring": "Closing ring", "base": "Base",
-               "small_parts": "Push bush and pressure ring", "magnet_jig": "Magnet positioning jig"}
+               "small_parts": "Push bush and pressure ring", "magnet_jig": "Magnet positioning jig",
+               "rotor_fixture": "Rotor insertion fixture", "barrel": "Guide barrel", "plates": "Foot plate, clamp plate, crosshead",
+               "press_parts": "Support sleeve, pusher, jack screw"}
 _CONE = 7 / 24            # taper on diameter of both arbor cones (ISO 7388 steep taper: releases by itself)
 _E_STEEL, _E_ALU = 210e3, 70e3          # [N/mm²]
 _MU = 0.12                # friction, lightly oiled ground steel
@@ -92,13 +95,17 @@ def stator_fixture(a: ActuatorDesign, asm: StackedAssembly | None = None, sleeve
     wedge = 1 / math.tan(beta + math.atan(_MU))                 # radial per axial force on the 7/24 cones
     # sleeve in the bearing seat, between the shoulder and the ring groove
     z_sh, z_gr = b["shoulder"][0], b["groove_housing_x"][1]
-    s1 = round(z_sh - 0.3, 2)
-    Ls = math.floor((s1 - z_gr - 0.2) * 2) / 2
-    s0 = s1 - Ls
     seat_up = iso286_limits(D, b["housing_fit"])[0]
     d_free = D - 0.025                                         # free outside Ø, 0/−0.005
     travel = (D + seat_up - (d_free - 0.005)) / _CONE           # largest axial travel on the cone
     d_big = D - 5.0                                            # cone Ø at the sleeve's rear end
+    # the sleeve's axial place: the lengths between the arbor's gauge plane and the seat add up, worst case
+    axial_tol = {"arbor's gauge plane to its shoulder": 0.10, "sleeve's gauge Ø ±0.02 on the cone": 0.02 / _CONE, "sleeve's length": 0.05,
+                 "O-ring and its groove": 0.15, "carrier's rim to the seat (ISO 2768-m)": 0.30}
+    shift_ax = sum(axial_tol.values())
+    Ls = math.floor((z_sh - z_gr - travel - 2 * shift_ax) * 2) / 2
+    s1 = round(z_sh - (z_sh - z_gr - travel - Ls) / 2, 2)      # the same room at both ends
+    s0 = s1 - Ls
     d_sm = d_big - _CONE * Ls
     d_shaft, d_nut, nut_D, nut_B = 16.0, 15.0, 25.0, 5.0       # push bush guide; locknut KM 2, M15 × 1 (ISO 2982)
     F_nut = sleeve_nut_torque / (0.2 * d_nut * 1e-3)
@@ -138,14 +145,16 @@ def stator_fixture(a: ActuatorDesign, asm: StackedAssembly | None = None, sleeve
     close_z = delta / tan_c                                    # the ring's travel from open to closed
     # pressure ring on the stack's yoke, clear of the bond line and of the coil ends
     r_p1 = round(min(G.r_tooth_root * k - 1.6, cl["r_out"]), 1)
-    r_p0, r_pi = round(ro + 0.35, 2), nut_D / 2 + 3.5
+    r_p0, r_pi = round(ro + 0.35, 2), nut_D / 2 + 0.2           # its bore centres it on the locknut
     z_p1 = z_h0 - 2.0
+    r_pl = 18.5                                                # plungers: inside the ring's support, clear of the hub
     # base: the carrier's rim stands on an O-ring, so the sleeve, not the rim, sets the carrier's direction
     z_rim = cr["rim"][0]
     r_or = round((asm.can["r_in"] + asm.can["r_out"]) / 2, 1)
     z_bf, t_base, R_base = z_rim - 0.8, 12.0, 55.0
     d_sk, d_sp, L_sp = 30.0, 20.0, 11.0
     z_a0 = z_bf - L_sp
+    L_scr = 16.0                                               # M8 arbor screw, through a 2 mm washer
     z_sk = t["web"][0] - 1.5                                   # the shank ends behind the web
     d_col = D - 1.0
     z_cb = s0 - travel - 0.3                                   # the cone's rear end, with room for the sleeve's travel
@@ -176,13 +185,15 @@ def stator_fixture(a: ActuatorDesign, asm: StackedAssembly | None = None, sleeve
     # the stack must be free to move in its seat by its own runout, the seat's and the fixture's errors
     shift = RADIAL_RSS * math.sqrt(0.015 ** 2 + 0.010 ** 2 + sum(x * x for x in ecc.values())) + grow
     ld = cr["leads"]
-    window = {"r0": 18.0, "r1": 36.0, "a0": 40.0, "a1": 115.0}     # degrees; under the phase and thermistor leads
-    ang = [math.degrees(math.atan2(y, x)) for x, y in ld["xy"] + [cr["sensor"]["xy"]]]
+    window = {"r0": 18.0, "r1": 36.0, "a0": 50.0, "a1": 135.0}     # degrees; under the phase and thermistor leads
+    lead_holes = [(math.hypot(x, y), math.degrees(math.atan2(y, x)), d_ / 2) for (x, y), d_ in
+                  [(q, ld["d"]) for q in ld["xy"]] + [((sg * cr["sensor"]["xy"][0], cr["sensor"]["xy"][1]), cr["sensor"]["d"]) for sg in (1, -1)]]      # either side
+    ang = [q + sg * math.degrees(math.asin(rh / r)) for r, q, rh in lead_holes for sg in (1, -1)]      # the holes' edges
     c_ends = z_front + e
     checks = [
         Check("sleeve closed: smallest clearance in the bearing seat (diameter)", D - d_free, 0.02, "mm", upper=False),
-        Check("sleeve travel: room to the ring groove", s0 - travel - z_gr, 0.0, "mm", upper=False),
-        Check("sleeve front clear of the bearing shoulder", z_sh - s1, 0.2, "mm", upper=False),
+        Check("sleeve drawn up fully: room to the ring groove, against its axial tolerances (worst case)", s0 - travel - z_gr, shift_ax, "mm", upper=False),
+        Check("sleeve front to the bearing shoulder, against its axial tolerances (worst case)", z_sh - s1, shift_ax, "mm", upper=False),
         Check("push bush through the shoulder's bore (radial)", b["shoulder"][2] - bush_D / 2, 0.25, "mm", upper=False),
         Check("push bush on the sleeve's front face (radial overlap)", bush_D / 2 - d_sm / 2, 1.0, "mm", upper=False),
         Check("sleeve wall at the cone's big end", (D - d_big) / 2, 2.0, "mm", upper=False),
@@ -200,18 +211,22 @@ def stator_fixture(a: ActuatorDesign, asm: StackedAssembly | None = None, sleeve
         Check("bell's disc clear of the front coil ends", z_h0 - c_ends, 2.0, "mm", upper=False),
         Check("pressure ring clear of the coil ends (radial)", G.r_tooth_root * k - r_p1, 1.0, "mm", upper=False),
         Check("pressure ring clear of the bond line (radial)", r_p0 - ro, 0.3, "mm", upper=False),
-        Check("base window beyond the outermost lead holes", min(min(ang) - window["a0"], window["a1"] - max(ang)), 1.0, "°", upper=False),
-        Check("base window over the lead holes (radial)", min(min(math.hypot(*q) for q in ld["xy"] + [cr["sensor"]["xy"]]) - window["r0"],
-              window["r1"] - max(math.hypot(*q) for q in ld["xy"] + [cr["sensor"]["xy"]])), 2.0, "mm", upper=False),
+        Check("pressure ring's largest sideways shift: still on the yoke, clear of the coil ends", G.r_tooth_root * k - r_p1 - 0.2, 1.0, "mm", upper=False),
+        Check("spring plungers' balls inside the pressure ring's edge (radial)", r_p1 - r_pl - 1.5, 0.5, "mm", upper=False),
+        Check("arbor screw: thread left in its hole", L_scr - (t_base - L_sp) - 2.0, 10.0, "mm", upper=False),
+        Check("arbor screw: room to the end of the thread", 16.0 - (L_scr - (t_base - L_sp) - 2.0), 1.0, "mm", upper=False),
+        Check("base window beyond the edges of the outermost lead holes", min(min(ang) - window["a0"], window["a1"] - max(ang)), 1.0, "°", upper=False),
+        Check("base window over the lead holes (radial)", min(min(r - rh for r, _, rh in lead_holes) - window["r0"],
+              window["r1"] - max(r + rh for r, _, rh in lead_holes)), 2.0, "mm", upper=False),
         Check("stack's shift to its centred place (statistical) within the seat's mean gap", shift, sum(t["clearance"]) / 2, "mm")]
     return StatorFixture(
         P, {"spigot": (d_sp, L_sp), "shank": d_sk, "z_ref": z_bf, "cone1": (d_big, s0, d_sm, s1), "cone2": (d_h0, z_h0, d_h1, z_h0 + L_hub),
             "guide": d_shaft, "nut": f"KM 2 (M15 × 1, Ø{nut_D:g} × {nut_B:g}), ISO 2982-2", "nut_x": (z_b1, z_n1), "nut_D": nut_D, "tip": z_tip,
             "collar": (d_col, z_sk, z_cb), "torque": sleeve_nut_torque, "force": F_nut},
-        {"D": D, "d_free": d_free, "L": Ls, "z": (s0, s1), "slits": 6, "travel": travel, "p": p_seat, "seat_max": D + seat_up},
+        {"D": D, "d_free": d_free, "L": Ls, "z": (s0, s1), "slits": 6, "travel": travel, "axial_tol": axial_tol, "p": p_seat, "seat_max": D + seat_up},
         {"n": n_f, "slit": slit, "z_slit": z_slit, "d_closed": d_closed, "d_open": d_open, "od": (od_min, od_max), "land": (g0, g1),
          "disc": (z_h0, z_d1), "r_out": r_out, "pcd": 2 * r_scr, "screws": 6, "stress": sig_f, "r_bore": r_bore, "r_flex": r_bore + t_flex,
-         "plungers": (3, max(18.5, round(r_p0 + r_p1) / 2))},
+         "plungers": (3, r_pl)},
         {"torque": ring_screw_torque, "p": p_grip, "travel": close_z, "half_angle": 10.0, "pcd": 2 * r_scr, "r_out": r_out, "z": (g0, g1),
          "r": (r_c0, r_c1)},
         {"R": R_base, "t": t_base, "z": (z_bf - t_base, z_bf), "o_ring": f"O-ring {2 * r_or - 4:g} × 4, NBR 70, ISO 3601-1", "r_or": r_or,
@@ -258,7 +273,7 @@ class MagnetJig:
 def magnet_jig(a: ActuatorDesign, asm: StackedAssembly | None = None, bond: float = 0.10, angle_tol: float = 0.2,
                cure: float = 80.0) -> MagnetJig:
     """
-    Size the magnet positioning jig for the rotor cup of `asm`. `bond` is the thickest bond line behind a magnet [mm],
+    Size the magnet positioning jig for the rotor cup of `asm`. `bond` is the thickest bond line behind a magnet [mm] (the thinnest is half of it),
     `angle_tol` the magnets' spacing tolerance [°] and `cure` the adhesive's cure temperature with the jig in place [°C].
     """
     asm = asm or stacked_assembly(a)
@@ -271,9 +286,11 @@ def magnet_jig(a: ActuatorDesign, asm: StackedAssembly | None = None, bond: floa
     seat_up = iso286_limits(2 * cup.r_seat, "H8")[0] / 2
     tol_m, tol_t, tol_fin, e_fin = 0.05, 0.03, 0.01, 0.01      # magnet chord and thickness (MOT-130), fin (wire EDM), its position
     gap = lambda r: 2 * r * math.sin(gap_ang / 2)
-    # a magnet moved in by the bond line narrows the gaps beside it
-    narrow = 2 * bond * math.sin(G.pole_pitch / 2)
-    wide = 2 * seat_up * math.sin(G.pole_pitch / 2)
+    # the seat may leave room for a nominal bond line; a magnet that sits further in or out narrows or widens the gaps beside it
+    room = cup.r_seat - r_b
+    inward, outward = bond - room, seat_up + room - bond / 2   # thickest line; thinnest (the glass beads) in the largest seat
+    narrow = 2 * max(inward, 0.0) * math.sin(G.pole_pitch / 2)
+    wide = 2 * max(outward, 0.0) * math.sin(G.pole_pitch / 2)
     w = math.floor((gap(r_t) - tol_m - narrow - 0.01 - tol_fin) * 100 + 1e-9) / 100
     play_min = gap(r_t) - tol_m - narrow - (w + tol_fin)
     play_max = gap(r_t) + tol_m + wide - (w - tol_fin)
@@ -285,7 +302,7 @@ def magnet_jig(a: ActuatorDesign, asm: StackedAssembly | None = None, bond: floa
     d_alpha = 23.0e-6 - 11.5e-6                                # aluminium over steel [1/K]
     cure_max = 20.0 - up / (cup.d_hub * d_alpha)
     r_tip = math.floor((cup.r_seat - 0.3) * 20) / 20
-    r_body = math.floor((r_g - bond - tol_t - 0.35) * 10) / 10
+    r_body = math.floor((r_g - inward - tol_t - 0.35) * 10) / 10
     z0, z1 = 0.5, math.ceil(cup.z_open + 8.0)
     r_low = round(cup.r_stop - 1.0 - 0.2, 1)
     r_low = min(r_low, r_body)
@@ -310,10 +327,10 @@ def magnet_jig(a: ActuatorDesign, asm: StackedAssembly | None = None, bond: floa
     z_d = cup.z_closed
     checks = [
         Check("magnet spacing error", err, angle_tol, "°"),
-        Check("fin between the widest magnets, thickest bond line", play_min, 0.0, "mm", upper=False),
+        Check("fin between the widest magnets, thickest bond line (the fins' position apart)", play_min, 0.0, "mm", upper=False),
         Check("fin tip clear of the magnet seat (adhesive)", cup.r_seat - r_tip - e_plug, 0.2, "mm", upper=False),
         Check("fin height on the magnets' sides", r_tip - r_t, 0.6, "mm", upper=False),
-        Check("body clear of the thickest magnets", r_g - bond - tol_t - r_body - e_plug, 0.2, "mm", upper=False),
+        Check("body clear of the thickest magnets", r_g - inward - tol_t - r_body - e_plug, 0.2, "mm", upper=False),
         Check("body past the magnet stop (radial)", cup.r_stop - r_low - e_plug, 0.5, "mm", upper=False),
         Check("fins above the cup's rim, to catch the magnets", z1 - cup.z_open, 6.0, "mm", upper=False),
         Check("fin root stress from the neighbours' pull (upper bound)", sig, 60.0, "N/mm²"),
@@ -327,6 +344,160 @@ def magnet_jig(a: ActuatorDesign, asm: StackedAssembly | None = None, bond: floa
                      tuple(checks))
 
 # %% ../../nbs/actuator/09_assembly_tools.ipynb #ffacf187
+@dataclass
+class RotorFixture:
+    """
+    The rotor insertion fixture in the actuator's frame [mm], the rotor lifted by `d` over its final place: `d` runs from
+    `start` to 0. `profiles` holds the made parts' half sections (r, z); the pusher and the jack screw are given at d = 0
+    and move with the rotor.
+
+    guide  : the rotor's largest sideways error in the barrel [mm], by cause
+    checks : `gears.Check` list
+    """
+    profiles: dict[str, np.ndarray]
+    start: float
+    seat_z: float
+    barrel: dict
+    plates: dict
+    rods: dict
+    drive: dict
+    jack: dict
+    guide: dict[str, float]
+    gap: float
+    forces: dict[str, float]
+    checks: tuple = ()
+
+    @property
+    def ok(self) -> bool:
+        return all(c.ok for c in self.checks)
+
+    def problems(self) -> list[str]:
+        return [str(c) for c in self.checks if not c.ok]
+
+
+def rotor_fixture(a: ActuatorDesign, asm: StackedAssembly | None = None, bond: float = 0.10, start: float = 40.0) -> RotorFixture:
+    """
+    Size the rotor insertion fixture for `asm`. `bond` is the thickest bond line behind a magnet [mm], which moves it into
+    the air gap, and `start` the height [mm] at which the rotor is put on the jack screw.
+    """
+    asm = asm or stacked_assembly(a)
+    m = _spm(a)
+    G, k = m.geometry, 1e3
+    b, cr, cl, cup, sh = asm.bearing, asm.carrier, asm.clamp, asm.cup, asm.shaft
+    L, z_rim, z_f = G.L * k, cr["rim"][0], cr["z_face"]
+    z_open = asm.motor_z0 - cup.z_open                         # the cup's rim and closed end, rotor home
+    z_shut = asm.motor_z0 - cup.z_closed + cup.t_end
+    # support sleeve: takes the bearing's inner ring before the wave spring behind the outer ring goes solid
+    z_fwd = b["shoulder"][0] - b["B"]                          # rear face, bearing against its shoulder
+    z_sol = b["spring"]["x"][0] + 0.3                          # rear face, spring flat (0.3 thick)
+    z_s = round((z_fwd + z_sol) / 2, 2)
+    room = (z_fwd - z_sol) / 2
+    up = z_s - b["x"][0]                                       # home in the fixture, the rotor sits this much off its running place
+    z_tail = sh["segments"][0][0] + up                         # the shaft's rear end
+    in_b = a.gearbox.housing.in_bearing or {}
+    z_in = in_b["x"][1] + up                                   # front face of the input bearing on the journal
+    # guide barrel
+    D_sp, D_cup = 2 * asm.can["r_in"], 2 * cup.r_wall
+    F7, m6 = -iso286_limits(D_sp, "f7")[1], iso286_limits(D_sp, cr["fit_class"])      # hole F7: shaft f7 mirrored
+    D_g = round(D_cup + 0.2, 1)
+    H8, h9 = iso286_limits(D_g, "H8")[0], -iso286_limits(D_cup, "h9")[1]
+    z_top = round(z_shut + start - 13.5)                       # the cup's closed end stays in sight
+    r_o, z_c = 52.0, cr["spigot"][1] + 0.3
+    bar = [(D_sp / 2, z_f), (r_o, z_f), (r_o, z_top), (D_g / 2 + 1.0, z_top), (D_g / 2, z_top - 4.0), (D_g / 2, z_c), (D_sp / 2, z_c)]
+    guide = {"cup in the barrel, half the largest clearance": (D_g + H8 - (D_cup - h9)) / 2,
+             "barrel on the spigot, half the largest clearance": (F7 - m6[1]) / 2, "barrel's guide to its spigot bore": 0.010,
+             "spigot to the bearing seat": 0.020, "stack to the bearing seat": 0.05 * G.g * k, "cup's outside to the magnets": 0.025}
+    gap = G.g * k - (bond - (cup.r_seat - G.r_magnet_back * k)) - 0.03       # thickest magnet on the thickest bond line
+    err = sum(guide.values())
+    # radial play the bearing needs, so that the barrel does not push the journal sideways
+    loose = (D_g - D_cup) / 2
+    need = sum(v for n, v in guide.items() if n not in ("cup in the barrel, half the largest clearance", "stack to the bearing seat"))
+    # the plates: one rod pattern
+    R_p, pcd, d_rod = 70.0, 122.0, 10.0
+    z_p1, t_foot = z_rim + 2.0, 18.0                           # the carrier's rim stands in a 2 mm recess
+    z_p0 = z_p1 - t_foot
+    r_rec = asm.can["r_out"] + 0.15
+    d_hub, h_hub = 20.0, 6.0
+    foot = [(d_rod / 2, z_p0), (R_p, z_p0), (R_p, z_p1), (r_rec, z_p1), (r_rec, z_rim), (d_hub / 2, z_rim), (d_hub / 2, z_rim - h_hub), (d_rod / 2, z_rim - h_hub)]
+    r_cl, t_cl = D_cup / 2 + 1.5, 10.0
+    clp = [(r_cl, z_top), (r_o + 0.15, z_top), (r_o + 0.15, z_top - 3.0), (R_p, z_top - 3.0), (R_p, z_top - 3.0 + t_cl), (r_cl, z_top - 3.0 + t_cl)]
+    # support sleeve
+    r_si, r_so = b["d"] / 2 + 0.5, 7.5
+    slv = [(r_si, z_rim - h_hub), (d_hub / 2, z_rim - h_hub), (d_hub / 2, z_rim), (14.0, z_rim), (14.0, z_rim + 5.0), (r_so, z_rim + 5.0), (r_so, z_s), (r_si, z_s)]
+    # pusher on the input bearing's inner ring, over the sun teeth
+    r_pi, r_pp, h_in, h_p = in_b["d"] / 2 + 0.1, sh["collar"]["d"] / 2 - 0.05, 18.0, 30.0
+    psh = [(r_pi, z_in), (r_pp, z_in), (r_pp, z_in + h_in), (10.0, z_in + h_in + 2.0), (10.0, z_in + h_p), (4.0, z_in + h_p), (0, z_in + h_p - 4.0), (0, z_in + h_in), (r_pi, z_in + h_in)]
+    r_ball = 4.0
+    z_ball = z_in + h_p - 4.0 + r_ball * math.sqrt(2)
+    z_scr = z_ball + r_ball
+    t_x = 20.0
+    z_x0 = math.ceil(z_scr + start + 3.0)
+    crs = [(6.0, z_x0), (R_p, z_x0), (R_p, z_x0 + t_x), (6.0, z_x0 + t_x)]
+    L_scr = 80.0
+    # jack screw: turned down where it passes the bearing
+    mag = asm.encoder["magnet"]
+    pocket = z_tail - up - mag["z"][0] + 0.5
+    r_j, L_j, L_n, h_knob = 4.5, 100.0, 16.0, 20.0
+    r_pk = mag["d"] / 2 + 0.3
+    jck = [(0, z_tail - L_j), (d_rod / 2, z_tail - L_j), (d_rod / 2, z_tail - L_n), (r_j, z_tail - L_n), (r_j, z_tail), (r_pk, z_tail), (r_pk, z_tail - pocket), (0, z_tail - pocket)]
+    H_ft = 80.0
+    P = {n: np.array(p, dtype=float) for n, p in (("guide barrel", bar), ("foot plate", foot), ("clamp plate", clp), ("crosshead", crs), ("support sleeve", slv),
+                                                  ("pusher", psh), ("jack screw", jck))}
+    # forces
+    dlt = iso286_limits(b["d"], b["shaft_fit"])[0] + 0.008     # the bearing's bore: 0/−0.008 (ISO 492 normal class)
+    p_fit = _E_STEEL * dlt / (2 * b["d"]) * (1 - (b["d"] / b["inner_od"]) ** 2)
+    F_p = _MU * p_fit * math.pi * b["d"] * b["B"]
+    Br = 1.35
+    F_m = Br ** 2 / (2 * 4e-7 * math.pi) * 2 * math.pi * G.r_magnet_gap * G.t_m
+    F_max = F_p + F_m
+    T_drv = 0.2 * F_max * 12e-3
+    T_nut = 4.0
+    F_rod = T_nut / (0.2 * d_rod * 1e-3)
+    A_rim = math.pi * (asm.can["r_out"] ** 2 - asm.can["r_in"] ** 2)
+    ring = lambda r0, r1: math.pi * (r1 ** 2 - r0 ** 2)
+    s_plate = 3 * F_max / (2 * math.pi * t_x ** 2) * (1.33 * math.log(pcd / 2 / 6.0) + 1)
+    rod_z = (z_p0 - 12.0, z_x0 + t_x + 12.0)
+    L_rod = math.ceil((rod_z[1] - rod_z[0]) / 10) * 10.0
+    s_l = d_rod / 2
+    nut_r, h_thin = 9.82, 5.0 + 2.0                            # M10 across corners; thin nut and washer
+    d_in = b["x"][1] - z_tail                                  # lift at which the journal's end is through the bearing's front face
+    checks = [
+        Check("rotor's sideways error in the barrel, worst case, within the free air gap", err, gap, "mm"),
+        Check("cup's radial play in the barrel, for the bearing to take over", loose, need, "mm", upper=False),
+        Check("magnets in front of the stack at the start", start - L, 5.0, "mm", upper=False),
+        Check("rear journal in the bearing before the magnets reach the stack", d_in - L, 3.0, "mm", upper=False),
+        Check("cup held in the barrel when the magnets reach the stack", z_top - 4.0 - (z_open + L), 30.0, "mm", upper=False),
+        Check("cup's rim clear of the barrel's step, rotor home", z_open - z_c, 0.3, "mm", upper=False),
+        Check("support sleeve's height: room to the shoulder and to the flat spring", room, 0.30, "mm", upper=False),
+        Check("support sleeve on the inner ring only (radial)", b["inner_od"] / 2 - r_so - 0.25, 0.2, "mm", upper=False),
+        Check("support sleeve clear of the shaft (radial, off centre)", r_si - b["d"] / 2 - 0.25, 0.2, "mm", upper=False),
+        Check("pusher over the sun teeth (depth)", h_in - (sh["teeth_from"] + 8.0 - z_in), 2.0, "mm", upper=False),
+        Check("jack screw through the bearing's bore, thread stays behind it", b["x"][0] - (z_tail + start - L_n), 2.0, "mm", upper=False),
+        Check("jack screw clear of the bearing's bore (radial)", b["d"] / 2 - r_j, 0.4, "mm", upper=False),
+        Check("jack knob below the foot plate at the start", z_p0 - (z_tail + start - L_j + h_knob), 5.0, "mm", upper=False),
+        Check("jack screw clear of the bench at the end", z_tail - 2.0 - L_j - (z_p0 - H_ft), 3.0, "mm", upper=False),
+        Check("drive screw's travel left when the rotor is home", z_scr + L_scr - (z_x0 + t_x), 5.0, "mm", upper=False),
+        Check("clamp plate clear of the cup (radial)", r_cl - D_cup / 2, 1.0, "mm", upper=False),
+        Check("lower rod nuts clear of the carrier and barrel (axial)", z_f - (z_p1 + h_thin), 1.0, "mm", upper=False),
+        Check("rods clear of the barrel (radial)", pcd / 2 - s_l - r_o, 2.0, "mm", upper=False),
+        Check("force in the rods' preload against the magnets' pull", 3 * F_rod, 2 * F_m, "N", upper=False),
+        Check("carrier rim stress under the rods' preload", 3 * F_rod / A_rim, 40.0, "N/mm²"),
+        Check("pusher stress at the largest press force", F_max / ring(r_pi, r_pp), 150.0, "N/mm²"),
+        Check("support sleeve stress at the largest press force", F_max / ring(r_si, r_so), 150.0, "N/mm²"),
+        Check("rod stress, preload and press force", (F_rod + F_max / 3) / 58.0, 200.0, "N/mm²"),
+        Check("crosshead bending stress", s_plate, 80.0, "N/mm²"),
+        Check("drive screw torque", T_drv, 15.0, "N·m")]
+    return RotorFixture(
+        P, start, z_s, {"D_sp": D_sp, "fit": "F7", "D": D_g, "D_cup": D_cup, "r_out": r_o, "z": (z_f, z_top), "z_step": z_c, "sight": (4, 12.0, asm.motor_z0 + 4.0)},
+        {"R": R_p, "pcd": pcd, "n": 3, "d_rod": d_rod, "phase": 30.0, "foot": (z_p0, z_p1), "rim": (z_rim, r_rec), "hub": (d_hub, h_hub),
+         "clamp": (z_top - 3.0, z_top - 3.0 + t_cl), "r_clamp": r_cl, "cross": (z_x0, z_x0 + t_x), "feet": H_ft,
+         "window": stator_fixture(a, asm).base["window"]},
+        {"L": L_rod, "z0": rod_z[0], "torque": T_nut, "nut_r": nut_r},
+        {"L": L_scr, "z": z_scr, "ball": (2 * r_ball, z_ball), "torque": T_drv, "z_in": z_in, "h": (h_in, h_p), "r": (r_pi, r_pp)},
+        {"L": L_j, "neck": (2 * r_j, L_n), "pocket": (2 * r_pk, pocket), "z": z_tail, "knob": h_knob}, guide, gap,
+        {"press": F_p, "magnets": F_m, "total": F_max, "rod": F_rod}, tuple(checks))
+
+# %% ../../nbs/actuator/09_assembly_tools.ipynb #160fe427
 def _rev(P: np.ndarray) -> Any:
     "Solid of revolution of the closed (r, z) outline P about the z axis."
     cq = require_cadquery()
@@ -388,15 +559,95 @@ def jig_solid(jig: MagnetJig) -> Any:
     return s.cut(ring_of_holes(2.1, jk["pcd"], jk["n"], zb - 1, zb + b["floor"] + 1))
 
 
+def rotor_fixture_solids(fx: RotorFixture, d: float = 0.0) -> list[tuple[str, str, Any]]:
+    "(name, colour key, solid) of the rotor insertion fixture with the rotor lifted by `d` [mm]."
+    cq = require_cadquery()
+    S = {n: _rev(P + ([0.0, d] if n in ("pusher", "jack screw") else [0.0, 0.0])) for n, P in fx.profiles.items()}
+    p, w = fx.plates, fx.plates["window"]
+    ph = math.radians(p["phase"])
+    for n, at in (("foot plate", "foot"), ("clamp plate", "clamp"), ("crosshead", "cross")):
+        S[n] = S[n].cut(ring_of_holes(p["d_rod"] / 2 + 0.5, p["pcd"], p["n"], p[at][0] - 1, p[at][1] + 1, ph))
+    z0, z1 = p["foot"]
+    S["foot plate"] = S["foot plate"].cut(ring_of_holes(4.0, p["pcd"], 3, z0 - 1, z0 + 12.0, ph + math.pi / 3))
+    A = np.radians(np.linspace(w["a0"], w["a1"], 25))
+    sector = np.r_[np.c_[w["r0"] * np.cos(A), w["r0"] * np.sin(A)], np.c_[w["r1"] * np.cos(A), w["r1"] * np.sin(A)][::-1]]
+    S["foot plate"] = S["foot plate"].cut(cq.Workplane("XY").workplane(offset=z0 - 1).polyline([tuple(map(float, q)) for q in sector]).close().extrude(z1 - z0 + 2))
+    n_s, d_s, z_s = fx.barrel["sight"]
+    for j in range(n_s // 2):
+        S["guide barrel"] = S["guide barrel"].cut(cq.Workplane("XZ").center(0, z_s).circle(d_s / 2).extrude(70, both=True).rotate((0, 0, 0), (0, 0, 1), 90.0 * j))
+    r, zr = fx.rods, fx.rods["z0"]
+    rods = ring_of_holes(p["d_rod"] / 2, p["pcd"], p["n"], zr, zr + r["L"], ph)
+    for za, h in ((z0 - 8.0, 8.0), (z1, 7.0), (p["clamp"][1], 10.0), (p["cross"][0] - 10.0, 10.0), (p["cross"][1], 10.0)):
+        rods = rods.union(ring_of_holes(r["nut_r"], p["pcd"], p["n"], za, za + h, ph))
+    S["tie rods and nuts"] = rods
+    S["feet"] = ring_of_holes(7.5, p["pcd"], 3, z0 - p["feet"], z0, ph + math.pi / 3)
+    zd = fx.drive["z"] + d
+    S["drive screw"] = cyl(6.0, zd, zd + fx.drive["L"]).union(cq.Workplane("XY").workplane(offset=zd + fx.drive["L"]).polygon(6, 20.8).extrude(7.5))
+    S["ball"] = cq.Workplane("XY").sphere(fx.drive["ball"][0] / 2).translate((0, 0, fx.drive["ball"][1] + d))
+    zk = fx.jack["z"] + d - fx.jack["L"]
+    S["jack knob"] = cyl(20.0, zk, zk + fx.jack["knob"]).cut(cyl(p["d_rod"] / 2, zk - 1, zk + fx.jack["knob"] + 1))
+    key = {"guide barrel": "planet", "foot plate": "carrier", "clamp plate": "carrier", "crosshead": "carrier", "support sleeve": "sun", "pusher": "sun", "jack screw": "winding"}
+    return [(n, key.get(n, "shaft"), s) for n, s in S.items()]
+
+
+_ROTOR = ("rotor cup", "magnet ", "motor shaft", "encoder magnet", "input bearing")
+_STATOR = ("stator carrier", "stator stack", "coil ", "clamp ring", "rear bearing", "wave spring", "ring 472")
+
+
+def _held_by_rotor_fixture(a: ActuatorDesign, asm: StackedAssembly, fx: RotorFixture) -> tuple[list, list]:
+    "The rotor (home) and the stator, on the support sleeve: (rotor parts, stator parts)."
+    up = fx.seat_z - asm.bearing["x"][0]                       # the sleeve holds the bearing a little off its running place
+    parts = assembly_solids(a, asm)
+    rot = [(n, c, s.translate((0, 0, up))) for n, c, s in parts if n.startswith(_ROTOR)]
+    sta = [(n, c, s.translate((0, 0, up)) if n.startswith("rear bearing") else s) for n, c, s in parts if n.startswith(_STATOR)]
+    return rot, sta
+
+
+def insertion_clashes(a: ActuatorDesign, asm: StackedAssembly | None = None, lifts: tuple[float, ...] | None = None, vol: float = 0.5) -> list[tuple[float, str, str, float]]:
+    """
+    Overlaps over `vol` [mm³] on the rotor's way in, at each lift of `lifts` [mm] (default: from the start to home):
+    (lift, part, part, volume), between the fixture and everything it holds and between the rotor and the stator.
+    """
+    asm = asm or stacked_assembly(a)
+    fx = rotor_fixture(a, asm)
+    rot, sta = _held_by_rotor_fixture(a, asm, fx)
+    out = []
+    for d in lifts if lifts is not None else (fx.start, 36.0, 28.0, 14.0, 1.0, 0.0):
+        R_ = [(n, c, s.translate((0, 0, d))) for n, c, s in rot]
+        out += [(d, *c) for c in tool_clashes(a, asm, vol, {"": rotor_fixture_solids(fx, d) + R_ + sta})]
+        out += [(d, *c) for c in _overlaps([(n, as_shape(s)) for n, _, s in R_], [(n, as_shape(s)) for n, _, s in sta], vol)]
+    return out
+
+
 def tool_solids(a: ActuatorDesign, asm: StackedAssembly | None = None, held: bool = True) -> dict[str, list[tuple[str, str, Any]]]:
-    "The solids of 'stator_fixture' and 'magnet_jig', with (`held`) the parts of the actuator that each one holds."
+    "The solids of 'stator_fixture', 'magnet_jig' and 'rotor_fixture' (at its start), with (`held`) the parts of the actuator that each one holds."
     asm = asm or stacked_assembly(a)
     F = fixture_solids(stator_fixture(a, asm), 2e3 * _spm(a).geometry.r_stator_gap if held else None)
     J = [("magnet jig", "planet", jig_solid(magnet_jig(a, asm)))]
     if held:
         F += [p for p in assembly_solids(a, asm) if p[0] in ("stator carrier", "stator stack") or p[0].startswith("coil ")]
         J += [p for p in motor_solids(_spm(a), asm.cup) if p[0] == "rotor cup" or p[0].startswith("magnet ")]
-    return {"stator_fixture": F, "magnet_jig": J}
+    rx = rotor_fixture(a, asm)
+    I = rotor_fixture_solids(rx, rx.start)
+    if held:
+        rot, sta = _held_by_rotor_fixture(a, asm, rx)
+        I += [(n, c, s.translate((0, 0, rx.start))) for n, c, s in rot] + sta
+    return {"stator_fixture": F, "magnet_jig": J, "rotor_fixture": I}
+
+
+def _overlaps(A: list, B: list, vol: float) -> list[tuple[str, str, float]]:
+    "Pairs of the (name, shape) lists A and B that share more than `vol` [mm³]; bounding boxes sort out most of them first."
+    out = []
+    Q = [(n, s, s.BoundingBox()) for n, s in B]
+    for n, s in A:
+        p = s.BoundingBox()
+        for n2, s2, q in Q:
+            if p.xmin > q.xmax or q.xmin > p.xmax or p.ymin > q.ymax or q.ymin > p.ymax or p.zmin > q.zmax or q.zmin > p.zmax:
+                continue
+            v = s.intersect(s2).Volume()
+            if v > vol:
+                out.append((n, n2, v))
+    return out
 
 
 def tool_clashes(a: ActuatorDesign, asm: StackedAssembly | None = None, vol: float = 0.5,
@@ -405,21 +656,13 @@ def tool_clashes(a: ActuatorDesign, asm: StackedAssembly | None = None, vol: flo
     out = []
     for parts in (solids or tool_solids(a, asm)).values():
         shp = [(n, as_shape(s)) for n, _, s in parts]
-        box = [s.BoundingBox() for _, s in shp]
-        tools = [i for i, (n, _) in enumerate(shp) if not n.startswith(("stator carrier", "stator stack", "coil ", "rotor cup", "magnet ")) or n == "magnet jig"]
-        for i in tools:
-            for j in range(len(shp)):
-                if j == i or (j in tools and j < i):
-                    continue
-                p, q = box[i], box[j]
-                if p.xmin > q.xmax or q.xmin > p.xmax or p.ymin > q.ymax or q.ymin > p.ymax or p.zmin > q.zmax or q.zmin > p.zmax:
-                    continue
-                v = shp[i][1].intersect(shp[j][1]).Volume()
-                if v > vol:
-                    out.append((shp[i][0], shp[j][0], v))
+        held = [q for q in shp if q[0].startswith(_ROTOR + _STATOR) and q[0] != "magnet jig"]
+        tools = [q for q in shp if q not in held]
+        for i, t in enumerate(tools):
+            out += _overlaps([t], tools[i + 1:] + held, vol)
     return out
 
-# %% ../../nbs/actuator/09_assembly_tools.ipynb #160fe427
+# %% ../../nbs/actuator/09_assembly_tools.ipynb #c6c13421
 def _draw(sh: Sheet, P: np.ndarray, X, Y, solid: bool = False, pattern: str = "////", edges: bool = True) -> None:
     "A turned part from its (r, z) outline: a hatched section on both sides of the axis, or (`solid`) an outside view."
     if solid:
@@ -433,7 +676,7 @@ def _draw(sh: Sheet, P: np.ndarray, X, Y, solid: bool = False, pattern: str = "/
         T = np.array([[X(z), Y(r, sg)] for r, z in P])
         sh.poly(T)
         sh.hatch(T, pattern)
-    for r, z in P if edges else ():                            # edges behind the section plane
+    for r, z in (P if edges else P[:0]):                            # edges behind the section plane
         inner = [q for q in P if abs(q[1] - z) < 1e-9]
         if inner and r == min(q[0] for q in inner) and z in (P[:, 1].min(), P[:, 1].max()):
             sh.line([[X(z), Y(r)], [X(z), Y(r, -1)]], lw=THIN)
@@ -513,8 +756,8 @@ def _fixture_drawing(a: ActuatorDesign, fx: StatorFixture, asm: StackedAssembly,
         (4, "Closing ring", 1, pn("closing_ring")), (5, "Base", 1, pn("base")), (6, "Push bush", 1, pn("small_parts") + ", part 1"),
         (7, "Pressure ring", 1, pn("small_parts") + ", part 2"), (8, "Locknut", 1, fx.arbor["nut"]),
         (9, "Bell nut, washer", 1, "ISO 4032 – M8 – 8, ISO 7089 – 8"), (10, "Closing screw", 6, "ISO 4762 – M4 × 30 – 8.8"),
-        (11, "Spring plunger", 3, "M6 ball plunger, about 10 N end force, 1 mm travel"), (12, "O-ring", 1, fx.base["o_ring"]),
-        (13, "Arbor screw", 1, "ISO 4762 – M8 × 25 – 8.8, washer ISO 7093 – 8"), (14, "Foot", 3, "round standoff Ø12 × 40, M6 stud")]
+        (11, "Spring plunger", 3, "M6 ball plunger 15 long, 11 to 18 N, 1 mm travel (e.g. Halder 22030.0006)"), (12, "O-ring", 1, fx.base["o_ring"]),
+        (13, "Arbor screw", 1, "ISO 4762 – M8 × 16 – 8.8, washer ISO 7093 – 8"), (14, "Foot", 3, "round standoff Ø12 × 40, M6 stud")]
     zs = sum(fx.sleeve["z"]) / 2
     pts = {1: (-65.0, 9.0), 2: (zs - 2, 12.0), 3: (fx.bell["disc"][1] - 2, 30.0), 4: (fx.ring["z"][0] + 3, fx.ring["r_out"] - 2), 5: (z_lo + 5, 50.0),
            6: (sum(fx.bush["z"]) / 2 + 2, 9.5), 7: (fx.press["z"][1] - 2, fx.press["r_out"] - 1.5), 8: ((n0 + n1) / 2, 10.0), 9: (z_h1 + 5, 5.0),
@@ -579,7 +822,7 @@ def _arbor_drawing(a: ActuatorDesign, fx: StatorFixture, asm: StackedAssembly, i
                 (z1 + 2.5, A["guide"] / 2, _lim(A["guide"], "h6") + " (push bush)"),
                 ((n0 + n1) / 2 + 0.6, 7.5, f"M15 × 1-6g (locknut)"), ((y0 + y1) / 2 - 3, (eb + es) / 4 + 0.4, f"cone E 7:24, gauge Ø{eb:.2f}, Ra 0.4 (bell)"),
                 (z_hi - 4, 4.0, "M8-6g")], X, Y, Y(A["shank"] / 2) + 8)
-    axial(sh, X(zr), [(X(z_lo), f"{zr - z_lo:g} −0.5"), (X(A["collar"][1]), f"{A['collar'][1] - zr:.1f} ±0.2"), (X(z0), f"{z0 - zr:.2f} ±0.2 (gauge Ø{db:.2f})"),
+    axial(sh, X(zr), [(X(z_lo), f"{zr - z_lo:g} −0.5"), (X(A["collar"][1]), f"{A['collar'][1] - zr:.1f} ±0.2"), (X(z0), f"{z0 - zr:.2f} ±0.1 (gauge Ø{db:.2f})"),
                       (X(A["collar"][2]), f"{A['collar'][2] - zr:.2f} ±0.1"),
                       (X(z1 - 0.5), f"{z1 - 0.5 - zr:.2f} ±0.1"), (X(n0 - 1.5), f"{n0 - 1.5 - zr:.1f} ±0.2"), (X(y1 - 1.0), f"{y1 - 1.0 - zr:.2f} ±0.1"), (X(y0), f"{y0 - zr:.2f} ±0.2 (gauge Ø{eb:.2f})"), (X(z_hi), f"{z_hi - zr:.1f} ±0.3")],
           Y(A["shank"] / 2, -1) - 7, 5.3)
@@ -594,7 +837,7 @@ def _arbor_drawing(a: ActuatorDesign, fx: StatorFixture, asm: StackedAssembly, i
     sh.text(150, 72, f"View  {scale_text(s)}", size=3.0, ha="center")
     rows = [("Material", _QT), ("Datum A–B", "the two 60° centres, ground or lapped after hardening; keep them clean, the fixture is checked on them"),
             ("Cones", "7:24 on diameter (half angle 8.297°), as ISO 7388 spindle tapers; at least 80 % contact with blue on the mating part"),
-            ("Mark", "a line at cone E's front, in line with the mark on the bell, so that the bell always goes back the way it was ground"),
+            ("Mark", "a line at cone E's front, in line with the mark on the bell, so that the bell always goes back the way it was finished"),
             ("Mates", f"sleeve {info.part_number('sleeve')} on cone D, bell {info.part_number('collet_bell')} on cone E, base {info.part_number('base')} on the spigot"),
             ("Finish", _OD), ("Mass", f"{_mass(P) * 1e3:.0f} g")]
     return _sheet_end(sh, info, "arbor", s, rows, [
@@ -615,7 +858,7 @@ def _sleeve_drawing(a: ActuatorDesign, fx: StatorFixture, asm: StackedAssembly, 
     sh.chain([[X(z0) - 8, cy], [X(z1) + 8, cy]])
     db, _, ds, _ = fx.arbor["cone1"]
     sh.dim([X(z1) + 6, Y(S["D"] / 2, -1)], [X(z1) + 6, Y(S["D"] / 2)], f"Ø{S['d_free']:.3f} 0/−0.005 (free)", (8, 0))
-    sh.dim([X(z0) - 6, Y(db / 2, -1)], [X(z0) - 6, Y(db / 2)], f"Ø{db:.2f} (gauge), cone D 7:24", (-8, 0))
+    sh.dim([X(z0) - 6, Y(db / 2, -1)], [X(z0) - 6, Y(db / 2)], f"Ø{db:.2f} ±0.02 (gauge), cone D 7:24", (-8, 0))
     sh.dim([X(z0), Y(S["D"] / 2, -1)], [X(z1), Y(S["D"] / 2, -1)], f"{S['L']:g} ±0.05", (0, -9))
     sh.surf([X((z0 + z1) / 2), Y(S["D"] / 2)], [X((z0 + z1) / 2) + 3, Y(S["D"] / 2) + 6], "Ra 0.4")
     sh.surf([X((z0 + z1) / 2), Y((db + ds) / 4)], [X((z0 + z1) / 2) - 2, Y((db + ds) / 4) - 13], "Ra 0.4")
@@ -640,6 +883,8 @@ def _sleeve_drawing(a: ActuatorDesign, fx: StatorFixture, asm: StackedAssembly, 
     rows = [("Material", "51CrV4 (1.8159, EN ISO 683-2), hardened and tempered to 44–48 HRC"),
             ("Works on", f"bearing seat {_lim(S['D'], asm.bearing['housing_fit'])} of the stator carrier {actuator_info().part_number('stator_carrier')}"),
             ("Expansion", f"free Ø{S['d_free']:.3f} to Ø{S['seat_max']:.3f}: {S['travel']:.2f} travel on the cone at most"),
+            ("Axial place", f"{asm.bearing['shoulder'][0] - z1:.2f} to the shoulder and {z0 - S['travel'] - asm.bearing['groove_housing_x'][1]:.2f} to the ring groove, "
+             f"against ±{sum(S['axial_tol'].values()):.2f} of tolerances (worst case)"),
             ("Datum D", "the cone, on the arbor"), ("Seat pressure", f"{S['p']:.1f} N/mm² at {fx.arbor['torque']:g} N·m on the locknut"),
             ("Mates", f"arbor {info.part_number('arbor')}, push bush {info.part_number('small_parts')}"), ("Mass", f"{_mass(P) * 1e3:.0f} g")]
     return _sheet_end(sh, info, "sleeve", s, rows, [
@@ -669,7 +914,7 @@ def _bell_drawing(a: ActuatorDesign, fx: StatorFixture, asm: StackedAssembly, in
     sh.chain([[X(z_lo) - 6, cy], [X(z_hi) + 6, cy]])
     eb, y0, es, y1 = fx.arbor["cone2"]
     sh.dim([X(z_hi) + 4, Y(B["r_out"], -1)], [X(z_hi) + 4, Y(B["r_out"])], f"Ø{2 * B['r_out']:g}", (6, 0))
-    sh.dim([X(z_lo) - 3, Y(B["d_closed"] / 2, -1)], [X(z_lo) - 3, Y(B["d_closed"] / 2)], f"Ø{B['d_closed']:.2f} ±0.005 (ground closed)", (-9, 0))
+    sh.dim([X(z_lo) - 3, Y(B["d_closed"] / 2, -1)], [X(z_lo) - 3, Y(B["d_closed"] / 2)], f"Ø{B['d_closed']:.2f} ±0.005 (finished closed)", (-9, 0))
     sh.leader((X(y0 + 2), Y(eb / 2 - 0.3)), (X(zd0) - 10, cy + 22), f"cone E 7:24,\ngauge Ø{eb:.2f}, Ra 0.4", ha="right", char=True)
     sh.leader((X((g0 + g1) / 2), Y(B["d_closed"] / 2, -1)), (X(g0) + 2, cy - 38), f"land {g1 - g0:g} long, Ra 0.4", char=True)
     zc = (zd0 + g1) / 2
@@ -710,7 +955,8 @@ def _bell_drawing(a: ActuatorDesign, fx: StatorFixture, asm: StackedAssembly, in
         "Order of work: turn, leaving 0.3 on the land, cone E and cone F; cut the slits, leaving a 1 mm bridge at the open end of each; stress relieve; grind "
         f"cone E and cone F; cut the bridges.",
         f"Finish the land last: bell on its arbor, marks in line, closing ring drawn up until the fingers have closed by {(B['d_open'] - B['d_closed']) / 2:.2f} "
-        f"on the radius; grind the land to Ø{B['d_closed']:.2f}. Released, it opens to about Ø{B['d_open']:.2f}.",
+        f"on the radius; finish the land to Ø{B['d_closed']:.2f} ±0.005. Released, it opens to about Ø{B['d_open']:.2f}. Either turn it fine with a boring bar, the arbor "
+        "between centres (the shank leaves 22 beside it), or grind it on a short mandrel with the same cone.",
         "Edges of the land and the slits R0.3: the wound stator slides in past them. Lead-in 0.5 × 45° at the open end.",
         "Holes shown turned into the section plane."], _QT, _mass(P), "For the stator centring fixture")
 
@@ -796,7 +1042,7 @@ def _base_drawing(a: ActuatorDesign, fx: StatorFixture, asm: StackedAssembly, in
     _frames(sh, 60.0, 98.0, items)
     rows = [("Material", "S355J2 (EN 10025-2)"), ("Finish", "blackened"), ("O-ring", B["o_ring"] + ": it stands 1 mm out of the groove and lets the carrier follow the sleeve"),
             ("Window", "under the carrier's three phase lead holes and the thermistor hole; edges R1"),
-            ("Mates", f"arbor {info.part_number('arbor')}, held from below with ISO 4762 M8 × 25 and a wide washer"), ("Mass", f"{_mass(P) * 1e3:.0f} g")]
+            ("Mates", f"arbor {info.part_number('arbor')}, held from below with ISO 4762 M8 × 16 and a wide washer"), ("Mass", f"{_mass(P) * 1e3:.0f} g")]
     return _sheet_end(sh, info, "base", s, rows, ["The base only carries the arbor; it has no part in the centring.",
                       "Threads ISO 965-1 6H. Break all edges 0.5 × 45°."], "S355J2, blackened", _mass(P), "For the stator centring fixture")
 
@@ -822,7 +1068,7 @@ def _small_parts_drawing(a: ActuatorDesign, fx: StatorFixture, asm: StackedAssem
             sh.dim([X(z1) + 3, Y(b["d"] / 2, -1)], [X(z1) + 3, Y(b["d"] / 2)], _lim(b["d"], "H7"), (8, 0))
         else:
             sh.dim([X(z0) - 3, Y(p["r0"], -1)], [X(z0) - 3, Y(p["r0"])], f"Ø{2 * p['r0']:.1f} +0.1 × 2 deep", (-8, 0))
-            sh.dim([X(z1) + 3, Y(p["r_in"], -1)], [X(z1) + 3, Y(p["r_in"])], f"Ø{2 * p['r_in']:g}", (5, 0))
+            sh.dim([X(z1) + 3, Y(p["r_in"], -1)], [X(z1) + 3, Y(p["r_in"])], f"Ø{2 * p['r_in']:g} +0.1", (5, 0))
             sh.dim([X(z1) + 3, Y(p["r_out"], -1)], [X(z1) + 3, Y(p["r_out"])], f"Ø{2 * p['r_out']:.1f} −0.1", (16, 0))
     items = [(["parallelism", "0.005", "B"], "1: end faces")]
     sh.char("push bush end faces: parallelism 0.005 B", "CMM")
@@ -831,7 +1077,7 @@ def _small_parts_drawing(a: ActuatorDesign, fx: StatorFixture, asm: StackedAssem
     rows = [("1 Material", _QT + "; bore Ra 0.8, end faces ground, datum B the rear one"), ("1 Works", "between the locknut and the sleeve; passes the bearing shoulder's bore "
              f"Ø{2 * asm.bearing['shoulder'][2]:g}"), ("1 Mass", f"{_mass(fx.profiles['push bush']) * 1e3:.0f} g"),
             ("2 Material", "POM-C (ISO 19930-1), white: the retaining compound hardly sticks to it"),
-            ("2 Works", f"on the stack's bare yoke between the bond line and the coils; relieved inside Ø{2 * p['r0']:.1f}, clear of the bond line"),
+            ("2 Works", f"on the stack's bare yoke between the bond line and the coils; relieved inside Ø{2 * p['r0']:.1f}, clear of the bond line; its bore centres it on the locknut"),
             ("2 Mass", f"{_mass(fx.profiles['pressure ring'], 1410.0) * 1e3:.0f} g")]
     return _sheet_end(sh, info, "small_parts", s, rows, ["Two separate parts on one sheet; order each by drawing and part number.", "Break all edges 0.2 × 45°."],
                       "1: 42CrMo4 +QT; 2: POM-C", None, "For the stator centring fixture")
@@ -903,6 +1149,7 @@ def _jig_drawing(a: ActuatorDesign, jig: MagnetJig, asm: StackedAssembly, info: 
     _frames(sh, 30.0, 100.0, items)
     sh.text(30.0, 88.0, "Datum A: the plug", size=2.2)
     mi = motor_info()
+    v_a = 0.05 * G.alpha_m * G.pole_pitch * G.r_magnet_back * k * G.L * k        # adhesive for a line of 0.05 [mm³]
     vol = 0.5 * abs(np.sum(jig.outline[:, 0] * np.roll(jig.outline[:, 1], -1) - np.roll(jig.outline[:, 0], -1) * jig.outline[:, 1])) * (z1 - f["z"][0])
     vol += math.pi * (b["r_low"] ** 2 * (f["z"][0] - zb) + (p["d"] / 2) ** 2 * 3.3 - b["r_hollow"] ** 2 * (z1 - zb - b["floor"]) - (b["bore"] / 2) ** 2 * (b["floor"] + 3.3))
     mass = vol * 2700e-9
@@ -916,9 +1163,10 @@ def _jig_drawing(a: ActuatorDesign, jig: MagnetJig, asm: StackedAssembly, info: 
             ("Mass", f"{mass * 1e3:.0f} g")]
     lines = ["Make: turn the plug, the seating face and the bores in one clamping; cut the comb by wire EDM, set up on the plug; turn the fins off below the comb. "
              "Engrave N and S in turn beside the pockets.",
-             f"Before bonding, try the jig in the clean cup with all {f['n']} magnets, dry. Then coat the fins with dry-film release agent.",
+             f"Before bonding, try the jig in the clean cup with all {f['n']} magnets, dry: each must keep at least 0.03 of play (feeler strip); if one does not, polish its fins. Then coat the fins with dry-film release agent.",
              "Stand the cup on its closed end. Put the jig in until it seats. With a syringe, lay a thin film of the structural epoxy, filled with 0.05 mm "
-             "glass beads, on the seat in each pocket.",
+             "glass beads, on the seat in each pocket: "
+             f"{v_a:.0f} to {2 * v_a:.0f} mm³ for one magnet fills a line of 0.05 to 0.10.",
              "Put all the N magnets in first, dot facing in, then the S magnets in the pockets between, dot facing out. Push each one down with the strip against the stop. "
              "Keep fingers clear: they snap to the steel.",
              "Check the polarity all round with a gauss meter before the adhesive sets.",
@@ -927,8 +1175,269 @@ def _jig_drawing(a: ActuatorDesign, jig: MagnetJig, asm: StackedAssembly, info: 
     return _sheet_end(sh, info, "magnet_jig", s, rows, lines, "EN AW-6082 T651", mass, f"For {mi.part_number('rotor')}, step 5 of the assembly")
 
 
+_A2 = "X5CrNi18-10 (1.4301, EN 10088-3), not magnetic"
+_AL = "EN AW-6082 T651"
+
+
+def _ghost(sh: Sheet, segs, X, Y, fc: str = "#d9d9d9") -> None:
+    "Held parts in grey from their annular segments (z0, z1, r_in, r_out)."
+    for z0, z1, ri, ro in segs:
+        for sg in (1, -1):
+            sh.ax.fill([X(z0), X(z1), X(z1), X(z0)], [Y(ri, sg)] * 2 + [Y(ro, sg)] * 2, fc=fc, ec="#888", lw=THIN)
+
+
+def _insertion_view(sh: Sheet, a: ActuatorDesign, rx: RotorFixture, asm: StackedAssembly, X, Y, d: float) -> None:
+    "The rotor insertion fixture in section with the rotor lifted by `d`; rods, feet and screws turned into the plane."
+    m = _spm(a)
+    G, k, cup, b, p = m.geometry, 1e3, asm.cup, asm.bearing, rx.plates
+    zf, zb = asm.motor_z0, asm.motor_z0 - G.L * k
+    rod, foot = p["pcd"] / 2, p["foot"]
+    box = lambda z0, z1, r0, r1, fc="white": sh.poly([[X(z0), Y(r0)], [X(z1), Y(r0)], [X(z1), Y(r1)], [X(z0), Y(r1)]], fc=fc, lw=THIN * 1.5)
+    for n in ("foot plate", "clamp plate", "crosshead", "guide barrel", "support sleeve"):
+        _draw(sh, rx.profiles[n], X, Y, pattern="////" if n in ("clamp plate", "foot plate", "crosshead") else "\\\\\\\\", edges=False)
+    _ghost(sh, asm.segments("carrier") + asm.segments("clamp ring"), X, Y)
+    e = end_overhang(m)
+    _ghost(sh, [(zb - e, zf + e, G.r_tooth_root * k, G.r_slot_top * k)], X, Y, "#f2dcc8")
+    _ghost(sh, [(zb, zf, G.r_stator_back * k, G.r_stator_gap * k)], X, Y, "#c4c8d0")
+    _ghost(sh, [(b["x"][0], b["x"][1], b["d"] / 2, b["D"] / 2)], X, Y, "#b9c9b9")
+    # the rotor
+    mv = lambda S: [(z0 + d, z1 + d, ri, ro) for z0, z1, ri, ro in S]
+    turn = lambda S: [(zf - z1, zf - z0, ri, ro) for z0, z1, ri, ro in S]
+    _ghost(sh, mv(turn(cup.segments())), X, Y, "#c9d3e6")
+    _ghost(sh, mv([(zb, zf, G.r_magnet_gap * k, G.r_magnet_back * k)]), X, Y, "#e8b4b4")
+    ib = (a.gearbox.housing.in_bearing or {})
+    _ghost(sh, mv(list(asm.shaft["segments"]) + [(asm.shaft["teeth_from"], asm.shaft["teeth_from"] + 8.0, 0.0, 4.88)]), X, Y, "#c9d3e6")
+    _ghost(sh, mv([(ib["x"][0], ib["x"][1], ib["d"] / 2, ib["D"] / 2)]), X, Y, "#b9c9b9")
+    J = rx.profiles["jack screw"] + [0.0, d - (0.0 if d else 2.0)]          # home: the jack is let down clear of the shaft
+    _draw(sh, J, X, Y, solid=True)
+    zk = float(J[:, 1].min())
+    box(zk, zk + rx.jack["knob"], -20.0, 20.0)
+    _draw(sh, rx.profiles["pusher"] + [0.0, d], X, Y, pattern="\\\\\\\\", edges=False)
+    zd = rx.drive["z"] + d
+    box(zd, zd + rx.drive["L"], -6.0, 6.0); box(zd + rx.drive["L"], zd + rx.drive["L"] + 7.5, -9.0, 9.0)
+    sh.circle((X(rx.drive["ball"][1] + d), Y(0)), abs(X(rx.drive["ball"][0] / 2) - X(0)), fc="white")
+    box(rx.rods["z0"], rx.rods["z0"] + rx.rods["L"], rod - 5.0, rod + 5.0)
+    for za, h in ((foot[0] - 8.0, 8.0), (foot[1], 7.0), (p["clamp"][1], 10.0), (p["cross"][0] - 10.0, 10.0), (p["cross"][1], 10.0)):
+        box(za, za + h, rod - 8.5, rod + 8.5)
+    box(foot[0] - p["feet"], foot[0], -rod - 7.5, -rod + 7.5)
+    sh.chain([[X(foot[0] - p["feet"]) - 3, Y(0)], [X(zd + rx.drive["L"]) + 8, Y(0)]])
+
+
+def _rotor_fixture_drawing(a: ActuatorDesign, rx: RotorFixture, asm: StackedAssembly, info: DrawingInfo) -> Figure:
+    "TOOL-180: the rotor insertion fixture at the start and with the rotor home, parts list and working steps."
+    sh = Sheet(info)
+    s, p, pn = 0.5, rx.plates, info.part_number
+    z_lo = p["foot"][0] - p["feet"]
+    X = lambda z: 62.0 + (z - z_lo) * s
+    Y0 = {rx.start: 228.0, 0.0: 132.0}
+    for d, cy in Y0.items():
+        _insertion_view(sh, a, rx, asm, X, lambda r, sg=1, cy=cy: cy + sg * r * s, d)
+    cy = Y0[rx.start]
+    Y = lambda r, sg=1: cy + sg * r * s
+    prof = rx.profiles
+    items: list[tuple[int, str, Any, str]] = [
+        (1, "Foot plate", 1, pn("plates") + ", part 1"), (2, "Guide barrel", 1, pn("barrel")), (3, "Clamp plate", 1, pn("plates") + ", part 2"),
+        (4, "Crosshead", 1, pn("plates") + ", part 3"), (5, "Support sleeve", 1, pn("press_parts") + ", part 1"),
+        (6, "Pusher", 1, pn("press_parts") + ", part 2"), (7, "Jack screw", 1, pn("press_parts") + ", part 3"),
+        (8, "Tie rod", 3, f"threaded rod DIN 976-1 – M10 × {rx.rods['L']:g} – A2-70"), (9, "Nut, washer", 12, "ISO 4032 – M10 – A2-70, ISO 7089 – 10 – A2"),
+        (10, "Thin nut, washer", 3, "ISO 4035 – M10 – A2-035, ISO 7089 – 10 – A2; on the foot plate"),
+        (11, "Drive screw", 1, f"ISO 4017 – M12 × {rx.drive['L']:g} – A2-70, end turned flat"), (12, "Ball", 1, f"Ø{rx.drive['ball'][0]:g}, 1.4301"),
+        (13, "Knob", 1, "star knob Ø40, M10 through, with locknut"), (14, "Foot", 3, f"round standoff Ø15 × {p['feet']:g}, M8 stud")]
+    z_j = float(prof["jack screw"][:, 1].min()) + rx.start
+    d0, rod = rx.start, p["pcd"] / 2
+    pts = {13: (z_j + 10, 14.0), 1: (p["foot"][0] + 6, 45.0), 10: (p["foot"][1] + 4, rod + 6), 2: (-50.0, 48.0), 8: (-20.0, rod), 3: (p["clamp"][0] + 5, 50.0),
+           9: (p["clamp"][1] + 5, rod + 6), 4: (p["cross"][0] + 10, 40.0), 11: (rx.drive["z"] + d0 + rx.drive["L"] - 12, 3.0)}
+    for (n, (z, r)), xb in zip(pts.items(), (88, 104, 116, 128, 140, 153, 165, 190, 216)):
+        sh.balloon((X(z), Y(r)), (xb, cy + 46), n)
+    low = {14: (z_lo + 20, rod), 7: (z_j + 34, 3.0), 5: (-60.0, 6.5), 6: (rx.drive["z_in"] + d0 + 22, 6.0), 12: (rx.drive["ball"][1] + d0, 2.0)}
+    for (n, (z, r)), xb in zip(low.items(), (72, 98, 121, 166, 180)):
+        sh.balloon((X(z), Y(r, -1)), (xb, cy - 45), n)
+    sh.text(148, 176.5, f"Start: the rotor rests on the jack screw, {rx.start:g} above its place  {scale_text(s)}", size=2.4, ha="center")
+    sh.text(148, 88.0, f"Home: shoulder C on the bearing's inner ring, jack let down  {scale_text(s)}; used standing on its feet", size=2.4, ha="center")
+    c2 = Y0[0.0]
+    sh.dim([X(z_lo), c2 - p["R"] * s], [X(p["cross"][1]), c2 - p["R"] * s], f"{p['cross'][1] - z_lo:.0f}", (0, -5))
+    sh.dim([X(z_lo) - 6, c2 - p["R"] * s], [X(z_lo) - 6, c2 + p["R"] * s], f"Ø{2 * p['R']:g}", (0, 0))
+    err = sum(rx.guide.values())
+    f = rx.forces
+    sh.char(f"cup's outside in the barrel: play {rx.barrel['D'] - rx.barrel['D_cup']:.2f} … {2 * rx.guide['cup in the barrel, half the largest clearance']:.2f}", "bore gauge, micrometer")
+    rows = [(str(n), q, str(c), t) for n, q, c, t in items]
+    rows += [("", "GUIDANCE AND FORCES", "", ""), ("", "Rotor sideways", "", f"≤ {err:.2f} worst case; free air gap {rx.gap:.2f}, with the thickest bond line behind the magnets"),
+             ("", "Magnets' pull", "", f"≤ {f['magnets']:.0f} N axially (upper bound), taken by item 7"),
+             ("", "Press force", "", f"≤ {f['press'] / 1e3:.1f} kN for the k5 journal at the largest interference: {rx.drive['torque']:.0f} N·m on item 11"),
+             ("", "Torques", "", f"items 9 on item 3: {rx.rods['torque']:g} N·m; all others by hand, then a quarter turn")]
+    ai, mi = actuator_info(), motor_info()
+    lines = [f"Before use: the stator {ai.part_number('stator_assembly')} is complete with clamp ring, rear bearing and spring; the rotor {ai.part_number('rotor_assembly')} "
+             "is balanced and has its input bearing on. Clean the magnets of steel chips. Keep loose steel tools away.",
+             "Set the stator on item 1, leads through the window; item 5 comes up behind the rear bearing. Fit item 2 on the spigot, item 3 on top, and tighten items 9 on it.",
+             f"Turn item 7 up until its end is {abs(rx.jack['z'] + rx.start - asm.motor_z0):.0f} above the stack's front face. Oil the journal. Lower the rotor into item 2 until it rests on "
+             "item 7. Keep fingers out of the barrel.",
+             "Put on item 6, 12 and item 4 with item 11, and set item 4 level.",
+             "Turn item 7 down by one turn, then item 11 until the rotor rests on item 7 again. Repeat all the way: never leave more than 1.5 between them, or the magnets snatch the rotor in.",
+             f"The press starts after about {rx.start - (asm.bearing['x'][1] - rx.jack['z']):.0f}. If the torque passes {1.5 * rx.drive['torque']:.0f} N·m, stop: something is wrong.",
+             "Turn item 7 down clear for the last 2. Shoulder C is home when the torque rises sharply.",
+             "Take off items 4, 6 and 3, lift item 2 straight up. Lift the motor out and fit the DIN 471 ring from the rear. Turn the rotor by hand: it must not touch."]
+    return _sheet_end(sh, info, "rotor_fixture", s, rows, lines, "see parts list", None, "For step 10 of the assembly, rotor into stator",
+                      "PARTS LIST", (8.0, 30.0, 8.0, 79.0), (3, 18, 4, 46), ("No.", "Part", "Qty", "Drawing, size"))
+
+
+def _barrel_drawing(a: ActuatorDesign, rx: RotorFixture, asm: StackedAssembly, info: DrawingInfo) -> Figure:
+    "TOOL-190: the guide barrel."
+    sh = Sheet(info)
+    s, cy, B = 1.0, 188.0, rx.barrel
+    P = rx.profiles["guide barrel"]
+    z0, z1 = B["z"]
+    X = lambda z: 90.0 + (z - z0) * s
+    Y = lambda r, sg=1: cy + sg * r * s
+    _draw(sh, P, X, Y)
+    n_s, d_s, z_s = B["sight"]
+    for sg in (1, -1):
+        sh.poly([[X(z_s - d_s / 2), Y(B["D"] / 2, sg)], [X(z_s + d_s / 2), Y(B["D"] / 2, sg)], [X(z_s + d_s / 2), Y(B["r_out"], sg)], [X(z_s - d_s / 2), Y(B["r_out"], sg)]], fc="white")
+    sh.circle((X(z_s), cy), d_s / 2 * s)
+    sh.cross((X(z_s), cy), d_s / 2 + 3)
+    sh.line([[X(B["z_step"]), Y(B["D"] / 2)], [X(B["z_step"]), Y(B["D"] / 2, -1)]], lw=THIN)
+    sh.chain([[X(z0) - 6, cy], [X(z1) + 6, cy]])
+    sh.dim([X(z0) - 4, Y(B["D_sp"] / 2, -1)], [X(z0) - 4, Y(B["D_sp"] / 2)], f"Ø{B['D_sp']:g} F7 (+0.071/+0.036)", (-8, 0))
+    sh.dim([X(z1) + 4, Y(B["D"] / 2, -1)], [X(z1) + 4, Y(B["D"] / 2)], _lim(B["D"], "H8"), (8, 0))
+    sh.dim([X(z1) + 4, Y(B["r_out"], -1)], [X(z1) + 4, Y(B["r_out"])], f"Ø{2 * B['r_out']:g}", (20, 0))
+    axial(sh, X(z0), [(X(B["z_step"]), f"{B['z_step'] - z0:.1f} +0.1"), (X(z_s), f"{z_s - z0:.1f} (sight holes)"), (X(z1 - 4), f"{z1 - 4 - z0:.1f}"),
+                      (X(z1), f"{z1 - z0:.1f} ±0.1")], Y(B["r_out"], -1) - 5, 5.6)
+    sh.leader((X(z_s + 3), cy + 5.2), (X(z0) + 12, cy + 18), f"{n_s} × Ø{d_s:g} through, 90° apart, deburred", char=True)
+    sh.leader((X(z1 - 2), Y(B["D"] / 2 + 0.5)), (X(z1) + 6, cy + 62), "lead-in Ø" + f"{B['D'] + 2:g} × 4, polished", char=True)
+    sh.surf([X(-5.0), Y(B["D"] / 2, -1)], [X(-5.0) - 2, Y(B["D"] / 2, -1) + 9], "Ra 0.8")
+    sh.surf([X(z0), Y(48.0)], [X(z0) - 9, Y(48.0) + 7], "Ra 1.6")
+    items = [(["coaxiality", "Ø0.02", "A"], f"guide bore Ø{B['D']:g}"), (["cylindricity", "0.02"], f"guide bore Ø{B['D']:g}"), (["perpendicularity", "0.02", "A"], "seating face"),
+             (["parallelism", "0.05", "B"], "top face")]
+    for cells, lab in items:
+        sh.char(f"{lab}: {' '.join(cells)}", "CMM")
+    _frames(sh, 215.0, 130.0, items)
+    sh.text(215.0, 98.0, f"Datum A: Ø{B['D_sp']:g} F7; datum B: seating face", size=2.2)
+    sh.text(X((z0 + z1) / 2), 88, f"Section A–A  {scale_text(s)}", size=3.0, ha="center")
+    m_ = _mass(P, 2700.0)
+    rows = [("Material", _AL + " tube or bar (EN 755-2): not magnetic"), ("Finish", "hard anodised 20 µm (ISO 10074), sizes after anodising; wax the bore before use"),
+            ("Works on", f"stator carrier {actuator_info().part_number('stator_carrier')}: spigot Ø{B['D_sp']:g} {asm.carrier['fit_class']} and face B, the motor housing's own seats"),
+            ("Guides", f"rotor cup {motor_info().part_number('rotor')} on its outside Ø{B['D_cup']:g} h9"),
+            ("Held by", f"clamp plate {info.part_number('plates')}, part 2"), ("Mass", f"{m_ * 1e3:.0f} g")]
+    return _sheet_end(sh, info, "barrel", s, rows, ["Turn the spigot bore, the seating face and the guide bore in one clamping.",
+                      "The sight holes also let the air out. No burrs in the bore: they scratch the cup."], _AL, m_, "For the rotor insertion fixture")
+
+
+def _plates_drawing(a: ActuatorDesign, rx: RotorFixture, asm: StackedAssembly, info: DrawingInfo) -> Figure:
+    "TOOL-200: the three plates of the rotor insertion fixture."
+    sh = Sheet(info)
+    s, cy, p, w = 0.5, 215.0, rx.plates, rx.plates["window"]
+    rr = p["pcd"] / 2 * s
+    ph = [math.radians(p["phase"] + 120.0 * j) for j in range(3)]
+    for i, (n, at, lab) in enumerate((("foot plate", "foot", "1  Foot plate"), ("clamp plate", "clamp", "2  Clamp plate"), ("crosshead", "cross", "3  Crosshead"))):
+        x0 = 28.0 + 86.0 * i
+        P = rx.profiles[n]
+        zb = p[at][0]
+        X = lambda z, x0=x0, zb=zb: x0 + (z - zb) * s
+        Y = lambda r, sg=1: cy + sg * r * s
+        _draw(sh, P, X, Y)
+        sh.chain([[X(zb) - 3, cy], [X(p[at][1]) + 3, cy]])
+        t = p[at][1] - zb
+        sh.dim([X(zb), Y(p["R"], -1)], [X(p[at][1]), Y(p["R"], -1)], f"{t:g} ±0.1", (0, -7))
+        cx = x0 + 47.0
+        sh.circle((cx, cy), p["R"] * s)
+        sh.chain_circle((cx, cy), rr)
+        sh.cross((cx, cy), p["R"] * s + 3)
+        for q in ph:
+            sh.circle((cx + rr * math.cos(q), cy + rr * math.sin(q)), (p["d_rod"] / 2 + 0.5) * s)
+        for r in {"foot": (p["rim"][1], p["hub"][0] / 2, 5.0), "clamp": (p["r_clamp"],), "cross": (6.0,)}[at]:
+            sh.circle((cx, cy), r * s)
+        q0 = ph[0]
+        sh.leader((cx + rr * math.cos(q0), cy + rr * math.sin(q0)), (cx + 8, cy + 48), "3 × Ø11 on Ø" + f"{p['pcd']:g}", char=True)
+        yl = cy - 62.0
+        if at == "foot":
+            for q in ph:
+                sh.circle((cx + rr * math.cos(q + math.pi / 3), cy + rr * math.sin(q + math.pi / 3)), 2.0, ls="--", lw=THIN)
+            A = np.radians(np.linspace(w["a0"], w["a1"], 40))
+            sh.poly(np.r_[np.c_[cx + w["r1"] * s * np.cos(A), cy + w["r1"] * s * np.sin(A)], np.c_[cx + w["r0"] * s * np.cos(A[::-1]), cy + w["r0"] * s * np.sin(A[::-1])]])
+            t_l = [f"Ø{2 * p['R']:g}", f"recess Ø{2 * p['rim'][1]:.1f} +0.1 × {p['foot'][1] - p['rim'][0]:g} deep", f"{_lim(p['hub'][0], 'H7')} × {p['hub'][1]:g} deep in the recess",
+                   "M10-6H through (jack screw)", f"window R{w['r0']:g}/R{w['r1']:g}, {w['a0']:g}° to {w['a1']:g}°", f"3 × M8-6H ↧12 from below on Ø{p['pcd']:g} (feet)"]
+        elif at == "clamp":
+            t_l = [f"Ø{2 * p['R']:g}", f"bore Ø{2 * p['r_clamp']:g} through", f"counterbore Ø{2 * P[1][0]:.1f} +0.1 × 3 deep from below"]
+        else:
+            t_l = [f"Ø{2 * p['R']:g}", "M12-6H through in the middle (drive screw)"]
+        for j, tx in enumerate(t_l):
+            sh.char(tx, "calliper, gauge")
+            sh.text(x0, yl - 5.0 * j, tx, size=2.3)
+        sh.text(cx - 14, cy + 58, f"{lab}  {scale_text(s)}", size=2.8, ha="center")
+    items = [(["position", "Ø0.3", "A"], "rod holes, all parts"), (["parallelism", "0.05", "B"], "faces, all parts"), (["position", "Ø0.05", "A"], "part 1: M10 and recess to the bore Ø20 H7")]
+    for cells, lab in items:
+        sh.char(f"{lab}: {' '.join(cells)}", "CMM")
+    _frames(sh, 112.0, 126.0, items)
+    sh.text(112.0, 100.0, "Datum A: part 1 bore Ø20 H7, part 2 counterbore, part 3 thread; datum B: lower face", size=2.0)
+    rows = [("Material", _AL + " plate (EN 485-2): not magnetic"), ("Finish", "as machined or clear anodised"), ("Views", "left: section; right: from above"),
+            ("Part 1", f"carries the stator carrier's rim in its recess and the support sleeve {info.part_number('press_parts')} in its bore; edges of the window R1"),
+            ("Part 2", "holds the guide barrel down on the carrier; the cup passes through it"), ("Part 3", f"takes the drive screw; {rx.forces['total'] / 1e3:.1f} kN at most")]
+    rows += [(f"Mass {i + 1}", f"{_mass(rx.profiles[n], 2700.0) * 1e3:.0f} g") for i, n in enumerate(("foot plate", "clamp plate", "crosshead"))]
+    return _sheet_end(sh, info, "plates", s, rows, ["Three separate parts on one sheet; order each by drawing and part number.",
+                      "Drill the rod holes in the three plates together, or to the same program.", "Threads ISO 965-1 6H, countersunk 90°. Break all edges 0.5 × 45°."],
+                      _AL, None, "For the rotor insertion fixture")
+
+
+def _press_parts_drawing(a: ActuatorDesign, rx: RotorFixture, asm: StackedAssembly, info: DrawingInfo) -> Figure:
+    "TOOL-210: the support sleeve, the pusher and the jack screw."
+    sh = Sheet(info)
+    s = 2.0
+    ref = {"support sleeve": rx.plates["rim"][0], "pusher": rx.drive["z_in"], "jack screw": rx.jack["z"] - rx.jack["L"]}
+    pos = {"support sleeve": (62.0, 236.0), "pusher": (195.0, 236.0), "jack screw": (48.0, 138.0)}
+    V: dict[str, tuple[Any, Any]] = {}
+    for n, (x0, cy) in pos.items():
+        X = lambda z, x0=x0, r=ref[n]: x0 + (z - r) * s
+        Y = lambda r, sg=1, cy=cy: cy + sg * r * s
+        P = rx.profiles[n]
+        _draw(sh, P, X, Y, solid=n == "jack screw")
+        sh.chain([[X(P[:, 1].min()) - 5, cy], [X(P[:, 1].max()) + 5, cy]])
+        V[n] = (X, Y)
+    # 1 support sleeve
+    X, Y = V["support sleeve"]
+    P = rx.profiles["support sleeve"]
+    z_r, z_s, (dh, hh) = ref["support sleeve"], rx.seat_z, rx.plates["hub"]
+    sh.dim([X(z_r - hh) - 3, Y(dh / 2, -1)], [X(z_r - hh) - 3, Y(dh / 2)], _lim(dh, "g6"), (-6, 0))
+    sh.dim([X(z_s) + 3, Y(P[6][0], -1)], [X(z_s) + 3, Y(P[6][0])], f"Ø{2 * P[6][0]:g} −0.1", (14, 0))
+    sh.dim([X(z_s) + 3, Y(P[0][0], -1)], [X(z_s) + 3, Y(P[0][0])], f"Ø{2 * P[0][0]:g} +0.1", (5, 0))
+    axial(sh, X(z_r), [(X(z_r - hh), f"{hh:g} −0.2"), (X(z_r + 5), "5"), (X(z_s), f"{z_s - z_r:.2f} ±0.05")], Y(14.0, -1) - 5, 5.4)
+    sh.leader((X(z_r + 3), Y(14.0)), (X(z_r) + 16, 274.0), "Ø28", char=True)
+    sh.text(X(z_r + 20), 185.5, f"1  Support sleeve  {scale_text(s)}", size=2.8, ha="center")
+    # 2 pusher
+    X, Y = V["pusher"]
+    z_i, (hi, hp), (ri, ro) = rx.drive["z_in"], rx.drive["h"], rx.drive["r"]
+    sh.dim([X(z_i) - 3, Y(ri, -1)], [X(z_i) - 3, Y(ri)], f"Ø{2 * ri:g} +0.05", (-4, 0))
+    sh.dim([X(z_i) - 3, Y(ro, -1)], [X(z_i) - 3, Y(ro)], f"Ø{2 * ro:g} −0.05", (-13, 0))
+    axial(sh, X(z_i), [(X(z_i + hi), f"{hi:g} +0.5"), (X(z_i + hp), f"{hp:g} ±0.2")], Y(10.0, -1) - 5, 5.4)
+    sh.leader((X(z_i + hp - 5), Y(10.0)), (X(z_i + hp) - 14, 266.0), "Ø20", char=True)
+    sh.leader((X(z_i + hp - 1.5), Y(1.5)), (X(z_i + hp) + 4, 252.0), "90° seat Ø8\nfor the ball", char=True)
+    sh.text(X(z_i + 14), 185.5, f"2  Pusher  {scale_text(s)}", size=2.8, ha="center")
+    # 3 jack screw
+    X, Y = V["jack screw"]
+    J, z_b = rx.jack, ref["jack screw"]
+    z_t = J["z"]
+    sh.dim([X(z_t) + 3, Y(J["neck"][0] / 2, -1)], [X(z_t) + 3, Y(J["neck"][0] / 2)], f"Ø{J['neck'][0]:g} −0.1", (6, 0))
+    rp, hpk = J["pocket"][0] / 2, J["pocket"][1]
+    sh.hidden([[X(z_t), Y(rp)], [X(z_t - hpk), Y(rp)], [X(z_t - hpk), Y(rp, -1)], [X(z_t), Y(rp, -1)]])
+    axial(sh, X(z_t), [(X(z_t - J["neck"][1]), f"{J['neck'][1]:g} +0.2"), (X(z_b), f"{J['L']:g} ±0.5")], Y(5.0, -1) - 6, 5.8)
+    sh.leader((X(z_b + 45), Y(5.0)), (X(z_b + 45) + 5, 158.0), "M10-6g", char=True)
+    sh.leader((X(z_t - hpk / 2), Y(rp - 0.4)), (X(z_t) - 30, 162.0), f"pocket Ø{2 * rp:g} × {hpk:g} deep, clear of the encoder magnet", char=True)
+    sh.text(X(z_b + 50), 108.0, f"3  Jack screw  {scale_text(s)}", size=2.8, ha="center")
+    items = [(["parallelism", "0.02", "A"], "1: top face to the flange's lower face (A)"), (["perpendicularity", "0.02", "B"], "2: pushing face to its bore (B)")]
+    for cells, lab in items:
+        sh.char(f"{lab}: {' '.join(cells)}", "CMM")
+    _frames(sh, 150.0, 97.0, items)
+    rows = [("1 Material", _A2), ("1 Works", f"under the rear bearing's inner ring, through the wave spring; its height leaves the spring room, "
+             f"±{(asm.bearing['shoulder'][0] - asm.bearing['B'] - z_s):.2f} either way"),
+            ("1 Mass", f"{_mass(rx.profiles['support sleeve'], 7900.0) * 1e3:.0f} g"), ("2 Material", _A2),
+            ("2 Works", f"on the input bearing's inner ring, over the sun teeth; {rx.forces['total'] / 1e3:.1f} kN at most. It must not touch the seal or the outer ring"),
+            ("2 Mass", f"{_mass(rx.profiles['pusher'], 7900.0) * 1e3:.0f} g"),
+            ("3 Material", "CuZn39Pb3 (CW614N, EN 12164): soft on the shaft's end and does not seize in aluminium"),
+            ("3 Works", "holds the rotor against the magnets' pull while it is let down"), ("3 Mass", f"{_mass(rx.profiles['jack screw'], 8470.0) * 1e3:.0f} g")]
+    return _sheet_end(sh, info, "press_parts", s, rows, ["Three separate parts on one sheet; order each by drawing and part number.",
+                      "Contact faces Ra 0.8, edges broken 0.2 × 45°. Oil the thread of part 3 before use."], "1, 2: 1.4301; 3: CW614N", None, "For the rotor insertion fixture")
+
+
 def tool_drawings(a: ActuatorDesign, info: DrawingInfo | None = None, asm: StackedAssembly | None = None) -> dict[str, Figure]:
-    "The eight tool sheets by name (`TOOL_SHEETS`), each with its first-article list as `fig.fai`."
+    "The tool sheets by name (`TOOL_SHEETS`), each with its first-article list as `fig.fai`."
     asm = asm or stacked_assembly(a)
     info = info or tool_info()
     fx, jig = stator_fixture(a, asm), magnet_jig(a, asm)
@@ -936,19 +1445,22 @@ def tool_drawings(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stack
          "closing_ring": _ring_drawing, "base": _base_drawing, "small_parts": _small_parts_drawing}
     out = {n: g(a, fx, asm, info) for n, g in f.items()}
     out["magnet_jig"] = _jig_drawing(a, jig, asm, info)
+    rx = rotor_fixture(a, asm)
+    for n, h in (("rotor_fixture", _rotor_fixture_drawing), ("barrel", _barrel_drawing), ("plates", _plates_drawing), ("press_parts", _press_parts_drawing)):
+        out[n] = h(a, rx, asm, info)
     return out
 
-# %% ../../nbs/actuator/09_assembly_tools.ipynb #c6c13421
+# %% ../../nbs/actuator/09_assembly_tools.ipynb #06c7a2e9
 def render_tools(a: ActuatorDesign, asm: StackedAssembly | None = None, solids: dict | None = None) -> Figure:
-    "Cut-away pictures of the two tools on the parts they hold."
+    "Cut-away pictures of the three tools on the parts they hold."
     from emachines.actuator.process import AssemblyStep, StepRenderer
     asm = asm or stacked_assembly(a)
-    fig = Figure(figsize=(12, 5.6))
+    fig = Figure(figsize=(16, 5.2))
     for i, (name, parts) in enumerate((solids or tool_solids(a, asm)).items()):
         R = StepRenderer(a, asm, width=640, height=560, parts=parts)
         names = tuple(n for n, _, _ in parts)
         st = AssemblyStep("", "", "", (), names)
-        R.render(st, fig.add_subplot(1, 2, i + 1), highlight=False).set_title(TOOL_TITLES[name], fontsize=11)
+        R.render(st, fig.add_subplot(1, 3, i + 1), highlight=False).set_title(TOOL_TITLES[name], fontsize=11)
     fig.subplots_adjust(0.01, 0.01, 0.99, 0.93, 0.02, 0)
     return fig
 
@@ -975,15 +1487,18 @@ def save_tools(a: ActuatorDesign, folder: str | Path, info: DrawingInfo | None =
     if step:
         cq = require_cadquery()
         num = {"arbor": "arbor", "expanding sleeve": "sleeve", "collet bell": "collet_bell", "closing ring": "closing_ring", "base": "base",
-               "push bush": "small_parts", "pressure ring": "small_parts", "magnet jig": "magnet_jig"}
+               "push bush": "small_parts", "pressure ring": "small_parts", "magnet jig": "magnet_jig",
+               "guide barrel": "barrel", "foot plate": "plates", "clamp plate": "plates", "crosshead": "plates", "support sleeve": "press_parts",
+               "pusher": "press_parts", "jack screw": "press_parts"}
         S = tool_solids(a, asm, held=False)
-        for n, _, s in S["stator_fixture"] + S["magnet_jig"]:
+        for n, _, s in S["stator_fixture"] + S["magnet_jig"] + S["rotor_fixture"]:
             if n in num:
                 out.append(str(folder / f"{info.part_number(num[n])}_{n.replace(' ', '_')}.step"))
                 cq.exporters.export(s, out[-1])
-        assy = cq.Assembly(name="stator_fixture")
-        for n, key, s in S["stator_fixture"]:
-            assy.add(s, name=n.replace(" ", "_"), color=cq.Color(*COLOURS[key]))
-        out.append(str(folder / f"{info.part_number('stator_fixture')}_stator_fixture.step"))
-        assy.export(out[-1], exportType="STEP")
+        for tool in ("stator_fixture", "rotor_fixture"):
+            assy = cq.Assembly(name=tool)
+            for n, key, s in S[tool]:
+                assy.add(s, name=n.replace(" ", "_"), color=cq.Color(*COLOURS[key]))
+            out.append(str(folder / f"{info.part_number(tool)}_{tool}.step"))
+            assy.export(out[-1], exportType="STEP")
     return out

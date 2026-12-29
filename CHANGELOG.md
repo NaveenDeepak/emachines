@@ -54,11 +54,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 - **Assembly tools** (`actuator.tools`, page "Actuator Assembly Tools"): the stator centring fixture (`stator_fixture`:
-  arbor, slit sleeve expanding in the bearing seat, collet bell on the stator's outside diameter, both on 7/24 cones)
-  and the magnet positioning jig (`magnet_jig`: an aluminium comb with a fin in each gap), sized and checked from the
-  actuator's own dimensions; `tool_solids` and `tool_clashes` check them on the parts they hold, `tool_drawings` draws
-  TOOL-100 to TOOL-170 and `save_tools` writes the drawings and STEP files. `fixture_chain` puts the fixture's own
-  errors into the stack-up. The assembly steps name both tools; `StepRenderer` takes other `parts` to draw.
+  arbor, slit sleeve expanding in the bearing seat, collet bell on the stator's outside diameter, both on 7/24 cones),
+  the magnet positioning jig (`magnet_jig`: an aluminium comb with a fin in each gap) and the rotor insertion fixture
+  (`rotor_fixture`: a barrel on the carrier's spigot guides the cup, a jack screw holds it against the magnets' pull, a
+  drive screw presses the journal in), sized and checked from the actuator's own dimensions; `insertion_clashes` follows
+  the rotor on its way in; `tool_solids` and `tool_clashes` check them on the parts they hold, `tool_drawings` draws
+  TOOL-100 to TOOL-210 and `save_tools` writes the drawings and STEP files. `fixture_chain` puts the fixture's own
+  errors into the stack-up. The assembly steps name the tools; `StepRenderer` takes other `parts` to draw.
 - **Iron loss in the continuous rating**: `SPMMotor.iron_loss(n)`; `MotorCharacteristic.iron_loss`, `loss_torque`
   and `heat`; `ActuatorDesign.motor_net_torque` (rated torque less drag and iron loss at the rated motor speed) sets
   `T_rated`, and `ActuatorDesign.heat` (copper at the current for torque plus losses, plus iron) feeds the heat path.
