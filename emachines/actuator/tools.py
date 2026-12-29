@@ -399,7 +399,7 @@ def rotor_fixture(a: ActuatorDesign, asm: StackedAssembly | None = None, bond: f
     # guide barrel
     D_sp, D_cup = 2 * asm.can["r_in"], 2 * cup.r_wall
     F7, m6 = -iso286_limits(D_sp, "f7")[1], iso286_limits(D_sp, cr["fit_class"])      # hole F7: shaft f7 mirrored
-    D_g = round(D_cup + 0.2, 1)
+    D_g = round(D_cup + 0.3, 1)
     H8, h9 = iso286_limits(D_g, "H8")[0], -iso286_limits(D_cup, "h9")[1]
     z_top = round(z_shut + start - 13.5)                       # the cup's closed end stays in sight
     r_o, z_c = 52.0, cr["spigot"][1] + 0.3
@@ -411,7 +411,8 @@ def rotor_fixture(a: ActuatorDesign, asm: StackedAssembly | None = None, bond: f
     err = sum(guide.values())
     # radial play the bearing needs, so that the barrel does not push the journal sideways
     loose = (D_g - D_cup) / 2
-    need = sum(v for n, v in guide.items() if n not in ("cup in the barrel, half the largest clearance", "stack to the bearing seat"))
+    cup_shaft = 0.0145                                         # cup to journal: hub fit, spigot and cup runout
+    need = cup_shaft + sum(v for n, v in guide.items() if n not in ("cup in the barrel, half the largest clearance", "stack to the bearing seat"))
     # the plates: one rod pattern
     R_p, pcd, d_rod = 70.0, 122.0, 10.0
     z_p1, t_foot = z_rim + 2.0, 18.0                           # the carrier's rim stands in a 2 mm recess
@@ -1253,7 +1254,7 @@ def _rotor_fixture_drawing(a: ActuatorDesign, rx: RotorFixture, asm: StackedAsse
     for (n, (z, r)), xb in zip(low.items(), (72, 98, 121, 166, 180)):
         sh.balloon((X(z), Y(r, -1)), (xb, cy - 45), n)
     sh.text(148, 176.5, f"Start: the rotor rests on the jack screw, {rx.start:g} above its place  {scale_text(s)}", size=2.4, ha="center")
-    sh.text(148, 88.0, f"Home: shoulder C on the bearing's inner ring, jack let down  {scale_text(s)}; used standing on its feet", size=2.4, ha="center")
+    sh.text(148, 88.0, f"Home: land shoulder on the bearing's inner ring, jack let down  {scale_text(s)}; used standing on its feet", size=2.4, ha="center")
     c2 = Y0[0.0]
     sh.dim([X(z_lo), c2 - p["R"] * s], [X(p["cross"][1]), c2 - p["R"] * s], f"{p['cross'][1] - z_lo:.0f}", (0, -5))
     sh.dim([X(z_lo) - 6, c2 - p["R"] * s], [X(z_lo) - 6, c2 + p["R"] * s], f"Ø{2 * p['R']:g}", (0, 0))
@@ -1268,13 +1269,13 @@ def _rotor_fixture_drawing(a: ActuatorDesign, rx: RotorFixture, asm: StackedAsse
     ai, mi = actuator_info(), motor_info()
     lines = [f"Before use: the stator {ai.part_number('stator_assembly')} is complete with clamp ring, rear bearing and spring; the rotor {ai.part_number('rotor_assembly')} "
              "is balanced and has its input bearing on. Clean the magnets of steel chips. Keep loose steel tools away.",
-             "Set the stator on item 1, leads through the window; item 5 comes up behind the rear bearing. Fit item 2 on the spigot, item 3 on top, and tighten items 9 on it.",
+             "Set the stator on item 1, leads through the window and tied clear of item 13; item 5 comes up behind the rear bearing. Fit item 2 on the spigot, item 3 on top, and tighten items 9 on it.",
              f"Turn item 7 up until its end is {abs(rx.jack['z'] + rx.start - asm.motor_z0):.0f} above the stack's front face. Oil the journal. Lower the rotor into item 2 until it rests on "
              "item 7. Keep fingers out of the barrel.",
              "Put on item 6, 12 and item 4 with item 11, and set item 4 level.",
              "Turn item 7 down by one turn, then item 11 until the rotor rests on item 7 again. Repeat all the way: never leave more than 1.5 between them, or the magnets snatch the rotor in.",
              f"The press starts after about {rx.start - (asm.bearing['x'][1] - rx.jack['z']):.0f}. If the torque passes {1.5 * rx.drive['torque']:.0f} N·m, stop: something is wrong.",
-             "Turn item 7 down clear for the last 2. Shoulder C is home when the torque rises sharply.",
+             "Turn item 7 down clear for the last 2. The shaft's land shoulder is home when the torque rises sharply.",
              "Take off items 4, 6 and 3, lift item 2 straight up. Lift the motor out and fit the DIN 471 ring from the rear. Turn the rotor by hand: it must not touch."]
     return _sheet_end(sh, info, "rotor_fixture", s, rows, lines, "see parts list", None, "For step 10 of the assembly, rotor into stator",
                       "PARTS LIST", (8.0, 30.0, 8.0, 79.0), (3, 18, 4, 46), ("No.", "Part", "Qty", "Drawing, size"))

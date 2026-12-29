@@ -124,7 +124,7 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
         AssemblyStep("final assembly", "Rotor into stator",
                      f"Guide the rotor in from the front in the fixture {tool_info().part_number('rotor_fixture')} (the magnets pull it in): the rear journal passes the "
                      f"clamp ring and enters the rear bearing. Support the bearing's inner ring from the rear, through the "
-                     f"carrier plate, and press the journal (k5) in until shoulder C seats on the inner ring. Fit "
+                     f"carrier plate, and press the journal (k5) in until the shaft's land shoulder seats on the inner ring. Fit "
                      f"{b['ring_shaft']} on the shaft from the rear. The shaft now turns freely.",
                      R3, F1, dz),
         AssemblyStep("final assembly", "Motor into the housing",
