@@ -9,8 +9,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ### Fixed
 - **Stator carrier CAD:** the thermistor lead hole was cut mirrored (x +16.5 in the assembly frame); it is now under the
   board's thermistor header (x +16.5 seen from the rear, −16.5 in the CAD), as ACT-170 shows. A test checks it.
-- **ACT-170:** the radial holes are dimensioned from B (carrier screw threads 5.00 ±0.1, rear cover screw holes
-  5.25 ±0.1), with inspection entries.
+- **Radial screw positions** are dimensioned from the faces their mating parts seat on, with inspection entries:
+  carrier screws 5.00 ±0.05 from face C on ACT-130 and from B on ACT-170; rear cover screws 3.75 ±0.05 from the joint
+  ring on ACT-170 and from the spigot's end face on ACT-150 (worst-case offset of hole to thread 0.10).
 - **ACT-110:** the rear bearing seat reads H6, as on ACT-170 and in the design.
 
 ### Changed

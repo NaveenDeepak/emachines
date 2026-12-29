@@ -152,8 +152,7 @@ def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
         sh.char(f"input bearing seat {_lim(2 * rs, (h.in_bearing or {})['housing_fit'])}", "bore gauge")
     # axial dimensions from datum B (front face), above the section
     zB = w["z1"]
-    xs = [(X(w["z0"]), f"{w['t']:g} ±0.05"), (X(cr["screw_z"]), f"{zB - cr['screw_z']:.2f} ±0.1"),
-          (X(z_lo), f"{zB - z_lo:.2f} ±0.03")]
+    xs = [(X(w["z0"]), f"{w['t']:g} ±0.05"), (X(z_lo), f"{zB - z_lo:.2f} ±0.03")]
     if host:   # the spigot's length; S is dimensioned from C and the wall's rear face from S, as the stack-up uses them
         zS_ = w["shoulder"][0]
         xs = [(X(zS_), f"({zB - zS_:g}) S"), (X(w["spigot"][1]), f"{w['spigot'][1] - zB:g} ±0.05")] + [
@@ -163,6 +162,9 @@ def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
         y_s = Y(R) + 6 + 6.0 * len(xs)                 # above the chain from B
         sh.dim([X(w["z0"]), y_s], [X(zS_), y_s], f"{zS_ - w['z0']:.2f} ±0.03", (0, 0))
         sh.dim([X(z_lo), y_s + 6], [X(zS_), y_s + 6], f"{zS_ - z_lo:.2f} ±0.03 (C to S)", (0, 0))
+    # the carrier screw holes from face C, which the carrier seats on (its threads are dimensioned from its face B)
+    axial(sh, X(z_lo), [(X(cr["screw_z"]), f"{cr['screw_z'] - z_lo:.2f} ±0.05")], Y(R) + 6, -6.0)
+    sh.char(f"carrier screw holes from face C: {cr['screw_z'] - z_lo:.2f} ±0.05", "height gauge")
     sh.char(f"rear face C to B: {zB - z_lo:.2f} ±0.03", "height gauge")
     if h.in_bearing and h.in_bearing.get("shoulder_gear"):   # the input bearing's shoulder S locates the motor shaft
         zS = h.in_bearing["shoulder_gear"][0]
@@ -294,13 +296,14 @@ def carrier_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
     # from the joint ring (the rear cover's seat), in the bay: face B and the plate's rear face (the board's seat);
     # these set the encoder chain and the thermal gel's bond line
     zJ = zB - cr["joint"]
-    axial(sh, X(zJ), [(X(zB), f"{cr['joint']:g} ±0.05"), (X(cr["plate"][0]), f"{cr['plate'][0] - zJ:.2f} ±0.05")],
+    axial(sh, X(zJ), [(X(zB), f"{cr['joint']:g} ±0.05"), (X(cr["plate"][0]), f"{cr['plate'][0] - zJ:.2f} ±0.05"),
+                      (X(rc["screw_z"]), f"{abs(zJ - rc['screw_z']):.2f} ±0.05")],
           Y(2.0), -5.0)                                # low in the bay, under the diameters' labels
-    # the radial holes' positions from B, in the bay above the joint ring's group: the carrier screws' threads and the rear cover screws' holes
-    axial(sh, X(zB), [(X(cr["screw_z"]), f"{abs(cr['screw_z'] - zB):.2f} ±0.1"),
-                      (X(rc["screw_z"]), f"{abs(rc['screw_z'] - zB):.2f} ±0.1")], Y(13.0), -5.0)
-    sh.char(f"carrier screw threads (M3) from B: {abs(cr['screw_z'] - zB):.2f} ±0.1", "height gauge")
-    sh.char(f"rear cover screw holes (Ø3.4) from B: {abs(rc['screw_z'] - zB):.2f} ±0.1", "height gauge")
+    # the radial holes from the faces their mating parts seat on: the carrier screws' threads from B (on the can's
+    # rear face), the rear cover screws' holes from the joint ring (the cover's seat, which sets the gel's bond line)
+    axial(sh, X(zB), [(X(cr["screw_z"]), f"{abs(cr['screw_z'] - zB):.2f} ±0.05")], Y(13.0), -5.0)
+    sh.char(f"carrier screw threads (M3) from B: {abs(cr['screw_z'] - zB):.2f} ±0.05", "height gauge")
+    sh.char(f"rear cover screw holes (Ø3.4) from the joint ring: {abs(zJ - rc['screw_z']):.2f} ±0.05", "height gauge")
     sh.char(f"joint ring (rear cover seat) to B: {cr['joint']:g} ±0.05", "height gauge")
     sh.char(f"plate rear face (board seat) to the joint ring: {cr['plate'][0] - zJ:.2f} ±0.05", "height gauge")
     sh.char(f"collar face to B: {zc - zB:.2f} ±0.02", "height gauge")
@@ -541,8 +544,10 @@ def rear_cover_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: 
                   f"the spigot's end face (the seat), y +{ld_['y'][0]:g} to +{ld_['y'][1]:g}", char=True)
         sh.char(f"land face below the seat: {z_hi - ld_['z'][1]:.2f} ±0.05", "height gauge")
     yb = Y(R, -1) - 8
-    axial(sh, X(z_lo), [(X(rc["z1"]), f"{rc['t']:g} ±0.05"), (X(rc["screw_z"]), f"{rc['screw_z'] - z_lo:g} ±0.1"),
-                        (X(z_hi), f"{z_hi - z_lo:g} ±0.1")], yb, 6.0)
+    axial(sh, X(z_lo), [(X(rc["z1"]), f"{rc['t']:g} ±0.05"), (X(z_hi), f"{z_hi - z_lo:g} ±0.1")], yb, 6.0)
+    # the screws' tapped holes from the spigot's end face, the seat on the carrier's joint ring
+    axial(sh, X(z_hi), [(X(rc["screw_z"]), f"{z_hi - rc['screw_z']:.2f} ±0.05")], yb, 6.0)
+    sh.char(f"screw holes from the spigot's end face (the seat): {z_hi - rc['screw_z']:.2f} ±0.05", "height gauge")
     sh.datum([X(z_hi - 1.5), Y(R)], "A", (0, 1), 5)
     items = [(["perpendicularity", "0.05", "A"], "outer face"), (["position", "Ø0.20", "A"], "radial threads")]
     for cells, lab in items:
