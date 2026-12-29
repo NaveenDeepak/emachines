@@ -352,6 +352,7 @@ class RotorFixture:
     and move with the rotor.
 
     guide  : the rotor's largest sideways error in the barrel [mm], by cause
+    press_from : lift [mm] at which the journal's press fit reaches the bearing
     checks : `gears.Check` list
     """
     profiles: dict[str, np.ndarray]
@@ -364,6 +365,7 @@ class RotorFixture:
     jack: dict
     guide: dict[str, float]
     gap: float
+    press_from: float
     forces: dict[str, float]
     checks: tuple = ()
 
@@ -461,6 +463,8 @@ def rotor_fixture(a: ActuatorDesign, asm: StackedAssembly | None = None, bond: f
     L_rod = math.ceil((rod_z[1] - rod_z[0]) / 10) * 10.0
     s_l = d_rod / 2
     nut_r, h_thin = 9.82, 5.0 + 2.0                            # M10 across corners; thin nut and washer
+    z_fit = min(z0 for z0, z1, _, ro in sh["segments"] if z1 <= b["x"][1] + 1e-6 and ro >= b["d"] / 2 - 1e-6)     # rear end of the k5 length
+    press_from = b["x"][1] - z_fit
     d_in = b["x"][1] - z_tail                                  # lift at which the journal's end is through the bearing's front face
     checks = [
         Check("rotor's sideways error in the barrel, worst case, within the free air gap", err, gap, "mm"),
@@ -495,7 +499,7 @@ def rotor_fixture(a: ActuatorDesign, asm: StackedAssembly | None = None, bond: f
          "window": stator_fixture(a, asm).base["window"]},
         {"L": L_rod, "z0": rod_z[0], "torque": T_nut, "nut_r": nut_r},
         {"L": L_scr, "z": z_scr, "ball": (2 * r_ball, z_ball), "torque": T_drv, "z_in": z_in, "h": (h_in, h_p), "r": (r_pi, r_pp)},
-        {"L": L_j, "neck": (2 * r_j, L_n), "pocket": (2 * r_pk, pocket), "z": z_tail, "knob": h_knob}, guide, gap,
+        {"L": L_j, "neck": (2 * r_j, L_n), "pocket": (2 * r_pk, pocket), "z": z_tail, "knob": h_knob}, guide, gap, press_from,
         {"press": F_p, "magnets": F_m, "total": F_max, "rod": F_rod}, tuple(checks))
 
 # %% ../../nbs/actuator/09_assembly_tools.ipynb #160fe427
@@ -1273,8 +1277,8 @@ def _rotor_fixture_drawing(a: ActuatorDesign, rx: RotorFixture, asm: StackedAsse
              f"Turn item 7 up until its end is {abs(rx.jack['z'] + rx.start - asm.motor_z0):.0f} above the stack's front face. Oil the journal. Lower the rotor into item 2 until it rests on "
              "item 7. Keep fingers out of the barrel.",
              "Put on item 6, 12 and item 4 with item 11, and set item 4 level.",
-             "Turn item 7 down by one turn, then item 11 until the rotor rests on item 7 again. Repeat all the way: never leave more than 1.5 between them, or the magnets snatch the rotor in.",
-             f"The press starts after about {rx.start - (asm.bearing['x'][1] - rx.jack['z']):.0f}. If the torque passes {1.5 * rx.drive['torque']:.0f} N·m, stop: something is wrong.",
+             "Turn item 7 down by one turn, then item 11 until the rotor rests on item 7 again. Repeat all the way: never leave more than 1.5 between them, or the magnets snatch the rotor in. Until the press starts, only item 7 holds the rotor.",
+             f"The press starts when about {rx.press_from:.0f} are left. If the torque passes {1.5 * rx.drive['torque']:.0f} N·m, stop: something is wrong.",
              "Turn item 7 down clear for the last 2. The shaft's land shoulder is home when the torque rises sharply.",
              "Take off items 4, 6 and 3, lift item 2 straight up. Lift the motor out and fit the DIN 471 ring from the rear. Turn the rotor by hand: it must not touch."]
     return _sheet_end(sh, info, "rotor_fixture", s, rows, lines, "see parts list", None, "For step 10 of the assembly, rotor into stator",
