@@ -13,10 +13,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   carrier screws 5.00 ±0.05 from face C on ACT-130 and from B on ACT-170; rear cover screws 3.75 ±0.05 from the joint
   ring on ACT-170 and from the spigot's end face on ACT-150 (worst-case offset of hole to thread 0.10).
 - **ACT-110:** the rear bearing seat reads H6, as on ACT-170 and in the design.
-- **Rotor cup magnet seat** (`rotor_cup`, new `MAGNET_BOND_LINE` = 0.075 mm): the seat stands the bond line off
-  the magnets' back face (Ø77.95 → Ø78.10 H8 in the example), so the magnets sit at the designed 0.50 mm air gap with
-  their 0.05–0.10 mm bond line under them; the air-gap chain gains the bond line. The magnet is unchanged; the cup's
-  wall is 0.075 mm thinner.
+- **Magnet bond line** (new `MAGNET_BOND_LINE` = 0.075 mm, 0.05–0.10): it is non-magnetic, so it counts as part of
+  the motor model's 0.50 mm gap; the mechanical gap between the magnets and the teeth is 0.425 mm. The air-gap chain
+  gains the bond line (0.325 mm worst case against the 0.25 limit) and the assembly and stator sheets state both gaps.
+  The rotor cup's seat and the magnets are unchanged.
+- **Motor shaft (ACT-140):** the rear journal is k5 only under the rear bearing and its ring; behind it (new
+  `REAR_RELIEF`) it is Ø10 −0.05/−0.15, so the inner ring slides on instead of being pressed over 29 mm.
 
 ### Changed
 

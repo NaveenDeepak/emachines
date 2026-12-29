@@ -427,7 +427,7 @@ def shaft_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stack
     pd, ph = sh_["pocket"]
     sh.hidden([[X(z_lo), Y(pd / 2)], [X(z_lo + ph), Y(pd / 2)], [X(z_lo + ph), Y(pd / 2, -1)], [X(z_lo), Y(pd / 2, -1)]])
     # diameters by leaders above, staggered
-    sp, ld = segs[3], segs[1]
+    sp, ld, rr = segs[4], segs[2], segs[0]
     zj = (b["x"][0] + b["x"][1]) / 2
     zj2 = asm.wall["z1"] / 2
     calls = [((X((sp[0] + sp[1]) / 2), Y(sp[3])), _lim(sh_["spigot"]["d"], sh_["spigot"]["fit"]) + " (spigot, rotor cup)"),
@@ -435,6 +435,7 @@ def shaft_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stack
              ((X((ld[0] + ld[1]) / 2), Y(ld[3])), f"Ø{2 * ld[3]:g} (bearing land)"),
              ((X(sum(sh_["collar"]["z"]) / 2), Y(sh_["collar"]["d"] / 2)), f"Ø{sh_['collar']['d']:g} (collar, input bearing), face C"),
              ((X(zj), Y(b["d"] / 2)), _lim(b["d"], "k5") + " (rear bearing), datum A"),
+             ((X((rr[0] + rr[1]) / 2), Y(rr[3])), sh_["rear_relief"]["text"]),
              ((X(zj2), Y(sh_["d"] / 2)), _lim(sh_["d"], "k5") + " (cover bearing), datum B"),
              ((X((st["x_g0"] + st["x_g1"]) / 2), Y(da / 2)), f"sun teeth z = {g.z}, m = {g.m:g}, d_a {da:.3f} h11: see table")]
     if sh_["relief"]:                                  # the neck behind the teeth: the cutter's run-out
@@ -442,7 +443,7 @@ def shaft_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stack
         calls.append(((X((nk[0] + nk[1]) / 2), Y(nk[3])), f"Ø{2 * nk[3]:g} h11 × {nk[1] - nk[0]:g} +0.2/0 (neck, cutter run-out)"))
     y0 = cy + R * s + 10
     for k, (p, text) in enumerate(calls):
-        sh.leader(p, (p[0] + 4, y0 + 6.0 * (len(calls) - 1 - k)), text, char=k in (0, 4, 5))
+        sh.leader(p, (p[0] + 4, y0 + 6.0 * (len(calls) - 1 - k)), text, char=k in (0, 4, 5, 6))
     sh.leader([X((gx0 + gx1) / 2), Y(gd / 2, -1)], [X(gx1) + 6, cy - R * s - 8],
               f"groove Ø{gd:g} h11 × {b['groove_shaft'][1]:g} H13 ({b['ring_shaft']})", char=True)
     sh.leader([X(f["z"][1] - 1), Y(f["pcd"] / 2, -1)], [X(z_lo) - 6, cy - R * s - 16],
