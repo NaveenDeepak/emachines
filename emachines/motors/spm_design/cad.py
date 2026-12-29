@@ -16,8 +16,8 @@ from ...mec.motor import SPMGeometry
 from .motor import SPMMotor
 
 # %% auto #0
-__all__ = ['lamination_outline', 'magnet_outline', 'end_overhang', 'coil_solid', 'RotorCup', 'rotor_cup', 'cup_solid',
-           'motor_solids', 'motor_assembly', 'save_step', 'render_motor']
+__all__ = ['MAGNET_BOND_LINE', 'lamination_outline', 'magnet_outline', 'end_overhang', 'coil_solid', 'RotorCup', 'rotor_cup',
+           'cup_solid', 'motor_solids', 'motor_assembly', 'save_step', 'render_motor']
 
 # %% ../../../nbs/motors/spm_design/09_cad.ipynb #0b9d0b21
 def _xy(r, a) -> np.ndarray:
@@ -90,7 +90,7 @@ class RotorCup:
     Axis z, stack from z = 0 to L as in `motor_solids`; the closed end (end disc, or the sleeve's collar) is at z < 0.
 
     rotor      : 'outer' (cup) or 'inner' (sleeve)
-    r_seat     : radius of the magnet seat (the magnets' back face)
+    r_seat     : radius of the magnet seat: the magnets' back face plus the bond line (`MAGNET_BOND_LINE`)
     r_wall     : other radius of the magnetic wall (outside of the cup, bore of the sleeve)
     r_stop     : radius of the magnet stop shoulder at z = 0
     z_closed   : inner face of the end disc (cup) or start of the collar (sleeve)
@@ -135,6 +135,8 @@ class RotorCup:
         return sum(math.pi * rho * (z1 - z0) * (ro ** 4 - ri ** 4) / 2 for z0, z1, ri, ro in self.segments()) * 1e-6
 
 # %% ../../../nbs/motors/spm_design/09_cad.ipynb #a738cddb
+MAGNET_BOND_LINE = 0.075   # nominal adhesive bond line between the magnets' back and the seat [mm] (0.05–0.10)
+
 def rotor_cup(m: SPMMotor, t_end: float | None = None, d_hub: float | None = None, n_bolts: int = 6,
               d_bolt: float = 3.4, clearance: float = 1.0, stop: float = 0.5) -> RotorCup:
     """
@@ -143,17 +145,19 @@ def rotor_cup(m: SPMMotor, t_end: float | None = None, d_hub: float | None = Non
     2.5 mm and 1.5 back-iron thicknesses) with a hub bore `d_hub` (default half the stator bore) and `n_bolts`
     holes of `d_bolt` on a circle 8 mm outside the hub bore. Inner rotor: a sleeve from the shaft bore to the magnet
     seat over the stack, with a collar of `clearance` + 1 mm at the closed end. Both: a magnet stop shoulder of
-    `stop` × magnet thickness at z = 0.
+    `stop` × magnet thickness at z = 0. The seat stands `MAGNET_BOND_LINE` off the magnets' back face, so the magnets
+    sit where the motor design puts them with their bond line under them.
     """
     G = m.geometry
     k, L, e = 1e3, G.L * 1e3, end_overhang(m)
-    r_seat, r_back, t_m = G.r_magnet_back * k, G.r_rotor_back * k, G.t_m * k
+    r_mb, r_back, t_m = G.r_magnet_back * k, G.r_rotor_back * k, G.t_m * k
+    r_seat = r_mb + MAGNET_BOND_LINE if G.rotor == "outer" else r_mb - MAGNET_BOND_LINE
     if G.rotor == "outer":
         t = t_end if t_end is not None else max(2.5, round(1.5 * G.h_ry * k, 1))
         dh = d_hub if d_hub is not None else round(G.r_stator_back * k)          # half the stator bore diameter
-        return RotorCup("outer", r_seat, r_back, r_seat - stop * t_m, -(e + clearance), L + e + clearance, t, dh,
+        return RotorCup("outer", r_seat, r_back, r_mb - stop * t_m, -(e + clearance), L + e + clearance, t, dh,
                         dh + 8.0 if n_bolts else 0.0, n_bolts, d_bolt)
-    return RotorCup("inner", r_seat, r_back, r_seat + stop * t_m, -(clearance + 1.0), L, 0.0, 2 * r_back)
+    return RotorCup("inner", r_seat, r_back, r_mb + stop * t_m, -(clearance + 1.0), L, 0.0, 2 * r_back)
 
 # %% ../../../nbs/motors/spm_design/09_cad.ipynb #e5e20f45
 def cup_solid(cup: RotorCup) -> Any:

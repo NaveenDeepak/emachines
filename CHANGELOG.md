@@ -13,6 +13,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   carrier screws 5.00 ±0.05 from face C on ACT-130 and from B on ACT-170; rear cover screws 3.75 ±0.05 from the joint
   ring on ACT-170 and from the spigot's end face on ACT-150 (worst-case offset of hole to thread 0.10).
 - **ACT-110:** the rear bearing seat reads H6, as on ACT-170 and in the design.
+- **Rotor cup magnet seat** (`rotor_cup`, new `MAGNET_BOND_LINE` = 0.075 mm): the seat stands the bond line off
+  the magnets' back face (Ø77.95 → Ø78.10 H8 in the example), so the magnets sit at the designed 0.50 mm air gap with
+  their 0.05–0.10 mm bond line under them; the air-gap chain gains the bond line. The magnet is unchanged; the cup's
+  wall is 0.075 mm thinner.
 
 ### Changed
 
