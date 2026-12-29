@@ -15,6 +15,7 @@ from ..drafting.cad import cut_away, as_shape, COLOURS
 from ..motors.spm_design.cad import end_overhang
 from ..motors.spm_design.drawing import motor_info
 from .system import ActuatorDesign
+from .tools import tool_info
 from .assembly import REAR_GAP, MESH_CHECK_POSITIONS, TIGHT_SPOT_RATIO, StackedAssembly, PCB_COLOUR, stacked_assembly, assembly_solids, actuator_info, _spm
 
 # %% auto #0
@@ -74,8 +75,8 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
         AssemblyStep("stator sub-assembly", "Wound stator onto the stator tube",
                      f"Apply retaining compound to the seat and slide the wound stator ({mi.part_number('stator')} with "
                      f"{G.Q} coils) from the front onto the tube, against the collar, the phase leads through the "
-                     f"{cr['leads']['n']} lead holes of the carrier plate. Before the compound sets, centre the stack in the "
-                     "fixture (mandrel expanded in the bearing seat, collet closed on the stator OD) and leave it there until "
+                     f"{cr['leads']['n']} lead holes of the carrier plate. Before the compound sets, centre the stack in the stator "
+                     f"centring fixture {tool_info().part_number('stator_fixture')} (sleeve expanded in the bearing seat, collet closed on the stator OD) and leave it there until "
                      "the compound has cured. No heating.", ("stator stack", "coil "), S1, dz),
         AssemblyStep("stator sub-assembly", "Rear bearing",
                      f"Press the {b['designation']}-2Z from the rear, through the carrier plate and the stator tube, into the "
@@ -91,7 +92,7 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      f"{cl['T_friction']:.0f} N·m of friction torque. The ring bears on the stack only.",
                      ("clamp ring",), S3, 10),
         AssemblyStep("rotor sub-assembly", "Magnets in the rotor cup",
-                     f"Bond the {G.P} magnets into the rotor cup with alternate polarity as the motor set "
+                     f"Bond the {G.P} magnets into the rotor cup with alternate polarity, spaced by the magnet jig {tool_info().part_number('magnet_jig')}, as the motor set "
                      f"{mi.part_number('motor')}; cure.", R1, R1),
         AssemblyStep("rotor sub-assembly", "Rotor cup onto the shaft",
                      f"Slide the cup on from the front, over the sun teeth and the front journal, and press it onto the spigot "
@@ -164,11 +165,11 @@ class StepRenderer:
     """
 
     def __init__(self, a: ActuatorDesign, asm: StackedAssembly | None = None, cut: bool = True,
-                 width: int = 560, height: int = 440, seed: int = 0):
+                 width: int = 560, height: int = 440, seed: int = 0, parts: list | None = None):
         self.asm = asm or stacked_assembly(a)
         self.size = (width, height)
         self.seed = seed
-        parts = assembly_solids(a, self.asm)
+        parts = assembly_solids(a, self.asm) if parts is None else parts
         parts = cut_away(parts) if cut else parts
         pal = {**COLOURS, "pcb": PCB_COLOUR}
         tol = max(2 * self.asm.can["r_out"], self.asm.length) / 400

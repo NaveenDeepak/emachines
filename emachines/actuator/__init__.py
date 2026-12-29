@@ -87,6 +87,23 @@ from emachines.actuator.process import (
     assembly_steps,
     StepRenderer,
 )
+from emachines.actuator.tools import (
+    TOOL_SHEETS,
+    TOOL_TITLES,
+    tool_info,
+    StatorFixture,
+    stator_fixture,
+    fixture_chain,
+    MagnetJig,
+    magnet_jig,
+    tool_solids,
+    tool_clashes,
+    fixture_solids,
+    jig_solid,
+    tool_drawings,
+    render_tools,
+    save_tools,
+)
 
 __all__ = [
     'ARCMIN',
@@ -158,4 +175,19 @@ __all__ = [
     'AssemblyStep',
     'assembly_steps',
     'StepRenderer',
+    'TOOL_SHEETS',
+    'TOOL_TITLES',
+    'tool_info',
+    'StatorFixture',
+    'stator_fixture',
+    'fixture_chain',
+    'MagnetJig',
+    'magnet_jig',
+    'tool_solids',
+    'tool_clashes',
+    'fixture_solids',
+    'jig_solid',
+    'tool_drawings',
+    'render_tools',
+    'save_tools',
 ]
