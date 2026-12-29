@@ -6,6 +6,25 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Bought motor controller in the electronics bay** (`MOTEUS_X1`, `stacked_assembly(controller=...)`): the mjbots
+  moteus-x1 sits on four Ø6 × 3.5 spacers with ISO 7045 M3 × 8 screws in blind holes in the carrier plate, its MA600
+  encoder 1.75 mm from the magnet (about 92 mT). The bay bore is Ø78 for the board's corners; the radial carrier screws
+  tap into the plate and move to 0/90/180/270°, clear of the board's holes. The phase leads come through three Ø4 holes
+  under the pads C, B, A. The rear space grows from 10 to 12 mm (example: Ø89 × 114.0 mm, 2290 g). The rear cover
+  gets a raised land with an insulating gap pad over the MOSFETs and a Ø10 cable exit with a strain-relief grommet at
+  the connector edge; the separate encoder PCB, its M2 screws and shims leave the parts list. New checks cover the
+  board's corners, spacers, screw heads and parts against the bay, the plate and the cover, the screws' thread, the
+  lead holes and the thermal land.
+- **Design review of the controller fit:** the board screws are tapped through the plate (the longest ends 0.2 mm
+  inside it); the rear cover's spigot seats on the carrier's joint ring, and a dispensed insulating thermal gel
+  replaces the pad, with a new stack-up chain for its bond line (0.55 to 1.45 mm worst case); the controller's loss
+  (3 W, estimated) is in the heat path, and the motor housing and stator carrier move to EN AW-6063 T6 (about
+  200 W/(m·K)), so the stator seat stays at 18.8 K against 20 K; the stator's sensor is a 10 kΩ NTC, whose leads come
+  through a Ø3 hole under the board's thermistor header; ACT-170 gives the board holes a position tolerance and
+  dimensions the bay and the joint ring; the encoder magnet is N35SH.
+
 ### Fixed
 
 - PG-150's data table gives the real plate screw count (2), and its tapped-hole callout wraps clear of the table.

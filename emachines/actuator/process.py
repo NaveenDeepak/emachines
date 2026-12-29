@@ -64,7 +64,7 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
     H1 = gear + (H0 if host else ("motor housing", "dowel pins"))
     F1 = S3 + R3
     F2 = H1 + F1
-    F3 = F2 + ("encoder PCB", "rear cover")
+    F3 = F2 + ("controller board", "rear cover")
     dz = (G.L * 1e3 + 2 * end_overhang(m)) + 10
     return [
         AssemblyStep("stator sub-assembly", "Stator carrier",
@@ -142,11 +142,17 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                         "× the mean torque, or a mesh binds: the sun's offset passes only statistically, from the seats, "
                         "the bulkhead spigot and the output bearing, which only the built unit shows." if host else ""),
                      F1, F2, -dz),
-        AssemblyStep("final assembly", "Leads, encoder PCB and rear cover",
-                     f"Connect the phase leads, which come straight through the carrier plate, to the PCB and mount it "
-                     f"behind the plate, the encoder chip {asm.encoder['chip_gap']:g} mm from the magnet; close the "
-                     f"electronics bay with the rear cover and its {rc['screws']} radial screws. Check free rotation, "
-                     "backlash and back-drive torque; run in.", ("encoder PCB", "rear cover"), F3, -15)]
+        AssemblyStep("final assembly", "Leads, motor controller and rear cover",
+                     f"Sleeve the phase leads, which come straight through the carrier plate under the board's pads, and "
+                     f"set the {asm.encoder['board']} on its {cr['pcb_screws']['n']} spacers with the leads through pads "
+                     f"C, B and A; screw it down ({cr['pcb_screws']['text'].split(', ')[-1]}): the {asm.encoder['chip']} "
+                     f"encoder is then {asm.encoder['chip_gap']:g} mm from the magnet. Solder the leads from the rear "
+                     f"and the power pair to V+ and V−, plug the thermistor's leads (through their own hole) into its "
+                     f"header and the CAN lead into its socket; run the power pair round the board's +x side, tie the "
+                     f"bundle to the carrier and lead it through the grommet. Dispense the thermal gel on the cover's "
+                     f"land and close the electronics bay with "
+                     f"the rear cover and its {rc['screws']} radial screws. Check free rotation, backlash and back-drive "
+                     "torque; run in.", ("controller board", "rear cover"), F3, -15)]
 
 # %% ../../nbs/actuator/07_assembly_process.ipynb #55ac0c15
 class StepRenderer:

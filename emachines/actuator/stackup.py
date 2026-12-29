@@ -15,7 +15,7 @@ from ..gears.components import Check
 from ..gears.manufacturing import iso286_limits, iso1328_tolerances
 from ..gears.drawing import _stack
 from .system import ActuatorDesign
-from .assembly import MESH_CHECK_POSITIONS, sun_offset_limit, StackedAssembly, stacked_assembly, actuator_info, _title_line, _spm, _section, SECTION_PARTS
+from .assembly import MESH_CHECK_POSITIONS, THERMAL_PAD, sun_offset_limit, StackedAssembly, stacked_assembly, actuator_info, _title_line, _spm, _section, SECTION_PARTS
 
 # %% auto #0
 __all__ = ['RADIAL_RSS', 'BEARING_608', 'BEARING_DATA', 'Link', 'Chain', 'StackUp', 'stackup', 'chain_markdown',
@@ -391,11 +391,18 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
     standoff = (z_pf - tp) - pcb["z"][1]
     chip = Chain("encoder magnet to chip (air gap)", to_shaft(z_se, "rear end", tol=0.05) + (
         Link("magnet proud of the shaft end", "ACT-120", 1.0, 0.10, -0.10, -1, at=(z_se - 1.0, z_se, asm.encoder["magnet"]["d"] / 2)),
-        Link("plate front face to B", "ACT-170", z_pf - zB, 0.05, -0.05, -1, at=(zB, z_pf, c["r_in"] - 2.0)),
-        Link("plate thickness", "ACT-170", tp, 0.05, -0.05, at=(z_pf - tp, z_pf, cr["r_bay"] - 2.0)),
-        Link("PCB standoff from the plate", "PCB mounting", standoff, 0.10, -0.10, at=(pcb["z"][1], z_pf - tp, pcb["r"] - 3.0)),
+        Link("joint ring (rear cover seat) to B", "ACT-170", cr["joint"], 0.05, -0.05,
+             at=(zB - cr["joint"], zB, cr["r_bay"] - 1.0)),
+        Link("joint ring to the plate's rear face (board seat)", "ACT-170", (z_pf - tp) - (zB - cr["joint"]), 0.05, -0.05, -1,
+             at=(zB - cr["joint"], z_pf - tp, cr["r_bay"] - 2.0)),
+        Link("board spacers (board standoff from the plate)", "board spacers", standoff, 0.10, -0.10,
+             at=(pcb["z"][1], z_pf - tp, pcb["r"] - 3.0)),
+        Link(f"encoder chip ({asm.encoder.get('chip', 'chip')}) face above the board", "controller data",
+             asm.encoder.get("chip_z", pcb["z"][1]) - pcb["z"][1], 0.05, -0.05, -1,
+             at=(pcb["z"][1], asm.encoder.get("chip_z", pcb["z"][1]), 1.5)),
     ), lower=0.5, upper=2.5, purpose="the encoder chip reads the magnet's field reliably between about 0.5 and 2.5 mm "
-                                     "(check the chip's data sheet)")
+                                     "(MA600: 10 to over 100 mT; a Ø6 × 2.5 N35SH magnet gives about 130 mT at 1 mm and "
+                                     "64 mT at 2.5 mm)")
     # sun to carrier: the sun runs in the motor's bearings (input bearing in the bulkhead, rear bearing in the carrier
     # web) and overhangs the input bearing; the carrier runs in the output bearing in the gear housing. Their offset
     # tightens one sun–planet mesh. An offset at a bearing moves the sun by the lever of its overhang: × (1 + k) at the
@@ -446,7 +453,28 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
                  f"{sun_lim:.4f} mm, or a mesh binds. Judged on the statistical sum: the worst case is over the limit, "
                  f"so the meshes are checked at assembly, with the motor in: backlash and turning torque at "
                  f"{MESH_CHECK_POSITIONS} output positions over one turn, no tight spot"))
-    return StackUp((align, eccentricity, gap, protr, seat, rgap, centre, flange, heads, rcup, chip, sun), span, lam)
+    # thermal gel between the controller's MOSFETs and the rear cover's land: the cover seats on the carrier's joint
+    # ring, the board stands on its spacers from the plate
+    ld = asm.rear_cover.get("land")
+    chains = [align, eccentricity, gap, protr, seat, rgap, centre, flange, heads, rcup, chip, sun]
+    if ld:
+        z_s = cr["z_face"] - cr["joint"]               # the cover's seat on the joint ring
+        fet = asm.encoder["pcb"]["z"][0] - ld["z"][1] - THERMAL_PAD   # MOSFET height on the board
+        r_l = ld["y"][0]
+        chains.append(Chain("thermal gel bond line, MOSFETs to the rear cover's land", (
+            Link("cover: land face below its seat (spigot end face)", "ACT-150", z_s - ld["z"][1], 0.05, -0.05,
+                 at=(ld["z"][1], z_s, r_l)),
+            Link("carrier: joint ring (cover seat) to the plate's rear face", "ACT-170", (z_pf - tp) - z_s, 0.05, -0.05,
+                 at=(z_s, z_pf - tp, cr["r_bay"] - 1.0)),
+            Link("board spacers (board standoff from the plate)", "board spacers", standoff, 0.10, -0.10, -1,
+                 at=(pcb["z"][1], z_pf - tp, pcb["r"] - 3.0)),
+            Link(f"board thickness ({asm.encoder.get('board', 'board')})", "controller data", pcb["t"], 0.15, -0.15, -1,
+                 at=(pcb["z"][0], pcb["z"][1], r_l + 2.0)),
+            Link("MOSFET height on the board", "controller data", fet, 0.10, -0.10, -1,
+                 at=(pcb["z"][0] - fet, pcb["z"][0], r_l + 1.0)),
+        ), lower=0.5, upper=1.5, purpose="the dispensed gel must stay thick enough to insulate the live MOSFET tops "
+                                         "(≥ 0.5) and thin enough to carry the controller's heat to the cover (≤ 1.5)"))
+    return StackUp(tuple(chains), span, lam)
 
 # %% ../../nbs/actuator/06_stackup.ipynb #fd45d887
 def chain_markdown(c: Chain) -> str:
