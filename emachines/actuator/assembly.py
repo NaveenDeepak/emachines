@@ -708,8 +708,8 @@ def part_solid(a: ActuatorDesign, part: str, asm: StackedAssembly | None = None)
         ld = cr["leads"]
         for x_, y_ in ld["xy"]:                        # under the board's phase pads
             body = body.cut(cyl(ld["d"] / 2, cr["plate"][0] - 1, cr["plate"][1] + 1, (x_, y_)))
-        sx, sy = cr["sensor"]["xy"]                    # the thermistor's leads
-        body = body.cut(cyl(cr["sensor"]["d"] / 2, cr["plate"][0] - 1, cr["plate"][1] + 1, (sx, sy)))
+        sx, sy = cr["sensor"]["xy"]                    # the thermistor's leads, in the board's coordinates seen from the rear
+        body = body.cut(cyl(cr["sensor"]["d"] / 2, cr["plate"][0] - 1, cr["plate"][1] + 1, (-sx, sy)))   # x runs the other way here
         ps = cr["pcb_screws"]                          # holes for the board, tapped through the plate
         body = body.cut(ring_of_holes(1.25, 2 * ps["r"], ps["n"], cr["plate"][0] - 1, cr["plate"][1] + 1, ps["angle"]))
         b, gx = asm.bearing, asm.bearing["groove_housing_x"]   # groove for the rear bearing's DIN 472 ring
@@ -956,7 +956,7 @@ def stator_parts(a: ActuatorDesign, asm: StackedAssembly | None = None, info: Dr
     b, t, cl, cr = asm.bearing, asm.tube, asm.clamp, asm.carrier
     return _rows([
         ("Stator carrier", 1, f"{pn('stator_carrier')}: spigot Ø{2 * asm.can['r_in']:g} {cr['fit_class']}, stator seat "
-                              f"Ø{2 * t['r_out']:.2f} {t['seat_fit']}, bearing seat Ø{b['D']:g} H7", "EN AW-6063 T6, anodised"),
+                              f"Ø{2 * t['r_out']:.2f} {t['seat_fit']}, bearing seat Ø{b['D']:g} {b['housing_fit']}", "EN AW-6063 T6, anodised"),
         ("Wound stator", 1, f"stator core {mi.part_number('stator')} with {G.Q} tooth coils {mi.part_number('winding')}",
          "see the motor set"),
         ("Clamp ring", 1, f"{pn('clamp_ring')}: Ø{2 * cl['r_out']:g}/Ø{2 * cl['r_in']:g} × {cl['t']:g}, {cl['screws']} × "
@@ -1358,7 +1358,7 @@ def stator_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stac
                                           f"{t['clearance'][1]:.3f}), retaining compound, clamped"),
             ("Stator centring", f"fixture: mandrel in the bearing seat, collet on the stator OD, "
                                 f"{t['fixture']['mandrel_TIR'] + t['fixture']['TIR']:g} TIR"),
-            ("Rear bearing / seat", f"{b['designation']} outer ring / Ø{b['D']:g} H7"),
+            ("Rear bearing / seat", f"{b['designation']} outer ring / Ø{b['D']:g} {b['housing_fit']}"),
             ("Carrier spigot / can bore", f"Ø{2 * asm.can['r_in']:g} {cr['fit_class']} / H7, {cr['screws']} radial M3"),
             ("Phase leads", cr["leads"]["text"]),
             ("Clamp screws", f"{cl['screws']} × ISO 10642 {cl['screw']} × {cl['screw_len']:g}, {cl['torque']:g} N·m, thread locker"),

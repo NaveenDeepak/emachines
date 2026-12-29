@@ -296,6 +296,11 @@ def carrier_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
     zJ = zB - cr["joint"]
     axial(sh, X(zJ), [(X(zB), f"{cr['joint']:g} ±0.05"), (X(cr["plate"][0]), f"{cr['plate'][0] - zJ:.2f} ±0.05")],
           Y(2.0), -5.0)                                # low in the bay, under the diameters' labels
+    # the radial holes' positions from B, in the bay above the joint ring's group: the carrier screws' threads and the rear cover screws' holes
+    axial(sh, X(zB), [(X(cr["screw_z"]), f"{abs(cr['screw_z'] - zB):.2f} ±0.1"),
+                      (X(rc["screw_z"]), f"{abs(rc['screw_z'] - zB):.2f} ±0.1")], Y(13.0), -5.0)
+    sh.char(f"carrier screw threads (M3) from B: {abs(cr['screw_z'] - zB):.2f} ±0.1", "height gauge")
+    sh.char(f"rear cover screw holes (Ø3.4) from B: {abs(rc['screw_z'] - zB):.2f} ±0.1", "height gauge")
     sh.char(f"joint ring (rear cover seat) to B: {cr['joint']:g} ±0.05", "height gauge")
     sh.char(f"plate rear face (board seat) to the joint ring: {cr['plate'][0] - zJ:.2f} ±0.05", "height gauge")
     sh.char(f"collar face to B: {zc - zB:.2f} ±0.02", "height gauge")
