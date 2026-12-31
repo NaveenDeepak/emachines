@@ -47,7 +47,8 @@ _NOTE_ITEMS = ("Material", "Heat treatment", "Hardness", "Hardening depth", "Fla
 
 
 _GLUE_STEPS = ("degrease the ring's outside and the seat bore, coat both thinly with the compound, keep it off the "
-               "teeth, press the ring in and let it cure 24 h before loading")
+               "teeth, press the ring in, wipe the surplus out of the seat bore beyond the ring (a mating spigot or its O-ring sits there) "
+               "and let it cure 24 h before loading")
 
 
 def _ob_name(ob: dict) -> str:

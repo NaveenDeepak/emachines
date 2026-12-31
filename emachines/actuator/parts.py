@@ -183,7 +183,9 @@ def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
         og = w.get("oring")
         if og:
             calls.append(((X(sum(og["z"]) / 2), Y(og["groove_d"] / 2)), f"O-ring groove Ø{og['groove_d']:g} {og['groove_fit']} × "
-                          f"{og['w']:g} +0.1/0, {og['z'][0] - w['z1']:g} from B; edges R0.1, Ra 1.6 (O-ring {og['d']:g} × {og['cs']:g})"))
+                          f"{og['w']:g} +0.1/0, {og['z'][0] - w['z1']:g} from B; edges R0.1, Ra 1.6 (O-ring {og['d']:g} × {og['cs']:g});\n"
+                          f"outer lip Ø{2 * og['lip'][3]:g} (as the spigot) × Ø{2 * og['lip'][2]:g}, {og['lip'][1] - w['spigot'][1]:g} beyond the "
+                          f"spigot face ({og['lip'][1] - w['z1']:g} ±0.05 from B)"))
             sh.char(f"O-ring groove Ø{og['groove_d']:g} {og['groove_fit']}", "micrometer")
     for k, (p, text) in enumerate(calls):
         sh.leader(p, (X(z_lo) - 4, yl - 7 * k), text, ha="left", char=True)
