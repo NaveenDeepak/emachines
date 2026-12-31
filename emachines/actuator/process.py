@@ -112,10 +112,13 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      f"{h.lubricant['spec']} into the ring's teeth and round the planets, turning the output a few full turns between portions so each mesh "
                      "takes some (an NLGI 0 grease does not flow back on its own); "
                      "keep the bulkhead's spigot bore clean. "
+                     + (f"Roll the O-ring {w['oring']['d']:g} × {w['oring']['cs']:g} into the spigot's groove without twisting it and "
+                        "wipe a thin film of the gear grease over it; check the ring seat bore's lead-in is free of burrs. "
+                        if w.get("oring") else "") +
                      f"Offer the bulkhead's spigot Ø{2 * w['spigot'][2]:g} {h.cover['spigot_fit']} into the gear unit's ring seat bore and fit the "
                      f"{w['screws']} cover screws ISO 4762 {w['screw']} × {w['screw_len']:g} down the can from the rotor side, crosswise. "
                      "Spread a thin layer of thermal compound over the whole of face B first, round each screw hole: it is the heat path, "
-                     "and it seals the joint so the grease stays in the gear unit. The spigot locates the gear unit; no dowel pins.", H0, H1, -20),
+                     "and a second seal round the screw holes. The spigot locates the gear unit; no dowel pins.", H0, H1, -20),
     ] if host else [
         AssemblyStep("final assembly", "Motor housing onto the gear unit",
                      f"Fit the motor housing {info.part_number('motor_housing')} to the gear unit's cover with the "
