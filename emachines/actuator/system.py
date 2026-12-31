@@ -13,7 +13,7 @@ from ..gears.housing import output_load_rating
 from .interface import MotorCharacteristic, GearboxCharacteristic, DutyCycle, ARCMIN
 
 # %% auto #0
-__all__ = ['ACTUATOR_GEAR_OPTIONS', 'StackedLayout', 'ActuatorRequirements', 'ActuatorDesign', 'evaluate_actuator']
+__all__ = ['ACTUATOR_GEAR_OPTIONS', 'GREASE_DRAG', 'StackedLayout', 'ActuatorRequirements', 'ActuatorDesign', 'evaluate_actuator']
 
 # %% ../../nbs/actuator/02_system.ipynb #51e97e96
 ACTUATOR_GEAR_OPTIONS = {"hub_joint": "integral", "carrier": "single",
@@ -161,6 +161,9 @@ class ActuatorRequirements:
                                      life_h=self.life_h, **opts)
 
 # %% ../../nbs/actuator/02_system.ipynb #27edef2f
+GREASE_DRAG = 0.05   # estimated drag of an NLGI 0 gear grease and the bearing seals [N·m at the motor], until measured
+
+
 @dataclass
 class ActuatorDesign:
     "A motor and a gearbox in a layout, with the actuator figures at the output and the checks."
@@ -218,6 +221,15 @@ class ActuatorDesign:
     def T_rated(self) -> float:
         "Continuous output torque [N·m]: the lower of motor (net of its losses) and gearbox."
         return min(self.motor_net_torque * self.ratio * self.gearbox.eta, self.gearbox.T_rated)
+
+    def T_rated_with_drag(self, drag: float = GREASE_DRAG) -> float:
+        """
+        Continuous output torque [N·m] with a load-independent drag `drag` [N·m at the motor] for grease churning and
+        the bearing seals, where the gearbox model carries none: an upper estimate until the drag is measured on a
+        built unit (its no-load turning torque); the gearbox's own drag replaces it once set.
+        """
+        d = 0.0 if self.gearbox.drag_torque_in > 0 else drag
+        return min((self.motor_net_torque - d) * self.ratio * self.gearbox.eta, self.gearbox.T_rated)
 
     def heat(self, torque: float | None = None) -> float:
         "Heat [W] in the stator at output torque `torque` (default the required continuous torque) and rated speed."
@@ -287,6 +299,9 @@ class ActuatorDesign:
         return [
             ("Reduction ratio", f"{self.ratio:.3f}", f"{g.sun.z}/{g.planet.z}/{g.ring.z} ×{g.n_planets}, m {g.sun.m:g}"),
             ("Rated output torque", f"{self.T_rated:.2f}", f"N·m ({lim['rated']} limited)"),
+            *([("Rated output torque with grease and seal drag", f"{self.T_rated_with_drag():.2f}",
+                f"N·m, provisional (estimated {GREASE_DRAG:g} N·m drag at the motor) until measured on the prototype")]
+              if self.gearbox.drag_torque_in == 0 else []),
             ("Peak output torque", f"{self.T_peak:.2f}", f"N·m ({lim['peak']} limited)"),
             *([("Controller current limit", f"{self.current_limit:.1f}",
                 f"A (the motor alone could give {self.motor.T_peak * self.ratio * self.gearbox.eta:.1f} N·m)")]

@@ -947,8 +947,15 @@ def actuator_parts(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
         + ([("Dowel pin", w["pins"]["n"], f"{w['pins']['type']}; {w['pins']['holes']}, on Ø{w['pins']['pcd']:g}",
              "steel, hardened, ISO 8734 type A")] if w["pins"] else [])
         + [("Thermal compound", 1, "thin layer on face B of the stator carrier and on its spigot in the can bore (the "
-                                   "heat path from the stator to the gear unit); about 0.5 g", "non-curing silicone paste, "
-                                   "≥ 1 W/(m·K), e.g. Arctic MX-4")])
+                                   "heat path from the stator to the gear unit)" + ("; over the whole of the bulkhead's face on "
+                                   "the gear unit, round its screw holes (heat path and grease seal); about 1 g" if w.get("host")
+                                   else "; about 0.5 g"), "non-curing silicone paste, "
+                                   "≥ 1 W/(m·K), e.g. Arctic MX-4")]
+        + ([("Gear grease", 1, f"{a.gearbox.housing.lubricant['text']}: the gear unit set's lubricant, filled at this "
+                               "assembly, all of it on the ring teeth and round the planets before the bulkhead goes on; "
+                               "a thin film (≤ 0.5 cm³) on the sun teeth",
+             "synthetic base, EP, NLGI 0, e.g. a gear grease for sealed-for-life units")]
+           if w.get("host") and a.gearbox.housing.lubricant else []))
 
 
 def stator_parts(a: ActuatorDesign, asm: StackedAssembly | None = None, info: DrawingInfo | None = None,
@@ -1256,6 +1263,7 @@ def actuator_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: St
     b, cl = asm.bearing, asm.clamp
     th = asm.thermal
     host = bool(asm.wall.get("host"))
+    it = {p: n for n, p, *_ in items}                  # item numbers from the parts list
     lines = [f"Stacked layout: outer-rotor SPM motor {G.Q}s/{G.P}p behind a single-stage planetary, i {g.ratio:.3f}, the "
              "rotor cup's closed end towards the gear unit and its open side towards the controller. "
              f"Sub-assemblies: gear unit {gi.part_number('assembly')}, stator {info.part_number('stator_assembly')}, "
@@ -1267,17 +1275,18 @@ def actuator_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: St
              f"{a.motor.T_peak:.1f} N·m) and bonded on the tube; the stack stands {asm.tube['stack_proud']:g} mm beyond the "
              "tube end so the ring always bears on it.",
              f"Motor shaft: the sun pinion is cut on it; the rear bearing {b['designation']}-2Z in the carrier's web locates "
-             f"its rear end (inner ring between the land and item 5, outer ring floating, pushed forward by a wave spring "
+             f"its rear end (inner ring between the land and item {it['Retaining ring, shaft']}, outer ring floating, pushed forward by a wave spring "
              f"behind {b['ring_housing']}); the spring preloads it and the input bearing, which locates the shaft. "
              + ("The bulkhead's spigot centres the gear unit; the input bearing seat and the spigot are turned with the can "
                 "bore in one clamping. " if host else
-                "The motor housing is pinned to the gear unit's cover (item 11): drill and ream the pin holes through the "
+                f"The motor housing is pinned to the gear unit's cover (item {it.get('Dowel pin', '–')}): drill and ream the pin holes through the "
                 "wall into the cover with the housing's bore and the cover bearing seat on a mandrel. ")
              + f"The carrier pilots in the can bore ({asm.carrier['fit']}) and bears on the can's rear face.",
-             f"Assembly: see the assembly sequence. Motor housing to the gear unit with items 7 at "
+             f"Assembly: see the assembly sequence. Motor housing to the gear unit with items {it['Cover screw']} at "
              f"{h.fasteners['cover_screws'].split(', ')[-1]}" + ("" if host else " and the dowel pins") + "; rotor into the "
-             "stator sub-assembly in a fixture (magnet pull), item 5 from the rear; motor into the housing from the rear, "
-             "sun into the planets, items 8; motor controller on its spacers, the phase leads soldered into its pads; thermal gel on the cover's land; rear cover with items 9." + (
+             f"stator sub-assembly in a fixture (magnet pull), item {it['Retaining ring, shaft']} from the rear; motor into the "
+             f"housing from the rear, sun into the planets, items {it['Carrier screw']}; motor controller on its spacers, the "
+             f"phase leads soldered into its pads; thermal gel on the cover's land; rear cover with items {it['Rear cover screw']}." + (
                  f" With the motor in, check the sun–planet meshes at {MESH_CHECK_POSITIONS} output positions over one "
                  f"turn: backlash at each, turning torque at none over {TIGHT_SPOT_RATIO:g} × the mean (the sun's "
                  "offset passes only statistically)." if host else ""),

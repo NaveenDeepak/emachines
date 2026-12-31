@@ -50,6 +50,11 @@ _GLUE_STEPS = ("degrease the ring's outside and the seat bore, coat both thinly 
                "teeth, press the ring in and let it cure 24 h before loading")
 
 
+def _ob_name(ob: dict) -> str:
+    "The output bearing as it must be ordered: a crossed-roller bearing in its sealed (UU) version, which keeps the gear grease in."
+    return f"{ob['designation']}UUC0 (sealed both sides, clearance C0)" if "crossed roller" in str(ob.get("type", "")) else str(ob["designation"])
+
+
 def _gear_table(sh: _Sheet, rows, face: str | None = None, extra: Sequence[tuple[str, str, str]] = ()):
     rows = [(r.item, r.symbol, face if (face and r.item == "Face width") else r.value)
             for r in rows if r.item not in _NOTE_ITEMS] + list(extra)
@@ -814,7 +819,7 @@ def carrier_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Hous
                            f"boss R{c.carrier['pockets']['r_boss']:g} round each pin, arms {c.carrier['pockets']['arm_w']:g} wide to "
                            f"the hub Ø{2 * c.carrier['pockets']['r_hub']:g}; R1 in the corners"),)
               if "pockets" in c.carrier else ()),
-            *((("Output bearing", f"{ob['designation']} crossed roller on Ø{ob['d']:g} {ob['hub_fit']} (datum A), against the "
+            *((("Output bearing", f"{_ob_name(ob)} crossed roller on Ø{ob['d']:g} {ob['hub_fit']} (datum A), against the "
                                 f"step Ø{ob['hub_shoulder_d']:g}; clamped by the output plate {info.part_number('flange')}"),
                ("Output", f"{o['bolts']} × {o['thread']}-6H for the output bolts and {o['plate_screws']} × {o['thread']}-6H for the plate screws "
                           f"on Ø{o['bolt_circle']:g}; bore Ø{o['ext_bore']:g} (the pin holes stay open)"))
@@ -1242,7 +1247,8 @@ def assembly_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Hou
               f"Fits: ring/housing {'H7/h7' if c.ring_mount['bolts'] else 'H7/s6'}; output bearings k5 (hub) / H7 (housing); "
               f"seals H8 bore, h11 counterface; cover spigot H7/{h.cover.get('spigot_fit', 'g6')}."),
              f"Fasteners: {h.fasteners['cover_screws']}" + (f"; {h.fasteners['flange_bolts']}." if h.fasteners["flange_bolts"] else "."),
-             f"Lubrication: {h.lubricant['text']}.",
+             f"Lubrication: {h.lubricant['text']}" + ("; pack the planet bearings with the same grease before the planets go "
+                                                      "on their pins" if "grease" in h.lubricant["text"] else "") + ".",
              f"Output: {h.output['text']}."]
     if h.cover["motor"]:
         lines.append(f"Input: {h.cover['motor']}.")
@@ -1569,7 +1575,7 @@ def _housing_face_drawing(d: PlanetaryDesign, info: DrawingInfo, h: HousingDesig
     sh.text(ex, ey - H["D"] / 2 * ev - 8, f"Output end view  {_scale_text(ev)}", size=3.0, ha="center")
     mat = d.req.part_material("housing")
     rows = [("Ring seat", _lim(ring_od, "H7") + f" for the ring {'s6' if not c.ring_mount['bolts'] else 'h7'} ({info.part_number('ring')})"),
-            ("Bearing seat", f"{_lim(ob['D'], ob['housing_fit'])} × {ob['B']:g} for the {ob['designation']} outer ring"),
+            ("Bearing seat", f"{_lim(ob['D'], ob['housing_fit'])} × {ob['B']:g} for the {_ob_name(ob)} outer ring"),
             ("Bearing shoulder", f"Ø{ob['housing_shoulder_d']:g}: holds the outer ring only (≥ D_h min {ob['Dh_min']:g}), clears the carrier"),
             ("Retainer seat", f"output end face, {rt['tapped']} ({info.part_number('retainer')})"),
             *((("Mounting", f"{H['mount']['n']} × {H['mount']['thread']}-6H ↧{H['mount']['depth']:g} (drill ↧{H['mount']['drill']:g}) "
@@ -1648,7 +1654,7 @@ def _plate_drawing(d: PlanetaryDesign, info: DrawingInfo, h: HousingDesign) -> F
                 [(["flatness", "0.005"], "face B (clamps the inner ring)"),
                  (["parallelism", "0.010", "B"], "output face"), (["coaxiality", "Ø0.010", "B"], "pilot bore")])
     sh.text((X(o["x0"]) + X(o["x1"])) / 2, y - 2, "Section A–A", size=3.0, ha="center")
-    rows = [("Outside diameter", f"Ø{o['D_f']:g} h11, clamps the inner ring of the {ob['designation']} (≤ d_s max {ob['ds_max']:g})"),
+    rows = [("Outside diameter", f"Ø{o['D_f']:g} h11, clamps the inner ring of the {_ob_name(ob)} (≤ d_s max {ob['ds_max']:g})"),
             ("Thickness", f"{tf:g} mm; output face {o['x1'] - h.housing['x_end'] - (h.retainer['t'] if h.retainer else 0):g} mm proud of the retainer"),
             ("Pilot", f"{_lim(o['pilot_d'], o['pilot_fit'])} through (datum A), for the customer's spigot"),
             ("Output bolts", f"{o['bolts']} × Ø{dh:g} on Ø{o['bolt_circle']:g}: {o['thread']}-{o.get('grade', '8.8')} into the carrier at "
@@ -1719,7 +1725,7 @@ def retainer_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Hou
         sh.circle(p, dh / 2 * ev); sh.circle(p, csk / 2 * ev, lw=_THIN)
     sh.text(ex, ey - rt["D"] / 2 * ev - 8, f"Outside view  {_scale_text(ev)}", size=3.0, ha="center")
     mat = d.req.part_material("cover")
-    rows = [("Function", f"clamps the outer ring of the {ob['designation']} against the housing shoulder"),
+    rows = [("Function", f"clamps the outer ring of the {_ob_name(ob)} against the housing shoulder"),
             ("Land", f"Ø{rt['land_d']:g} … Ø{rt['D']:g}, {rt['land_t']:g} deep: touches the outer ring only"),
             ("Lip", f"Ø{rt['lip_d']:g} H9 round the output plate Ø{o['D_f']:g}: 0.5 mm labyrinth"),
             ("Screws", h.fasteners["retainer_screws"] + f" into the housing ({info.part_number('housing')})"),
@@ -1729,7 +1735,10 @@ def retainer_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Hou
                 "Turn face B, the lip bore and the outer face in one clamping; face B flat to 0.010.",
                 f"Assembly: after the output plate is fitted, place the retainer on the outer ring and tighten the "
                 f"{rt['screws']} screws crosswise in two passes; the housing seat depth is 0.02–0.05 below B, so the land "
-                "clamps the outer ring before the retainer touches the housing.",
+                "clamps the outer ring before the retainer touches the housing. Fill that gap to keep the grease in: a thin "
+                f"bead of flexible anaerobic flange sealant (e.g. Loctite 5188) on face B outside Ø{h.out_bearing['D']:g}, "
+                "clear of the bearing, and round every screw hole; anodised faces cure slowly, so wet both faces with "
+                "activator (e.g. Loctite SF 7649) first, or confirm the cure with the maker.",
                 "Anodize to ISO 7599, AA10, after machining."] + inspection_notes(d, "retainer"), info)
     _title(sh, "Bearing retainer", d, s, info, "retainer", mat.name + ", " + mat.standard, part_mass(d, h, "retainer"))
     setattr(sh.fig, "fai", sh.chars)

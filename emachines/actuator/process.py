@@ -14,7 +14,7 @@ from ..drafting.sheet import DrawingInfo
 from ..drafting.cad import cut_away, as_shape, COLOURS
 from ..motors.spm_design.cad import end_overhang
 from ..motors.spm_design.drawing import motor_info
-from .system import ActuatorDesign
+from .system import ActuatorDesign, GREASE_DRAG
 from .assembly import REAR_GAP, MESH_CHECK_POSITIONS, TIGHT_SPOT_RATIO, StackedAssembly, PCB_COLOUR, stacked_assembly, assembly_solids, actuator_info, _spm
 
 # %% auto #0
@@ -108,9 +108,14 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      f"{(h.in_bearing or {})['housing_fit']} seat is open to the motor side; the outer ring slides into it when the "
                      "motor goes in, up to the shoulder on the gear side.", ("input ",), H0, -15),
         AssemblyStep("final assembly", "Motor housing onto the gear unit",
+                     f"Grease the gear unit while its motor side is open: work all of the {h.lubricant['fill_cm3']:g} cm³ of "
+                     f"{h.lubricant['spec']} into the ring's teeth and round the planets, turning the output a few full turns between portions so each mesh "
+                     "takes some (an NLGI 0 grease does not flow back on its own); "
+                     "keep the bulkhead's spigot bore clean. "
                      f"Offer the bulkhead's spigot Ø{2 * w['spigot'][2]:g} {h.cover['spigot_fit']} into the gear unit's ring seat bore and fit the "
                      f"{w['screws']} cover screws ISO 4762 {w['screw']} × {w['screw_len']:g} down the can from the rotor side, crosswise. "
-                     "Spread a thin layer of thermal compound on face B first (the heat path). The spigot locates the gear unit; no dowel pins.", H0, H1, -20),
+                     "Spread a thin layer of thermal compound over the whole of face B first, round each screw hole: it is the heat path, "
+                     "and it seals the joint so the grease stays in the gear unit. The spigot locates the gear unit; no dowel pins.", H0, H1, -20),
     ] if host else [
         AssemblyStep("final assembly", "Motor housing onto the gear unit",
                      f"Fit the motor housing {info.part_number('motor_housing')} to the gear unit's cover with the "
@@ -127,7 +132,8 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      f"{b['ring_shaft']} on the shaft from the rear. The shaft now turns freely.",
                      R3, F1, dz),
         AssemblyStep("final assembly", "Motor into the housing",
-                     "Offer the motor to the housing from the rear: "
+                     ("Wipe a thin film of the same grease (at most 0.5 cm³) on the sun teeth. " if host else "")
+                     + "Offer the motor to the housing from the rear: "
                      + ("the input bearing on the front journal slides into the bulkhead's seat (no press) and the sun teeth, "
                         "through the shoulder's bore, mesh with the planets (turn the output slightly), until the input "
                         f"bearing's outer ring meets the gear-side shoulder; the wave spring then lifts the rear outer ring "
@@ -152,7 +158,14 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      f"bundle to the carrier and lead it through the grommet. Dispense the thermal gel on the cover's "
                      f"land and close the electronics bay with "
                      f"the rear cover and its {rc['screws']} radial screws. Check free rotation, backlash and back-drive "
-                     "torque; run in.", ("controller board", "rear cover"), F3, -15)]
+                     "torque; run in."
+                     + (f" Then run the unit warm at {a.n_motor:.0f} rpm at the motor, no load, and read the torque from the "
+                        f"controller's current: what exceeds the motor's own loss ({a.motor.loss_torque(a.n_motor):.3f} N·m at "
+                        "that speed, its drag and iron loss) is the drag of the grease and the seals, which sets the "
+                        f"continuous rating (estimated {GREASE_DRAG:g} N·m). After the warm run, check the bulkhead joint and the "
+                        "retainer for grease seeping out (the thermal compound on the bulkhead face is not a rated sealant): "
+                        "wipe both joints clean, run 30 min warm and look again." if asm.wall.get("host") else ""),
+                     ("controller board", "rear cover"), F3, -15)]
 
 # %% ../../nbs/actuator/07_assembly_process.ipynb #55ac0c15
 class StepRenderer:
