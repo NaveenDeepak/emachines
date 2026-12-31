@@ -26,6 +26,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   planet pins' retaining compound (kept off the raceway); the output bearing is RB2508UUC0 everywhere.
   The sun offset chain takes the C0 clearance as 0 to +0.015 mm (was ≤ 0.010).
 
+### Fixed
+- **Stator carrier CAD:** the thermistor lead hole was cut mirrored (x +16.5 in the assembly frame); it is now under the
+  board's thermistor header (x +16.5 seen from the rear, −16.5 in the CAD), as ACT-170 shows. A test checks it.
+- **Radial screw positions** are dimensioned from the faces their mating parts seat on, with inspection entries:
+  carrier screws 5.00 ±0.05 from face C on ACT-130 and from B on ACT-170; rear cover screws 3.75 ±0.05 from the joint
+  ring on ACT-170 and from the spigot's end face on ACT-150 (worst-case offset of hole to thread 0.10).
+- **ACT-110:** the rear bearing seat reads H6, as on ACT-170 and in the design.
+- **Magnet bond line** (new `MAGNET_BOND_LINE` = 0.075 mm, 0.05–0.10): it is non-magnetic, so it counts as part of
+  the motor model's 0.50 mm gap; the mechanical gap between the magnets and the teeth is 0.425 mm. The air-gap chain
+  gains the bond line (0.325 mm worst case against the 0.25 limit) and the assembly and stator sheets state both gaps.
+  The rotor cup's seat and the magnets are unchanged.
+- **Motor shaft (ACT-140):** the rear journal is k5 only under the rear bearing and its ring; behind it (new
+  `REAR_RELIEF`) it is Ø10 −0.05/−0.15, so the inner ring slides on instead of being pressed over 29 mm.
+
 ### Changed
 
 - **Bought motor controller in the electronics bay** (`MOTEUS_X1`, `stacked_assembly(controller=...)`): the mjbots

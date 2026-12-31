@@ -16,8 +16,8 @@ from ...mec.motor import SPMGeometry
 from .motor import SPMMotor
 
 # %% auto #0
-__all__ = ['lamination_outline', 'magnet_outline', 'end_overhang', 'coil_solid', 'RotorCup', 'rotor_cup', 'cup_solid',
-           'motor_solids', 'motor_assembly', 'save_step', 'render_motor']
+__all__ = ['MAGNET_BOND_LINE', 'lamination_outline', 'magnet_outline', 'end_overhang', 'coil_solid', 'RotorCup', 'rotor_cup',
+           'cup_solid', 'motor_solids', 'motor_assembly', 'save_step', 'render_motor']
 
 # %% ../../../nbs/motors/spm_design/09_cad.ipynb #0b9d0b21
 def _xy(r, a) -> np.ndarray:
@@ -135,6 +135,8 @@ class RotorCup:
         return sum(math.pi * rho * (z1 - z0) * (ro ** 4 - ri ** 4) / 2 for z0, z1, ri, ro in self.segments()) * 1e-6
 
 # %% ../../../nbs/motors/spm_design/09_cad.ipynb #a738cddb
+MAGNET_BOND_LINE = 0.075   # nominal adhesive bond line under the magnets [mm] (0.05–0.10), inside the magnetic gap g
+
 def rotor_cup(m: SPMMotor, t_end: float | None = None, d_hub: float | None = None, n_bolts: int = 6,
               d_bolt: float = 3.4, clearance: float = 1.0, stop: float = 0.5) -> RotorCup:
     """
@@ -143,7 +145,9 @@ def rotor_cup(m: SPMMotor, t_end: float | None = None, d_hub: float | None = Non
     2.5 mm and 1.5 back-iron thicknesses) with a hub bore `d_hub` (default half the stator bore) and `n_bolts`
     holes of `d_bolt` on a circle 8 mm outside the hub bore. Inner rotor: a sleeve from the shaft bore to the magnet
     seat over the stack, with a collar of `clearance` + 1 mm at the closed end. Both: a magnet stop shoulder of
-    `stop` × magnet thickness at z = 0.
+    `stop` × magnet thickness at z = 0. The seat is at the magnets' back face as the motor model has it: the
+    magnets' bond line (`MAGNET_BOND_LINE`) is non-magnetic, so it is part of the model's gap g, and the mechanical gap
+    between the magnets and the teeth is g − `MAGNET_BOND_LINE`.
     """
     G = m.geometry
     k, L, e = 1e3, G.L * 1e3, end_overhang(m)
