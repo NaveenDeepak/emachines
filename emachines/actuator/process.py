@@ -10,12 +10,12 @@ from typing import Any
 import numpy as np
 from matplotlib.figure import Figure
 
+from .tools import tool_info
 from ..drafting.sheet import DrawingInfo
 from ..drafting.cad import cut_away, as_shape, COLOURS
 from ..motors.spm_design.cad import end_overhang
 from ..motors.spm_design.drawing import motor_info
 from .system import ActuatorDesign
-from .tools import tool_info
 from .assembly import REAR_GAP, MESH_CHECK_POSITIONS, TIGHT_SPOT_RATIO, StackedAssembly, PCB_COLOUR, stacked_assembly, assembly_solids, actuator_info, _spm
 
 # %% auto #0
