@@ -441,7 +441,7 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
              (obD_up - (-0.011)) / 2, 0, at=(sum(ob["x1"]) / 2, ob["D"] / 2), radial=True),
         Link(f"output bearing {ob['designation']} inner ring radial runout (0.006)", "THK catalogue", 0, 0.003, 0,
              at=(sum(ob["x1"]) / 2, ob["d"] / 2), radial=True),
-        Link("output bearing radial clearance (C0, ≤ 0.010)", "THK catalogue", 0, 0.005, 0,
+        Link("output bearing radial clearance (C0, 0 to +0.015)", "THK catalogue", 0, 0.0075, 0,
              at=(sum(ob["x1"]) / 2, ob["dp"] / 2), radial=True),
         Link(f"carrier seat Ø{ob['d']:g} h6 in the inner ring's bore", "PG carrier, THK catalogue", 0,
              (0.0 - obd_lo) / 2, 0, at=(sum(ob["x1"]) / 2, ob["d"] / 2 - 0.5), radial=True),

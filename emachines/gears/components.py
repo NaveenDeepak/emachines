@@ -395,9 +395,9 @@ class PlanetaryComponents:
 def lubrication_advice(v: float) -> str:
     "Starting lubricant choice from the pitch line velocity v [m/s] (AGMA 9005 style ranges)."
     if v < 1.5:
-        return f"v = {v:.1f} m/s: semi-fluid grease NLGI 00 (EP, synthetic base) or ISO VG 320 oil"
+        return f"v = {v:.1f} m/s: grease NLGI 0 (EP, synthetic base) or ISO VG 320 oil"
     if v < 5:
-        return f"v = {v:.1f} m/s: ISO VG 220 EP gear oil, splash lubrication, or NLGI 00 grease for sealed-for-life units"
+        return f"v = {v:.1f} m/s: ISO VG 220 EP gear oil, splash lubrication, or NLGI 0 grease for sealed-for-life units"
     if v < 12:
         return f"v = {v:.1f} m/s: ISO VG 150 EP gear oil, splash lubrication; grease not recommended"
     return f"v = {v:.1f} m/s: ISO VG 100 EP gear oil, spray or forced lubrication"
@@ -578,7 +578,9 @@ def size_components(ps: PlanetarySet, rating: PlanetaryRating, ci: ComponentInpu
         pin = {"d": Fw, "length": pin_len, "lever": L, "M_max": M, "sigma_b": sig_pin, "deflection": delta,
                "slope_per_10mm": tilt, "K_Hbeta_from_slope": K_Hb, "plate_pressure": p_plate,
                "material": "100Cr6 (1.3505), EN ISO 683-17, through hardened and tempered 58–64 HRC",
-               "fit_in_plates": f"pressed into the plate over {t_c:g} mm: hole R7 on the {rf} pin; retaining ring at the free end",
+               "fit_in_plates": (f"pressed into the plate over {t_c:g} mm: hole R7 on the {rf} pin, retaining compound wiped on "
+                                 "the plate seat only, kept off the raceway (it seals the hole against the grease); retaining ring "
+                                 "at the free end"),
                "raceway_fit": rf, "surface": "Ra ≤ 0.2 µm on raceway"}
         checks += [Check("pin bending stress (cantilever)", sig_pin, ci.sigma_pin_allow, "MPa"),
                    Check("pin edge pressure in plate bore", p_plate, ci.p_plate_allow, "MPa"),

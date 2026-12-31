@@ -6,6 +6,26 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Gear grease in the actuator build:** the assembly sequence greases the gear unit (ring teeth and planets before
+  the bulkhead closes it, the rest on the sun teeth) and records the motor's no-load turning torque at the mesh check;
+  the actuator parts list carries the grease. `ActuatorDesign.T_rated_with_drag` and a datasheet row give the
+  continuous torque with an estimated grease and seal drag (`GREASE_DRAG`, 0.05 N·m at the motor: 8.2 N·m for the example),
+  provisional until measured.
+- **Gear grease NLGI 0** in place of the semi-fluid NLGI 00 (`lubrication_advice`): it stays in the meshes better in a
+  sealed unit; the planet bearings are packed with it before the planets go on their pins, and it is worked into
+  each mesh by hand at assembly. Same fill (about 35 % of the free volume); no part changes.
+- **Grease kept in the gear unit:** the thermal compound covers the whole of the bulkhead's face round its screw
+  holes (heat path and seal); a flexible anaerobic flange sealant fills the retainer's 0.02–0.05 mm gap to the
+  housing; the gear sheets name the output bearing's sealed UU version; the planet pins are pressed with retaining
+  compound. The ACT-100 notes take their item numbers from the parts list.
+- Second review: the no-load drag run moves to after the controller is fitted and run in, followed by a leak check
+  at the bulkhead joint and the retainer; the retainer's sealant bead runs outside the bearing's outer ring and round
+  every screw hole, with activator on the anodised faces; the gear unit's parts list gains the flange sealant and the
+  planet pins' retaining compound (kept off the raceway); the output bearing is RB2508UUC0 everywhere.
+  The sun offset chain takes the C0 clearance as 0 to +0.015 mm (was ≤ 0.010).
+
 ### Changed
 
 - **Bought motor controller in the electronics bay** (`MOTEUS_X1`, `stacked_assembly(controller=...)`): the mjbots
