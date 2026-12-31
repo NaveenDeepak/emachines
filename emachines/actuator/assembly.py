@@ -949,7 +949,7 @@ def actuator_parts(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
         + ([("Gear grease", 1, f"{a.gearbox.housing.lubricant['text']}: the gear unit set's lubricant, filled at this "
                                "assembly, all of it on the ring teeth and round the planets before the bulkhead goes on; "
                                "a thin film (≤ 0.5 cm³) on the sun teeth",
-             "synthetic base, EP, e.g. a semi-fluid gear grease for sealed-for-life units")]
+             "synthetic base, EP, NLGI 0, e.g. a gear grease for sealed-for-life units")]
            if w.get("host") and a.gearbox.housing.lubricant else []))
 
 

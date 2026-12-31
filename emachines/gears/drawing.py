@@ -1247,7 +1247,8 @@ def assembly_drawing(d: PlanetaryDesign, info: DrawingInfo | None = None, h: Hou
               f"Fits: ring/housing {'H7/h7' if c.ring_mount['bolts'] else 'H7/s6'}; output bearings k5 (hub) / H7 (housing); "
               f"seals H8 bore, h11 counterface; cover spigot H7/{h.cover.get('spigot_fit', 'g6')}."),
              f"Fasteners: {h.fasteners['cover_screws']}" + (f"; {h.fasteners['flange_bolts']}." if h.fasteners["flange_bolts"] else "."),
-             f"Lubrication: {h.lubricant['text']}.",
+             f"Lubrication: {h.lubricant['text']}" + ("; pack the planet bearings with the same grease before the planets go "
+                                                      "on their pins" if "grease" in h.lubricant["text"] else "") + ".",
              f"Output: {h.output['text']}."]
     if h.cover["motor"]:
         lines.append(f"Input: {h.cover['motor']}.")

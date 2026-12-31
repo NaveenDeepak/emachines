@@ -14,7 +14,7 @@ from ..drafting.sheet import DrawingInfo
 from ..drafting.cad import cut_away, as_shape, COLOURS
 from ..motors.spm_design.cad import end_overhang
 from ..motors.spm_design.drawing import motor_info
-from .system import ActuatorDesign
+from .system import ActuatorDesign, GREASE_DRAG
 from .assembly import REAR_GAP, MESH_CHECK_POSITIONS, TIGHT_SPOT_RATIO, StackedAssembly, PCB_COLOUR, stacked_assembly, assembly_solids, actuator_info, _spm
 
 # %% auto #0
@@ -109,7 +109,8 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      "motor goes in, up to the shoulder on the gear side.", ("input ",), H0, -15),
         AssemblyStep("final assembly", "Motor housing onto the gear unit",
                      f"Grease the gear unit while its motor side is open: work all of the {h.lubricant['fill_cm3']:g} cm³ of "
-                     f"{h.lubricant['spec']} into the ring's teeth and round the planets, turning the output a few turns; "
+                     f"{h.lubricant['spec']} into the ring's teeth and round the planets, turning the output a few full turns between portions so each mesh "
+                     "takes some (an NLGI 0 grease does not flow back on its own); "
                      "keep the bulkhead's spigot bore clean. "
                      f"Offer the bulkhead's spigot Ø{2 * w['spigot'][2]:g} {h.cover['spigot_fit']} into the gear unit's ring seat bore and fit the "
                      f"{w['screws']} cover screws ISO 4762 {w['screw']} × {w['screw_len']:g} down the can from the rotor side, crosswise. "
@@ -161,7 +162,7 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      + (f" Then run the unit warm at {a.n_motor:.0f} rpm at the motor, no load, and read the torque from the "
                         f"controller's current: what exceeds the motor's own loss ({a.motor.loss_torque(a.n_motor):.3f} N·m at "
                         "that speed, its drag and iron loss) is the drag of the grease and the seals, which sets the "
-                        "continuous rating (estimated 0.04 N·m). After the warm run, check the bulkhead joint and the "
+                        f"continuous rating (estimated {GREASE_DRAG:g} N·m). After the warm run, check the bulkhead joint and the "
                         "retainer for grease seeping out (the thermal compound on the bulkhead face is not a rated sealant): "
                         "wipe both joints clean, run 30 min warm and look again." if asm.wall.get("host") else ""),
                      ("controller board", "rear cover"), F3, -15)]

@@ -395,9 +395,9 @@ class PlanetaryComponents:
 def lubrication_advice(v: float) -> str:
     "Starting lubricant choice from the pitch line velocity v [m/s] (AGMA 9005 style ranges)."
     if v < 1.5:
-        return f"v = {v:.1f} m/s: semi-fluid grease NLGI 00 (EP, synthetic base) or ISO VG 320 oil"
+        return f"v = {v:.1f} m/s: grease NLGI 0 (EP, synthetic base) or ISO VG 320 oil"
     if v < 5:
-        return f"v = {v:.1f} m/s: ISO VG 220 EP gear oil, splash lubrication, or NLGI 00 grease for sealed-for-life units"
+        return f"v = {v:.1f} m/s: ISO VG 220 EP gear oil, splash lubrication, or NLGI 0 grease for sealed-for-life units"
     if v < 12:
         return f"v = {v:.1f} m/s: ISO VG 150 EP gear oil, splash lubrication; grease not recommended"
     return f"v = {v:.1f} m/s: ISO VG 100 EP gear oil, spray or forced lubrication"
