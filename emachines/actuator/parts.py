@@ -17,7 +17,7 @@ from ..gears.design import data_sheets
 from ..gears.drawing import _frames, _stack
 from ..gears.release import DrawingInfo as GearInfo
 from .system import ActuatorDesign
-from .assembly import StackedAssembly, stacked_assembly, actuator_info, _title_line, ALUMINIUM, STEEL, REAR_GAP
+from .assembly import StackedAssembly, stacked_assembly, actuator_info, _title_line, ALUMINIUM, STEEL, REAR_GAP, COLLAR_EDGE
 
 # %% auto #0
 __all__ = ['PART_SHEETS', 'PART_TITLES', 'housing_drawing', 'carrier_drawing', 'shaft_drawing', 'rear_cover_drawing',
@@ -373,6 +373,8 @@ def carrier_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
     lines = ["Turn the bearing seat, the stator seat, the collar face, the spigot and face B in one clamping; tolerances as framed.",
              "Symmetric part: half section. Holes shown rotated into the section plane; threads ISO 965-1 6H.",
              "Break all edges 0.2 × 45° unless shown; no burrs in the bearing seat, the groove or the lead holes.",
+             f"Collar: outer edge sharp, {COLLAR_EDGE:g} max; undercut 0.1 deep × 0.4 long in the stator seat at the collar "
+             "face, so the stack bears flat from its bore out to the collar's edge.",
              f"Assembly: stator sub-assembly {info.part_number('stator_assembly')}."]
     return _finish(sh, a, asm, info, "stator_carrier", s, rows, lines, "EN AW-6063 T6, anodised", asm.mass("carrier"))
 

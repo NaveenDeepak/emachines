@@ -33,7 +33,7 @@ class PhaseWiring:
     `groups` the runs of adjacent teeth wound without a break, `crossovers` (from, to, direction) in degrees for the
     wire linking one run to the next, round the ring behind the stack. `start`, `end` are the angles of the first
     and last coil, `pad` the controller pad its lead goes to, `lead_xy` that lead's hole in the carrier plate (seen
-    from the rear), `lengths` the loose wire [mm]: crossovers, the start run to its splice, the end run to the star.
+    from the rear), `lengths` the loose wire [mm]: crossovers, the start run to its joint, the end run to the star.
     """
     phase: str
     order: tuple[int, ...]
@@ -142,7 +142,7 @@ def wiring_layout(a: ActuatorDesign, asm: StackedAssembly | None = None, step: f
     coil groups in series, every orientation of the stator in steps of `step` degrees, every assignment of the phases
     to the controller's pads and every phase end for the star point, count how many wire bundles lie on top of each
     other round the ring between the coil ends and the tube's collar; keep the layout with the fewest at worst, then
-    the least wire. The lead splices sit under the pads' holes, the star point at the chosen end.
+    the least wire. The lead joints sit under the pads' holes, the star point at the chosen end.
     """
     asm = asm or stacked_assembly(a)
     m, W = _spm(a), _spm(a).winding
@@ -207,7 +207,7 @@ def wiring_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stac
                    wl: WiringLayout | None = None) -> Figure:
     """
     A3 sheet of the winding's connections (ACT-190): the stator seen from the rear with its teeth numbered, each phase's
-    coils in winding order, the crossovers and runs round the ring behind the stack, the splices, the star point, the
+    coils in winding order, the crossovers and runs round the ring behind the stack, the joints, the star point, the
     lead holes and the board's pad row; a table per phase and the notes for the winder and the assembler.
     """
     asm = asm or stacked_assembly(a)
@@ -292,11 +292,11 @@ def wiring_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stac
                                        f"at worst {wl.layers} sleeved bundles (Ø{asm.tube['leads']['sleeved']:g}) on top of each other "
                                        f"(room for {asm.tube['leads']['layers']})"),
              ("Lead joints", f"one per phase, behind the coil ends under its lead hole, laid radially: the stripped bundle "
-                             f"twisted with the lead's stripped end and soldered, adhesive heat-shrink over it, Ø{SPLICE_D:g} × "
+                             f"twisted with the lead's stripped end and soldered, thin-wall PVDF heat-shrink over it, Ø{SPLICE_D:g} × "
                              f"{SPLICE_L:g} finished, tied to the end winding"),
-             ("Leads", f"1 mm² stranded, PTFE (IEC 60228 class 5), {max(pw.lengths['lead'] for pw in wl.phases):.0f} mm from the splice; "
+             ("Leads", f"1 mm² stranded, PTFE (IEC 60228 class 5), {max(pw.lengths['lead'] for pw in wl.phases):.0f} mm from its joint; "
                        f"through {lead['n']} × Ø{lead['d']:g} in the carrier plate straight up into the board's pads"),
-             ("Star point", f"the three phase ends at {wl.star:.0f}°, twisted and soldered, adhesive heat-shrink over them "
+             ("Star point", f"the three phase ends at {wl.star:.0f}°, twisted and soldered, thin-wall PVDF heat-shrink over them "
                             f"(Ø{SPLICE_D:g} × {SPLICE_L:g} finished), laid radially, tied to the end winding"),
              ("Temperature sensor", "NTC in the end winding (see the winding sheet); its leads through the Ø3 hole under the "
                                     "board's thermistor header")]
@@ -305,7 +305,7 @@ def wiring_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stac
              "behind the stack to the next group (the crossover), close to the collar, in the lane shown.",
              "Strip the enamel of the joint ends mechanically (class 200 enamel does not solder through) before soldering; "
              f"sleeve every crossover and run in PTFE sleeving (wall {SLEEVE_WALL:g} mm).",
-             "Fit the stator on the tube with tooth 1 at the angle given, so the lead splices come under their holes.",
+             "Fit the stator on the tube with tooth 1 at the angle given, so the lead joints come under their holes.",
              "Push each lead through its hole from the stator side before the carrier goes on; after the board is fitted, "
              f"solder each lead into the pad of the table with the board swung out on the {LEAD_SLACK:g} mm of slack, then fold the "
              "slack beside the pad row and tie it to the carrier, not to the board.",
