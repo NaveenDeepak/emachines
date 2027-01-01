@@ -8,6 +8,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **O-ring at the bulkhead joint:** the bulkhead's Ø76 k5 spigot (ACT-130) carries an O-ring 73 × 1 (ISO 3601-1,
+  NBR 70, always stretched 1.2–2.8 %) in a Ø74.46 h8 × 1.5 groove that starts 0.5 mm beyond the gear housing bore's
+  1 × 15° lead-in; an outer lip Ø76/Ø72 carries the spigot 1.1 mm on towards the gears (0.4 mm short of the planets
+  and the ring gear) as the gear-side land. Squeeze 10.9–28.7 %, fill 79 %. Face B stays metal to metal with thermal
+  compound, so the heat path and the stator temperature rise are unchanged. New checks for squeeze, fill, stretch,
+  both lands and the lip's clearance; the ring gear's retaining compound is wiped out of the bore beyond the ring, and
+  the gear grease must suit NBR.
+
 - **Gear grease in the actuator build:** the assembly sequence greases the gear unit (ring teeth and planets before
   the bulkhead closes it, the rest on the sun teeth) and records the motor's no-load turning torque at the mesh check;
   the actuator parts list carries the grease. `ActuatorDesign.T_rated_with_drag` and a datasheet row give the

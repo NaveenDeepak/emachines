@@ -180,6 +180,13 @@ def housing_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
         calls.append(((X(w["seat"][0] + 1), Y(w["seat"][1])), f"input bearing seat {_lim(2 * w['seat'][1], (h.in_bearing or {})['housing_fit'])}, "
                       f"open to the motor side;\nshoulder S on the gear side, bore Ø{2 * w['shoulder'][2]:.1f} through to the spigot face "
                       f"({w['spigot'][1] - w['shoulder'][0]:g} long)"))
+        og = w.get("oring")
+        if og:
+            calls.append(((X(sum(og["z"]) / 2), Y(og["groove_d"] / 2)), f"O-ring groove Ø{og['groove_d']:g} {og['groove_fit']} × "
+                          f"{og['w']:g} +0.1/0, {og['z'][0] - w['z1']:g} from B; edges R0.1, Ra 1.6 (O-ring {og['d']:g} × {og['cs']:g});\n"
+                          f"outer lip Ø{2 * og['lip'][3]:g} (as the spigot) × Ø{2 * og['lip'][2]:g}, {og['lip'][1] - w['spigot'][1]:g} beyond the "
+                          f"spigot face ({og['lip'][1] - w['z1']:g} ±0.05 from B)"))
+            sh.char(f"O-ring groove Ø{og['groove_d']:g} {og['groove_fit']}", "micrometer")
     for k, (p, text) in enumerate(calls):
         sh.leader(p, (X(z_lo) - 4, yl - 7 * k), text, ha="left", char=True)
     zb = z_lo + 0.3 * (w["z0"] - z_lo)
