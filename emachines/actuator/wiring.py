@@ -15,7 +15,7 @@ from matplotlib.patches import Polygon
 from ..drafting.sheet import DrawingInfo, Sheet, INK, THIN, table, notes, title_block
 from ..gears.components import Check
 from .system import ActuatorDesign
-from .assembly import StackedAssembly, stacked_assembly, actuator_info, _spm, _title_line
+from .assembly import SPLICE_D, SPLICE_L, SLEEVE_WALL, StackedAssembly, stacked_assembly, actuator_info, _spm, _title_line
 
 # %% auto #0
 __all__ = ['WIRING_STEP', 'LEAD_SLACK', 'PhaseWiring', 'WiringLayout', 'coil_groups', 'wiring_layout', 'wiring_drawing']
@@ -268,7 +268,7 @@ def wiring_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stac
         sh.ax.plot(*P(wl.r_ring + 2.5, h_th), marker="s", ms=4, mfc="white", mec=col)
     sx, sy = P(wl.r_ring + 2.5, wl.star)
     sh.ax.plot(sx, sy, marker="*", ms=9, mfc="white", mec="k")
-    sh.leader((sx, sy), (cx + s * 40, cy - s * 46), "star point: 3 phase ends, one sleeved crimp splice", size=2.2)
+    sh.leader((sx, sy), (cx + s * 40, cy - s * 46), "star point: 3 phase ends, soldered and sleeved", size=2.2)
     # the board's pad row (seen from the rear)
     pcb = asm.encoder["pcb"]["size"]
     h = pcb / 2
@@ -282,26 +282,29 @@ def wiring_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stac
         rows.append((pw.phase, " → ".join(f"{t + 1}{'+' if sg > 0 else '−'}" for t, sg in zip(pw.order, pw.senses)), groups,
                      f"{pw.lengths['crossovers']:.0f}", f"{pw.start % 360:.0f}° → pad {pw.pad}", _LEAD_COLOUR[pw.phase]))
     table(sh, "CONNECTIONS (teeth counter-clockwise seen from the rear; + wound counter-clockwise seen from the air gap)", rows,
-          (12.0, 94.0, 30.0, 18.0, 30.0, 16.0), (6, 58, 18, 8, 18, 8), x0=220.0, x1=410.0, y_top=287.0, y_bot=262.0,
+          (12.0, 86.0, 28.0, 18.0, 30.0, 16.0), (6, 54, 16, 8, 18, 8), x0=220.0, x1=410.0, y_top=287.0, y_bot=262.0,
           header=("Phase", "Winding order (tooth, sense)", "Groups", "Cross [mm]", "Lead", "Colour"), max_lh=3.8)
     lead = asm.carrier["leads"]
     rows2 = [("Stator orientation", f"tooth 1's centre at {wl.tooth1:.1f}° from the board's +x, counter-clockwise seen from the "
                                      "rear; pad B's hole at 90°"),
              ("Winding wire", f"{asm.tube['leads']['wire']} in hand, a bundle Ø{wl.d_bundle:g}"),
              ("Ring behind the stack", f"r {asm.tube['collar'][2]:.1f} to {r_root:.1f}, {asm.tube['leads']['depth']:.2f} deep: "
-                                       f"at worst {wl.layers} bundles on top of each other (room for {asm.tube['leads']['layers']})"),
-             ("Lead splices", "one per phase, behind the coil ends under its lead hole: crimp splice for 1.5 + 1 mm², "
-                              "sleeved with heat-shrink, tied to the end winding"),
+                                       f"at worst {wl.layers} sleeved bundles (Ø{asm.tube['leads']['sleeved']:g}) on top of each other "
+                                       f"(room for {asm.tube['leads']['layers']})"),
+             ("Lead joints", f"one per phase, behind the coil ends under its lead hole, laid radially: the stripped bundle "
+                             f"twisted with the lead's stripped end and soldered, adhesive heat-shrink over it, Ø{SPLICE_D:g} × "
+                             f"{SPLICE_L:g} finished, tied to the end winding"),
              ("Leads", f"1 mm² stranded, PTFE (IEC 60228 class 5), {max(pw.lengths['lead'] for pw in wl.phases):.0f} mm from the splice; "
                        f"through {lead['n']} × Ø{lead['d']:g} in the carrier plate straight up into the board's pads"),
-             ("Star point", f"the three phase ends at {wl.star:.0f}°, one crimp splice, sleeved, tied to the end winding"),
+             ("Star point", f"the three phase ends at {wl.star:.0f}°, twisted and soldered, adhesive heat-shrink over them "
+                            f"(Ø{SPLICE_D:g} × {SPLICE_L:g} finished), laid radially, tied to the end winding"),
              ("Temperature sensor", "NTC in the end winding (see the winding sheet); its leads through the Ø3 hole under the "
                                     "board's thermistor header")]
     table(sh, "CONNECTION DATA", rows2, (40.0, 150.0), (22, 90), x0=220.0, x1=410.0, y_top=258.0, y_bot=205.0, max_lh=3.8)
     lines = [f"Wind each group of adjacent coils without a break, in the order of the table; carry the wire round the ring "
              "behind the stack to the next group (the crossover), close to the collar, in the lane shown.",
-             "Strip the enamel of the coil ends mechanically (class 200 enamel does not solder through) before crimping; "
-             "sleeve every crossover and run in PTFE sleeving where it crosses another phase.",
+             "Strip the enamel of the joint ends mechanically (class 200 enamel does not solder through) before soldering; "
+             f"sleeve every crossover and run in PTFE sleeving (wall {SLEEVE_WALL:g} mm).",
              "Fit the stator on the tube with tooth 1 at the angle given, so the lead splices come under their holes.",
              "Push each lead through its hole from the stator side before the carrier goes on; after the board is fitted, "
              f"solder each lead into the pad of the table with the board swung out on the {LEAD_SLACK:g} mm of slack, then fold the "

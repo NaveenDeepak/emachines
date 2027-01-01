@@ -30,14 +30,14 @@ from .system import ActuatorDesign
 
 # %% auto #0
 __all__ = ['ACTUATOR_SHEETS', 'ISO7380_LENGTHS', 'ISO10642_LENGTHS', 'ISO7045_LENGTHS', 'ALUMINIUM', 'STEEL', 'RUNNING_CLEAR',
-           'CSK_M3', 'MESH_CHECK_POSITIONS', 'TIGHT_SPOT_RATIO', 'REAR_GAP', 'BUNDLE_K', 'SPLICE_D', 'ORING_CS',
-           'ORING_D_TOL', 'ORING_LEAD_IN', 'REAR_RELIEF', 'WAVE_SPRINGS', 'PCB_COLOUR', 'MOTEUS_X1', 'BOARD_CLEAR',
-           'REAR_PARTS_GAP', 'THERMAL_PAD', 'K_GEL', 'K_ALUMINIUM', 'K_6082', 'H_CONTACT', 'H_CONTACT_PASTE',
-           'DRAWN_PARTS', 'MOTOR_SPEED', 'CARRIER_SPEED', 'Item', 'SECTION_PARTS', 'wave_spring', 'actuator_info',
-           'StackedAssembly', 'stacked_assembly', 'retaining_ring_solids', 'sun_offset_limit', 'part_solid',
-           'assembly_solids', 'speed_group', 'running_clearances', 'save_step', 'render_actuator', 'assembled_mass',
-           'actuator_parts', 'stator_parts', 'rotor_parts', 'actuator_drawing', 'stator_drawing', 'rotor_drawing',
-           'release']
+           'CSK_M3', 'MESH_CHECK_POSITIONS', 'TIGHT_SPOT_RATIO', 'REAR_GAP', 'BUNDLE_K', 'SPLICE_D', 'SPLICE_L',
+           'SLEEVE_WALL', 'ORING_CS', 'ORING_D_TOL', 'ORING_LEAD_IN', 'REAR_RELIEF', 'WAVE_SPRINGS', 'PCB_COLOUR',
+           'MOTEUS_X1', 'BOARD_CLEAR', 'REAR_PARTS_GAP', 'THERMAL_PAD', 'K_GEL', 'K_ALUMINIUM', 'K_6082', 'H_CONTACT',
+           'H_CONTACT_PASTE', 'DRAWN_PARTS', 'MOTOR_SPEED', 'CARRIER_SPEED', 'Item', 'SECTION_PARTS', 'wave_spring',
+           'actuator_info', 'StackedAssembly', 'stacked_assembly', 'retaining_ring_solids', 'sun_offset_limit',
+           'part_solid', 'assembly_solids', 'speed_group', 'running_clearances', 'save_step', 'render_actuator',
+           'assembled_mass', 'actuator_parts', 'stator_parts', 'rotor_parts', 'actuator_drawing', 'stator_drawing',
+           'rotor_drawing', 'release']
 
 # %% ../../nbs/actuator/04_assembly.ipynb #512ab04e
 ACTUATOR_SHEETS = ("actuator", "stator_assembly", "rotor_assembly", "motor_housing", "shaft", "rear_cover", "clamp_ring",
@@ -61,7 +61,9 @@ def _da_max(d: float, D: float) -> float:
 REAR_GAP = 0.4       # rear outer ring to its shoulder: it floats, so the spring preloads both bearings [mm]
 # the least diameter round n equal circles, in circle diameters: the winding wire's strands in hand as a bundle
 BUNDLE_K = {1: 1.0, 2: 2.0, 3: 2.155, 4: 2.414, 5: 2.701, 6: 3.0, 7: 3.0, 8: 3.305, 9: 3.613, 10: 3.813}
-SPLICE_D = 3.5       # a crimp splice for the winding wire onto a 1 mm² lead, heat-shrink sleeved, across [mm]
+SPLICE_D = 3.2       # a soldered joint of the stripped winding wire (the star: three bundles), adhesive heat-shrink over it, across [mm]
+SPLICE_L = 12.0      # its length, laid radially behind the coil ends [mm]
+SLEEVE_WALL = 0.2    # PTFE sleeving over the loose winding wire, wall [mm]
 ORING_CS = 1.0       # O-ring on the bulkhead's spigot: cross-section [mm], ±0.08 (ISO 3601-1); NBR 70
 ORING_D_TOL = 0.6    # its inside diameter's tolerance at about Ø73 (ISO 3601-1 class A), ±
 ORING_LEAD_IN = 1.0  # the gear housing's ring seat lead-in, 1 × 15°, from face B
@@ -423,19 +425,21 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
              "screw_len": L_cl, "pcd": 2 * r_cs, "hole": 2.7, "csk_d": 5.0, "thread_depth": L_cl - t_c + 0.5,
              "preload": F_M, "torque": M_A, "T_friction": T_clamp, "stress": sig_cl, "Re": 340.0}
     # stator tube: web for the bearing at the front, thin wall under the stack, collar at the rear on the carrier plate
-    h_col = round(min(1.0, 0.6 * (G.r_tooth_root * k - r_to)), 2)
-    z_open = Z0 - cup.z_open                           # open end of the cup
-    # behind the stack the winding's loose wires (crossovers between coil groups, leads, the star point) run round the
-    # ring between the coil ends and the tube's collar, up to `lead_layers` bundles deep: the carrier plate stands
-    # clear of them as well as of the cup
+    # behind the stack the winding's loose wires (crossovers between coil groups, leads, the star point), each in PTFE
+    # sleeving, run round the ring between the slot bottoms and the tube's collar, up to `lead_layers` deep: the collar
+    # stays low enough to leave the ring one sleeved bundle wide, and the carrier plate stands clear of the pile, of the
+    # soldered joints behind the coil ends (SPLICE_D) and of the cup
     wire = select_wire(m)
     d_bundle = round(BUNDLE_K.get(wire.strands, 1.2 * math.sqrt(wire.strands)) * wire.d_over, 2)
-    # and behind the coil ends the crimp splices (leads, star point) need SPLICE_D + 0.3
-    need = max(lead_layers * d_bundle + 0.5, m.l_end * 1e3 + SPLICE_D + 0.3)
+    d_sleeved = d_bundle + 2 * SLEEVE_WALL
+    h_col = round(max(0.5, min(1.0, 0.6 * (G.r_tooth_root * k - r_to), G.r_tooth_root * k - r_to - d_sleeved - 0.1)), 2)
+    z_open = Z0 - cup.z_open                           # open end of the cup
+    need = max(lead_layers * d_sleeved + 0.5, m.l_end * 1e3 + SPLICE_D + 0.3)
     z_pf = min(z_open - gap, Z0 - L - need)            # front face of the carrier plate
     tube = {"r_out": r_to, "r_in": r_ti, "z_end": z_te, "r_seat": bD / 2, "web": (z_web, z_te), "stack_proud": stack_proud,
             "collar": (z_pf, Z0 - L, r_to + h_col), "seat_fit": stator_seat,
-            "leads": {"depth": Z0 - L - z_pf, "bundle": d_bundle, "layers": lead_layers, "l_end": m.l_end * 1e3,
+            "leads": {"depth": Z0 - L - z_pf, "bundle": d_bundle, "sleeved": d_sleeved, "layers": lead_layers, "l_end": m.l_end * 1e3,
+                      "ring": G.r_tooth_root * k - (r_to + h_col),
                       "wire": f"{wire.strands} × Ø{wire.d:.3g}"},
             "stator_fit": f"{stator_seat} (stator bore H7), centred by a fixture, bonded and clamped",
             "seat": (Z0 - L, Z0),
@@ -581,9 +585,13 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
     tau_screw = 0.6 * 640.0 / 1.5 * 5.03               # allowable shear force of an M3-8.8 screw [N]
     checks = [Check("rear bearing seat: stator tube wall over the bearing", r_to - bD / 2, 2.0, "mm", upper=False),
               Check("stator tube collar below the coil ends", r_to + h_col, G.r_tooth_root * k - 0.3, "mm"),
-              Check(f"room behind the stack for {tube['leads']['layers']} bundles of the winding wire (Ø{tube['leads']['bundle']:g})",
-                    tube["leads"]["depth"] - tube["leads"]["layers"] * tube["leads"]["bundle"], 0.5, "mm", upper=False),
-              Check(f"room behind the coil ends for the sleeved crimp splices (Ø{SPLICE_D:g})",
+              Check(f"room behind the stack for {tube['leads']['layers']} sleeved bundles of the winding wire (Ø{tube['leads']['sleeved']:g})",
+                    tube["leads"]["depth"] - tube["leads"]["layers"] * tube["leads"]["sleeved"], 0.5, "mm", upper=False),
+              Check("ring between the collar and the slot bottoms, for one sleeved bundle", tube["leads"]["ring"],
+                    tube["leads"]["sleeved"], "mm", upper=False),
+              Check("stack face on the collar under the clamp force (aluminium, Rp0.2 ≈ 170 N/mm²)",
+                    clamp["screws"] * clamp["preload"] / (math.pi * ((r_to + h_col) ** 2 - r_to ** 2)), 85.0, "N/mm²"),
+              Check(f"room behind the coil ends for the sleeved soldered joints (Ø{SPLICE_D:g})",
                     tube["leads"]["depth"] - tube["leads"]["l_end"], SPLICE_D + 0.3, "mm", upper=False),
               Check("clamp ring below the coil ends", r_cl_out, G.r_tooth_root * k - 0.3, "mm"),
               Check("clamp ring on the stack (radial overlap)", r_cl_out - r_to, 0.8, "mm", upper=False),
@@ -1044,10 +1052,11 @@ def stator_parts(a: ActuatorDesign, asm: StackedAssembly | None = None, info: Dr
         ("Retaining ring, housing", 1, f"{b['ring_housing']}, behind the wave spring", "C75S (1.1248), DIN 472, spring hardened, phosphated"),
         ("Retaining compound", 1, "stator core on the stator tube, shear strength ≥ 25 N/mm² (ISO 10123)", "anaerobic, e.g. Loctite 638"),
         ("Wave spring", 1, f"{b['spring']['type']}; preloads the rear and input bearings through the shaft", "spring steel, e.g. 1.4310"),
-        ("Phase lead", cr["leads"]["n"], f"1 mm² stranded, about 100 mm, from its splice behind the coil ends through the carrier "
+        ("Phase lead", cr["leads"]["n"], f"1 mm² stranded, about 100 mm, from its joint behind the coil ends through the carrier "
                                          f"plate into the board's pad ({pn('wiring')})", "copper, PTFE insulated, brown / black / grey"),
-        ("Crimp splice", cr["leads"]["n"] + 1, f"butt splice for the {t['leads']['wire']} winding wire onto the lead, and one for the "
-                                               f"star point; Ø{SPLICE_D:g} over its heat-shrink sleeve", "tinned copper, uninsulated"),
+        ("Joint sleeve", cr["leads"]["n"] + 1, f"adhesive-lined heat-shrink over each soldered joint (the {t['leads']['wire']} winding "
+                                               f"wire onto its lead, and the star point): Ø{SPLICE_D:g} × {SPLICE_L:g} finished",
+         "polyolefin, 3:1, rated 125 °C; solder Sn96.5Ag3.0Cu0.5"),
         ("Sleeving", 1, "PTFE sleeving over the crossovers and runs where they cross another phase; heat-shrink over the splices",
          "PTFE, polyolefin")])
 
