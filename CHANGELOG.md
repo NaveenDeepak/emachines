@@ -8,6 +8,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Winding connections (`actuator.wiring`, sheet ACT-190):** `coil_groups` splits each phase of a tooth-coil winding
+  into runs of adjacent coils; `wiring_layout` chooses the order of each phase's groups, the crossover directions,
+  the stator's orientation, the phase-to-pad assignment and the star point so the loose wires behind the stack pile
+  up least (two bundles of the 6-strand wire for the example), and `wiring_drawing` draws it for the winder and the
+  assembler. Lead and star splices sit behind the coil ends; only the three 1 mm² PTFE leads go through the carrier
+  plate into the pads. The parts list gains the leads, the crimp splices and the sleeving, and the stator step says
+  how to orient the stator.
+- **Room behind the stack for the connections:** `stacked_assembly(lead_layers=2)` keeps the carrier plate clear of
+  `lead_layers` wire bundles and of the sleeved crimp splices (`SPLICE_D`) behind the coil ends, with a check for each:
+  the example's plate moves 1.8 mm back (115.8 mm long). `ACTUATOR_SHEETS` now lists the stack-up (ACT-180) and the
+  connection sheet (ACT-190).
+
 - **O-ring at the bulkhead joint:** the bulkhead's Ø76 k5 spigot (ACT-130) carries an O-ring 73 × 1 (ISO 3601-1,
   NBR 70, always stretched 1.2–2.8 %) in a Ø74.46 h8 × 1.5 groove that starts 0.5 mm beyond the gear housing bore's
   1 × 15° lead-in; an outer lip Ø76/Ø72 carries the spigot 1.1 mm on towards the gears (0.4 mm short of the planets
