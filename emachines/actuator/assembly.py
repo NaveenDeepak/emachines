@@ -23,20 +23,20 @@ from ..gears import cad as gear_cad
 from ..gears.drawing import _asm_section, _asm_housing, _stack, save_drawings as gear_drawings
 from ..gears.release import DrawingInfo as GearInfo
 from ..motors.spm_design.motor import SPMMotor
-from ..motors.spm_design.cad import RotorCup, rotor_cup, motor_solids, save_step as motor_step
+from ..motors.spm_design.cad import RotorCup, rotor_cup, MAGNET_BOND_LINE, motor_solids, save_step as motor_step
 from ..motors.spm_design.drawing import _axial_segments, motor_info, save_drawings as motor_drawings
 from .interface import ARCMIN
 from .system import ActuatorDesign
 
 # %% auto #0
 __all__ = ['ACTUATOR_SHEETS', 'ISO7380_LENGTHS', 'ISO10642_LENGTHS', 'ISO7045_LENGTHS', 'ALUMINIUM', 'STEEL', 'RUNNING_CLEAR',
-           'CSK_M3', 'MESH_CHECK_POSITIONS', 'TIGHT_SPOT_RATIO', 'REAR_GAP', 'WAVE_SPRINGS', 'PCB_COLOUR', 'MOTEUS_X1',
-           'BOARD_CLEAR', 'REAR_PARTS_GAP', 'THERMAL_PAD', 'K_GEL', 'K_ALUMINIUM', 'K_6082', 'H_CONTACT',
-           'H_CONTACT_PASTE', 'DRAWN_PARTS', 'MOTOR_SPEED', 'CARRIER_SPEED', 'Item', 'SECTION_PARTS', 'wave_spring',
-           'actuator_info', 'StackedAssembly', 'stacked_assembly', 'retaining_ring_solids', 'sun_offset_limit',
-           'part_solid', 'assembly_solids', 'speed_group', 'running_clearances', 'save_step', 'render_actuator',
-           'assembled_mass', 'actuator_parts', 'stator_parts', 'rotor_parts', 'actuator_drawing', 'stator_drawing',
-           'rotor_drawing', 'release']
+           'CSK_M3', 'MESH_CHECK_POSITIONS', 'TIGHT_SPOT_RATIO', 'REAR_GAP', 'ORING_CS', 'ORING_D_TOL', 'ORING_LEAD_IN',
+           'REAR_RELIEF', 'WAVE_SPRINGS', 'PCB_COLOUR', 'MOTEUS_X1', 'BOARD_CLEAR', 'REAR_PARTS_GAP', 'THERMAL_PAD',
+           'K_GEL', 'K_ALUMINIUM', 'K_6082', 'H_CONTACT', 'H_CONTACT_PASTE', 'DRAWN_PARTS', 'MOTOR_SPEED',
+           'CARRIER_SPEED', 'Item', 'SECTION_PARTS', 'wave_spring', 'actuator_info', 'StackedAssembly',
+           'stacked_assembly', 'retaining_ring_solids', 'sun_offset_limit', 'part_solid', 'assembly_solids',
+           'speed_group', 'running_clearances', 'save_step', 'render_actuator', 'assembled_mass', 'actuator_parts',
+           'stator_parts', 'rotor_parts', 'actuator_drawing', 'stator_drawing', 'rotor_drawing', 'release']
 
 # %% ../../nbs/actuator/04_assembly.ipynb #512ab04e
 ACTUATOR_SHEETS = ("actuator", "stator_assembly", "rotor_assembly", "motor_housing", "shaft", "rear_cover", "clamp_ring",
@@ -58,6 +58,10 @@ def _da_max(d: float, D: float) -> float:
     (about the catalogue's d_a max, e.g. 12.5 for a 61800, 14.7 for a 6000), rounded down to 0.1."""
     return math.floor((d + 0.275 * (D - d)) * 10 + 1e-9) / 10
 REAR_GAP = 0.4       # rear outer ring to its shoulder: it floats, so the spring preloads both bearings [mm]
+ORING_CS = 1.0       # O-ring on the bulkhead's spigot: cross-section [mm], ±0.08 (ISO 3601-1); NBR 70
+ORING_D_TOL = 0.6    # its inside diameter's tolerance at about Ø73 (ISO 3601-1 class A), ±
+ORING_LEAD_IN = 1.0  # the gear housing's ring seat lead-in, 1 × 15°, from face B
+REAR_RELIEF = 0.1    # rear journal behind the bearing seat: nominal Ø below the bearing bore, the inner ring slides on [mm]
 # catalogue wave spring washers for the rear bearing's bore Ø: (size, inner Ø [mm], free height [mm], rate [N/mm])
 WAVE_SPRINGS = {26: ("18 × 26 × 2.0, 0.3 thick (e.g. W0180-T-026-020)", 19.3, 2.0, 26.0)}
 
@@ -165,13 +169,18 @@ class StackedAssembly:
                 # the spigot's bore: the seat up to the gear-side shoulder, then the shoulder's bore; the pin recess
                 # in its face
                 # the shoulder may start inside the wall, in front of the spigot: the wall's slices end where it starts
-                z_cuts = sorted({sp[0], shd[0], sp[1], *((rc[0],) if rc else ())})
+                og = w.get("oring")                    # the O-ring groove in the spigot
+                z_cuts = sorted({sp[0], shd[0], sp[1], *((rc[0],) if rc else ()), *(og["z"] if og else ())})
                 z_st = z_cuts[0]
                 spig = []
                 for za, zb in zip(z_cuts[:-1], z_cuts[1:]):
                     ri = w["seat"][1] if zb <= shd[0] + 1e-9 else shd[2]
                     ro = c["r_out"] if zb <= sp[0] + 1e-9 else sp[2]   # in the wall, or in the spigot
+                    if og and og["z"][0] - 1e-9 <= za and zb <= og["z"][1] + 1e-9:
+                        ro = og["groove_d"] / 2
                     spig += ([(za, zb, ri, rc[1]), (za, zb, rc[2], ro)] if rc and za >= rc[0] - 1e-9 else [(za, zb, ri, ro)])
+                if og and og["lip"][1] > sp[1] + 1e-9:      # the outer lip beyond the spigot's face
+                    spig.append((sp[1], og["lip"][1], og["lip"][2], og["lip"][3]))
                 return ([(c["z0"], w["z0"], c["r_in"], c["r_out"])]
                         + [(z0, min(z1, z_st), r, c["r_out"]) for z0, z1, r in w["segments"] if min(z1, z_st) > z0 + 1e-9] + spig)
             return [(c["z0"], w["z0"], c["r_in"], c["r_out"]), (w["z0"], w["z1"], w["r_hole"], c["r_out"])]
@@ -288,6 +297,31 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
                 # the seat is open to the motor side: the bearing, already on the journal, slides in up to the shoulder on
                 # the gear side (inside the spigot), where the wave spring's preload holds it
                 "shoulder": (ib["shoulder_gear"][0], ib["shoulder_gear"][1], r_sh)}
+        # an O-ring on the spigot, in a groove between two lands, keeps the gear unit's grease out of the motor; face B
+        # stays metal to metal with thermal compound (the heat path), so the screw holes outside the spigot stay dry
+        # the gear housing's bore has a 1 × 15° lead-in (ORING_LEAD_IN from face B): the groove starts 0.5 beyond it, so
+        # the land on the B side still centres; an outer lip carries the spigot on towards the gears, stopping
+        # RUNNING_CLEAR + 0.1 short of the planets and the ring gear, as the land on the gear side
+        r_sp = C["spigot_d"] / 2
+        w_g, h_g = 1.5 * ORING_CS, 0.77 * ORING_CS
+        z_g0 = z_face + ORING_LEAD_IN + 0.5
+        x_g0 = _stack(d)["x_g0"]
+        z_lip = x_g0 - (RUNNING_CLEAR + 0.1)
+        d_g = round(C["spigot_d"] - 2 * h_g, 2)
+        g_hi, g_lo = iso286_limits(d_g, "h8")            # (upper, lower) deviations
+        b_hi, b_lo = iso286_limits(C["spigot_d"], "H7")
+        depth = (C["spigot_d"] + b_lo - d_g - g_hi) / 2, (C["spigot_d"] + b_hi - d_g - g_lo) / 2   # (min, max) gland depth
+        d_or = float(math.floor(d_g)) - 1.0             # stretched onto the groove, never loose
+        stretch = (d_g / (d_or + ORING_D_TOL) - 1, d_g / (d_or - ORING_D_TOL) - 1)
+        cs = (ORING_CS - 0.08, ORING_CS + 0.08)
+        cs_s = cs[0] * (1 - stretch[1] / 2)             # the cross-section thins as the ring stretches
+        wall["oring"] = {"d": d_or, "cs": ORING_CS, "groove_d": d_g, "groove_fit": "h8", "w": w_g,
+                         "z": (z_g0, z_g0 + w_g), "lands": (z_g0 - z_face - ORING_LEAD_IN, z_lip - (z_g0 + w_g)),
+                         "lip": (0.0, z_lip, r_sp - 2.0, r_sp), "lip_to_gears": x_g0 - z_lip,
+                         "squeeze": ((cs_s - depth[1]) / cs_s, (cs[1] - depth[0]) / cs[1]),
+                         "fill": math.pi / 4 * cs[1] ** 2 / (w_g * depth[0]), "stretch": stretch,
+                         "text": f"O-ring {d_or:g} × {ORING_CS:g} (ISO 3601-1), NBR 70, in a groove Ø{d_g:g} h8 × {w_g:g} +0.1/0 "
+                                 f"in the spigot: it keeps the grease in the gear unit"}
         # the planet pins stand out of the gear stack towards the bulkhead, their retaining rings round them: an annular
         # recess in the spigot's face leaves the turning pins and rings RUNNING_CLEAR + 0.2 axially and radially
         st_ = _stack(d)
@@ -440,10 +474,14 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
     ib_ = a.gearbox.housing.in_bearing or {}
     z_col = float(ib_["x"][0]) if ib_ else z_do
     d_col = _da_max(dj, float(ib_.get("D", dj + 5)))   # input inner ring's shoulder, inside the seal
-    shaft = {"d": dj, "segments": [(z_se, x_b1, 0.0, bd / 2), (x_b1, z_fr, 0.0, d_land / 2), (z_fr, z_dc, 0.0, D_fl / 2),
+    # the rear journal is k5 only under the bearing: behind it (DIN 471 groove, magnet pocket) it is relieved, so the
+    # inner ring slides on freely until its own seat
+    x_rr = x_b0 - g471[1]
+    shaft = {"d": dj, "segments": [(z_se, x_rr, 0.0, (bd - REAR_RELIEF) / 2), (x_rr, x_b1, 0.0, bd / 2), (x_b1, z_fr, 0.0, d_land / 2), (z_fr, z_dc, 0.0, D_fl / 2),
                                    (z_dc, z_do, 0.0, cup.d_hub / 2), (z_do, z_col, 0.0, d_col / 2), (z_col, x_rel, 0.0, dj / 2)]
                                   + ([(x_rel, xg0, 0.0, rel["d"] / 2)] if rel else []),
-             "relief": rel, "rear_d": bd,
+             "relief": rel, "rear_d": bd, "rear_relief": {"d": bd - REAR_RELIEF, "z": (z_se, x_rr),
+                                                          "text": f"Ø{bd:g} −0.05/−0.15 (relief: the rear inner ring slides on)"},
              "flange": {"D": D_fl, "t": t_fl, "z": (z_fr, z_dc), "thread": "M3", "holes": cup.n_bolts, "pcd": cup.pcd,
                         "thread_depth": L_rs - cup.t_end + 0.5},
              "spigot": {"d": cup.d_hub, "fit": cup_fit, "text": f"{cup_fit} (hub bore H7), pressed on", "z": (z_dc, z_do)},
@@ -545,11 +583,19 @@ def stacked_assembly(a: ActuatorDesign, gap: float = 1.0, tube_wall: float = 3.0
                     RUNNING_CLEAR, "mm", upper=False),
               *([Check("planet pins and their rings to the bulkhead (axial)", _stack(d)["pin"][0] - min(0.0, (wall.get("recess") or (0.0,))[0]),
                        0.5, "mm", upper=False),
+                 Check("spigot O-ring squeeze, least (ISO 3601-2 static radial)", wall["oring"]["squeeze"][0], 0.10, "", upper=False),
+                 Check("spigot O-ring squeeze, most", wall["oring"]["squeeze"][1], 0.30, ""),
+                 Check("spigot O-ring groove fill, most", wall["oring"]["fill"], 0.85, ""),
+                 Check("spigot O-ring stretch on the groove, least (largest ring)", wall["oring"]["stretch"][0], 0.01, "", upper=False),
+                 Check("spigot O-ring stretch on the groove, most", wall["oring"]["stretch"][1], 0.05, ""),
+                 Check("spigot land on face B's side, beyond the bore's lead-in", wall["oring"]["lands"][0], 0.5, "mm", upper=False),
+                 Check("spigot land on the gear side (lip)", wall["oring"]["lands"][1], 0.8, "mm", upper=False),
+                 Check("spigot lip to the planets and the ring gear (axial)", wall["oring"]["lip_to_gears"], RUNNING_CLEAR, "mm", upper=False),
                  Check("bulkhead spigot left under the pin recess", (wall["recess"][0] if wall.get("recess") else 0.0) - wall["spigot"][0],
                        1.0, "mm", upper=False)] if host else []),
               Check("can wall under the countersunk radial screw heads (ISO 10642 M3, k 1.86)", r_co - r_ci, 1.86 + 0.1,
                     "mm", upper=False),
-              Check("shaft land (rear bearing's shoulder) within its inner ring (d_a max)", shaft["segments"][1][3] * 2,
+              Check("shaft land (rear bearing's shoulder) within its inner ring (d_a max)", shaft["segments"][2][3] * 2,
                     _da_max(bd, bD), "mm"),
               *([Check("shaft collar (input bearing's shoulder) within its inner ring (d_a max)", shaft["collar"]["d"],
                        _da_max(float(h.in_bearing["d"]), float(h.in_bearing["D"])), "mm")] if h.in_bearing else []),
@@ -695,7 +741,10 @@ def part_solid(a: ActuatorDesign, part: str, asm: StackedAssembly | None = None)
         body = body.cut(_radial_holes(1.7, cr["screws"], cr["screw_z"], c["r_in"] - 1, c["r_out"] + 1, cr["screw_angle"]))
         body = body.cut(_radial_csk(cr["screws"], cr["screw_z"], c["r_out"], CSK_M3, 1.7, cr["screw_angle"]))
         pn = w["pins"]                                 # dowel pin holes, reamed with the gear cover at assembly
-        if pn is None:                                 # bulkhead: the spigot locates the gear unit
+        if pn is None:                                 # bulkhead: the spigot locates the gear unit, its O-ring seals it
+            og = w.get("oring")
+            if og:
+                body = body.cut(cyl(w["spigot"][2] + 1, *og["z"]).cut(cyl(og["groove_d"] / 2, og["z"][0] - 1, og["z"][1] + 1)))
             return body
         return body.cut(ring_of_holes(pn["d"] / 2, pn["pcd"], pn["n"], w["z0"] - 1, w["z1"] + 1, pn["phase"]))
     if part == "carrier":
@@ -708,8 +757,8 @@ def part_solid(a: ActuatorDesign, part: str, asm: StackedAssembly | None = None)
         ld = cr["leads"]
         for x_, y_ in ld["xy"]:                        # under the board's phase pads
             body = body.cut(cyl(ld["d"] / 2, cr["plate"][0] - 1, cr["plate"][1] + 1, (x_, y_)))
-        sx, sy = cr["sensor"]["xy"]                    # the thermistor's leads
-        body = body.cut(cyl(cr["sensor"]["d"] / 2, cr["plate"][0] - 1, cr["plate"][1] + 1, (sx, sy)))
+        sx, sy = cr["sensor"]["xy"]                    # the thermistor's leads, in the board's coordinates seen from the rear
+        body = body.cut(cyl(cr["sensor"]["d"] / 2, cr["plate"][0] - 1, cr["plate"][1] + 1, (-sx, sy)))   # x runs the other way here
         ps = cr["pcb_screws"]                          # holes for the board, tapped through the plate
         body = body.cut(ring_of_holes(1.25, 2 * ps["r"], ps["n"], cr["plate"][0] - 1, cr["plate"][1] + 1, ps["angle"]))
         b, gx = asm.bearing, asm.bearing["groove_housing_x"]   # groove for the rear bearing's DIN 472 ring
@@ -923,6 +972,8 @@ def actuator_parts(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                                       "into the gear unit housing" if w.get("host") else
                                       f"ISO 4762 {w['screw']} × {w['screw_len']:g}, through the front wall into the gear unit housing"),
          "property class 8.8, zinc flake coated"),
+        *([("O-ring", 1, w["oring"]["text"].split(": ")[0] + "; a thin film of the gear grease on it before the spigot goes in",
+             "NBR 70 Shore A")] if w.get("oring") else []),
         ("Carrier screw", cr["screws"], f"ISO 10642 M3 × {asm.screws['carrier_len']:g}, countersunk flush, radial through the can into the "
                                         "carrier", "property class 8.8, zinc flake coated"),
         ("Rear cover screw", rc["screws"], f"ISO 10642 M3 × {asm.screws['rear_len']:g}, countersunk flush, radial through the carrier rim",
@@ -942,8 +993,15 @@ def actuator_parts(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
         + ([("Dowel pin", w["pins"]["n"], f"{w['pins']['type']}; {w['pins']['holes']}, on Ø{w['pins']['pcd']:g}",
              "steel, hardened, ISO 8734 type A")] if w["pins"] else [])
         + [("Thermal compound", 1, "thin layer on face B of the stator carrier and on its spigot in the can bore (the "
-                                   "heat path from the stator to the gear unit); about 0.5 g", "non-curing silicone paste, "
-                                   "≥ 1 W/(m·K), e.g. Arctic MX-4")])
+                                   "heat path from the stator to the gear unit)" + ("; over the whole of the bulkhead's face on "
+                                   "the gear unit, round its screw holes (heat path and grease seal); about 1 g" if w.get("host")
+                                   else "; about 0.5 g"), "non-curing silicone paste, "
+                                   "≥ 1 W/(m·K), e.g. Arctic MX-4")]
+        + ([("Gear grease", 1, f"{a.gearbox.housing.lubricant['text']}: the gear unit set's lubricant, filled at this "
+                               "assembly, all of it on the ring teeth and round the planets before the bulkhead goes on; "
+                               "a thin film (≤ 0.5 cm³) on the sun teeth",
+             "synthetic base, EP, NLGI 0, compatible with NBR (the O-ring), e.g. a gear grease for sealed-for-life units")]
+           if w.get("host") and a.gearbox.housing.lubricant else []))
 
 
 def stator_parts(a: ActuatorDesign, asm: StackedAssembly | None = None, info: DrawingInfo | None = None,
@@ -956,7 +1014,7 @@ def stator_parts(a: ActuatorDesign, asm: StackedAssembly | None = None, info: Dr
     b, t, cl, cr = asm.bearing, asm.tube, asm.clamp, asm.carrier
     return _rows([
         ("Stator carrier", 1, f"{pn('stator_carrier')}: spigot Ø{2 * asm.can['r_in']:g} {cr['fit_class']}, stator seat "
-                              f"Ø{2 * t['r_out']:.2f} {t['seat_fit']}, bearing seat Ø{b['D']:g} H7", "EN AW-6063 T6, anodised"),
+                              f"Ø{2 * t['r_out']:.2f} {t['seat_fit']}, bearing seat Ø{b['D']:g} {b['housing_fit']}", "EN AW-6063 T6, anodised"),
         ("Wound stator", 1, f"stator core {mi.part_number('stator')} with {G.Q} tooth coils {mi.part_number('winding')}",
          "see the motor set"),
         ("Clamp ring", 1, f"{pn('clamp_ring')}: Ø{2 * cl['r_out']:g}/Ø{2 * cl['r_in']:g} × {cl['t']:g}, {cl['screws']} × "
@@ -1251,6 +1309,7 @@ def actuator_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: St
     b, cl = asm.bearing, asm.clamp
     th = asm.thermal
     host = bool(asm.wall.get("host"))
+    it = {p: n for n, p, *_ in items}                  # item numbers from the parts list
     lines = [f"Stacked layout: outer-rotor SPM motor {G.Q}s/{G.P}p behind a single-stage planetary, i {g.ratio:.3f}, the "
              "rotor cup's closed end towards the gear unit and its open side towards the controller. "
              f"Sub-assemblies: gear unit {gi.part_number('assembly')}, stator {info.part_number('stator_assembly')}, "
@@ -1262,17 +1321,18 @@ def actuator_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: St
              f"{a.motor.T_peak:.1f} N·m) and bonded on the tube; the stack stands {asm.tube['stack_proud']:g} mm beyond the "
              "tube end so the ring always bears on it.",
              f"Motor shaft: the sun pinion is cut on it; the rear bearing {b['designation']}-2Z in the carrier's web locates "
-             f"its rear end (inner ring between the land and item 5, outer ring floating, pushed forward by a wave spring "
+             f"its rear end (inner ring between the land and item {it['Retaining ring, shaft']}, outer ring floating, pushed forward by a wave spring "
              f"behind {b['ring_housing']}); the spring preloads it and the input bearing, which locates the shaft. "
              + ("The bulkhead's spigot centres the gear unit; the input bearing seat and the spigot are turned with the can "
                 "bore in one clamping. " if host else
-                "The motor housing is pinned to the gear unit's cover (item 11): drill and ream the pin holes through the "
+                f"The motor housing is pinned to the gear unit's cover (item {it.get('Dowel pin', '–')}): drill and ream the pin holes through the "
                 "wall into the cover with the housing's bore and the cover bearing seat on a mandrel. ")
              + f"The carrier pilots in the can bore ({asm.carrier['fit']}) and bears on the can's rear face.",
-             f"Assembly: see the assembly sequence. Motor housing to the gear unit with items 7 at "
+             f"Assembly: see the assembly sequence. Motor housing to the gear unit with items {it['Cover screw']} at "
              f"{h.fasteners['cover_screws'].split(', ')[-1]}" + ("" if host else " and the dowel pins") + "; rotor into the "
-             "stator sub-assembly in a fixture (magnet pull), item 5 from the rear; motor into the housing from the rear, "
-             "sun into the planets, items 8; motor controller on its spacers, the phase leads soldered into its pads; thermal gel on the cover's land; rear cover with items 9." + (
+             f"stator sub-assembly in a fixture (magnet pull), item {it['Retaining ring, shaft']} from the rear; motor into the "
+             f"housing from the rear, sun into the planets, items {it['Carrier screw']}; motor controller on its spacers, the "
+             f"phase leads soldered into its pads; thermal gel on the cover's land; rear cover with items {it['Rear cover screw']}." + (
                  f" With the motor in, check the sun–planet meshes at {MESH_CHECK_POSITIONS} output positions over one "
                  f"turn: backlash at each, turning torque at none over {TIGHT_SPOT_RATIO:g} × the mean (the sun's "
                  "offset passes only statistically)." if host else ""),
@@ -1282,7 +1342,7 @@ def actuator_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: St
              f"Heat path: stator → carrier → can → gear unit. At the rated heat ({th['P']:.0f} W, of which {th['P_iron']:.0f} W iron) the stator seat runs "
              f"{th['dT_stator']:.0f} K and the carrier plate (PCB side) {th['dT_plate']:.0f} K above the gear unit "
              "(conduction estimate).",
-             f"Air gap {G.g * 1e3:g} mm: concentricity of the stator seat to the shaft axis ≤ {0.1 * G.g * 1e3:.2f} mm; "
+             f"Air gap {G.g * 1e3:g} mm magnetic ({G.g * 1e3 - MAGNET_BOND_LINE:.3f} mm mechanical, over the magnets' bond line): concentricity of the stator seat to the shaft axis ≤ {0.1 * G.g * 1e3:.2f} mm; "
              f"running clearances rotor to fixed parts ≥ 0.5 mm (checked: {'all pass' if asm.ok else '; '.join(asm.problems())}).",
              f"Mass from the drawn parts {ms['total'] * 1e3:.0f} g; bought parts, screws and electronics excluded. "
              f"Analytical estimate {a.mass * 1e3:.0f} g, length {a.length * 1e3:.1f} mm (drawn {asm.length:.1f} mm).",
@@ -1358,7 +1418,7 @@ def stator_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stac
                                           f"{t['clearance'][1]:.3f}), retaining compound, clamped"),
             ("Stator centring", f"fixture: mandrel in the bearing seat, collet on the stator OD, "
                                 f"{t['fixture']['mandrel_TIR'] + t['fixture']['TIR']:g} TIR"),
-            ("Rear bearing / seat", f"{b['designation']} outer ring / Ø{b['D']:g} H7"),
+            ("Rear bearing / seat", f"{b['designation']} outer ring / Ø{b['D']:g} {b['housing_fit']}"),
             ("Carrier spigot / can bore", f"Ø{2 * asm.can['r_in']:g} {cr['fit_class']} / H7, {cr['screws']} radial M3"),
             ("Phase leads", cr["leads"]["text"]),
             ("Clamp screws", f"{cl['screws']} × ISO 10642 {cl['screw']} × {cl['screw_len']:g}, {cl['torque']:g} N·m, thread locker"),

@@ -6,6 +6,48 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **O-ring at the bulkhead joint:** the bulkhead's Ø76 k5 spigot (ACT-130) carries an O-ring 73 × 1 (ISO 3601-1,
+  NBR 70, always stretched 1.2–2.8 %) in a Ø74.46 h8 × 1.5 groove that starts 0.5 mm beyond the gear housing bore's
+  1 × 15° lead-in; an outer lip Ø76/Ø72 carries the spigot 1.1 mm on towards the gears (0.4 mm short of the planets
+  and the ring gear) as the gear-side land. Squeeze 10.9–28.7 %, fill 79 %. Face B stays metal to metal with thermal
+  compound, so the heat path and the stator temperature rise are unchanged. New checks for squeeze, fill, stretch,
+  both lands and the lip's clearance; the ring gear's retaining compound is wiped out of the bore beyond the ring, and
+  the gear grease must suit NBR.
+
+- **Gear grease in the actuator build:** the assembly sequence greases the gear unit (ring teeth and planets before
+  the bulkhead closes it, the rest on the sun teeth) and records the motor's no-load turning torque at the mesh check;
+  the actuator parts list carries the grease. `ActuatorDesign.T_rated_with_drag` and a datasheet row give the
+  continuous torque with an estimated grease and seal drag (`GREASE_DRAG`, 0.05 N·m at the motor: 8.2 N·m for the example),
+  provisional until measured.
+- **Gear grease NLGI 0** in place of the semi-fluid NLGI 00 (`lubrication_advice`): it stays in the meshes better in a
+  sealed unit; the planet bearings are packed with it before the planets go on their pins, and it is worked into
+  each mesh by hand at assembly. Same fill (about 35 % of the free volume); no part changes.
+- **Grease kept in the gear unit:** the thermal compound covers the whole of the bulkhead's face round its screw
+  holes (heat path and seal); a flexible anaerobic flange sealant fills the retainer's 0.02–0.05 mm gap to the
+  housing; the gear sheets name the output bearing's sealed UU version; the planet pins are pressed with retaining
+  compound. The ACT-100 notes take their item numbers from the parts list.
+- Second review: the no-load drag run moves to after the controller is fitted and run in, followed by a leak check
+  at the bulkhead joint and the retainer; the retainer's sealant bead runs outside the bearing's outer ring and round
+  every screw hole, with activator on the anodised faces; the gear unit's parts list gains the flange sealant and the
+  planet pins' retaining compound (kept off the raceway); the output bearing is RB2508UUC0 everywhere.
+  The sun offset chain takes the C0 clearance as 0 to +0.015 mm (was ≤ 0.010).
+
+### Fixed
+- **Stator carrier CAD:** the thermistor lead hole was cut mirrored (x +16.5 in the assembly frame); it is now under the
+  board's thermistor header (x +16.5 seen from the rear, −16.5 in the CAD), as ACT-170 shows. A test checks it.
+- **Radial screw positions** are dimensioned from the faces their mating parts seat on, with inspection entries:
+  carrier screws 5.00 ±0.05 from face C on ACT-130 and from B on ACT-170; rear cover screws 3.75 ±0.05 from the joint
+  ring on ACT-170 and from the spigot's end face on ACT-150 (worst-case offset of hole to thread 0.10).
+- **ACT-110:** the rear bearing seat reads H6, as on ACT-170 and in the design.
+- **Magnet bond line** (new `MAGNET_BOND_LINE` = 0.075 mm, 0.05–0.10): it is non-magnetic, so it counts as part of
+  the motor model's 0.50 mm gap; the mechanical gap between the magnets and the teeth is 0.425 mm. The air-gap chain
+  gains the bond line (0.325 mm worst case against the 0.25 limit) and the assembly and stator sheets state both gaps.
+  The rotor cup's seat and the magnets are unchanged.
+- **Motor shaft (ACT-140):** the rear journal is k5 only under the rear bearing and its ring; behind it (new
+  `REAR_RELIEF`) it is Ø10 −0.05/−0.15, so the inner ring slides on instead of being pressed over 29 mm.
+
 ### Changed
 
 - **Bought motor controller in the electronics bay** (`MOTEUS_X1`, `stacked_assembly(controller=...)`): the mjbots

@@ -18,6 +18,7 @@ from emachines.actuator.system import (
     StackedLayout,
     ActuatorRequirements,
     ActuatorDesign,
+    GREASE_DRAG,
     evaluate_actuator,
 )
 from emachines.actuator.design import (
@@ -121,6 +122,7 @@ __all__ = [
     'StackedLayout',
     'ActuatorRequirements',
     'ActuatorDesign',
+    'GREASE_DRAG',
     'evaluate_actuator',
     'RANK_KEYS',
     'gearbox_candidates',

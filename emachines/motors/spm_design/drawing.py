@@ -21,7 +21,7 @@ from ...drafting.inspection import inspection_sheet, write_inspection_record
 from .motor import SPMMotor
 from ...inductance.endwinding import RHO_CU_20, ALPHA_CU
 from .requirements import RHO_MAGNET, RHO_CU
-from .cad import lamination_outline, magnet_outline, end_overhang, RotorCup, rotor_cup
+from .cad import lamination_outline, magnet_outline, end_overhang, RotorCup, rotor_cup, MAGNET_BOND_LINE
 
 # %% auto #0
 __all__ = ['MOTOR_SHEETS', 'WIRE_D', 'LEAD_MM2', 'MOTOR_PART_TITLES', 'motor_info', 'motor_parts', 'motor_drawing', 'stator_fits',
@@ -264,7 +264,8 @@ def motor_drawing(m: SPMMotor, info: DrawingInfo | None = None, cup: RotorCup | 
              f"star connection; slot layout and connections on {info.part_number('winding')}.",
              f"Magnets: {G.P} × {req.magnet}, radially magnetised, alternate poles, bonded in the rotor {'cup' if cup.rotor == 'outer' else 'sleeve'} "
              f"(epoxy, ≥ 150 °C); magnet arc {G.alpha_m:g} of the pole pitch; Br {req.Br:.3f} T at {req.T_magnet:g} °C.",
-             f"Air gap {G.g * 1e3:g} mm radial; concentricity of stator and rotor ≤ {0.1 * G.g * 1e3:.2f} mm.",
+             f"Air gap {G.g * 1e3:g} mm radial (magnetic, with the magnets' {MAGNET_BOND_LINE:g} mm bond line; mechanical "
+             f"{G.g * 1e3 - MAGNET_BOND_LINE:.3f} mm); concentricity of stator and rotor ≤ {0.1 * G.g * 1e3:.2f} mm.",
              f"Coil ends shown as envelopes, {e:.1f} mm beyond the stack (straight leg {req.l_ext * 1e3:g} mm + half the bundle).",
              f"Analytical design ({m.model}): {m.label()}. The motor data count magnets and back iron only; with the "
              f"rotor {'cup' if cup.rotor == 'outer' else 'sleeve'} ({info.part_number('rotor')}) the rotor is "

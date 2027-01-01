@@ -14,6 +14,7 @@ from ..drafting.sheet import DrawingInfo, Sheet, table, notes, title_block
 from ..gears.components import Check
 from ..gears.manufacturing import iso286_limits, iso1328_tolerances
 from ..gears.drawing import _stack
+from ..motors.spm_design.cad import MAGNET_BOND_LINE
 from .system import ActuatorDesign
 from .assembly import MESH_CHECK_POSITIONS, THERMAL_PAD, sun_offset_limit, StackedAssembly, stacked_assembly, actuator_info, _title_line, _spm, _section, SECTION_PARTS
 
@@ -302,6 +303,8 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
         Link("nominal air gap", "motor design", g, 0, 0, at=(zm - L / 4, (r_sg + r_mg) / 2)),
         Link("stator Ø at the air gap (core −0.02/−0.08)", "MOT stator core", 0, 0.04, 0.01, at=(zm - L / 4, r_sg)),
         Link("magnet thickness ±0.03", "MOT magnet", 0, 0.03, -0.03, -1, at=(zm - L / 4, (r_mg + cup.r_seat) / 2)),
+        Link("magnet bond line 0.05–0.10 (inside the magnetic gap)", "MOT rotor cup", MAGNET_BOND_LINE,
+             0.10 - MAGNET_BOND_LINE, 0.05 - MAGNET_BOND_LINE, -1, at=(zm - L / 4, cup.r_seat)),
         Link(f"magnet seat Ø{2 * cup.r_seat:.2f} H8", "MOT rotor cup", 0, iso286_limits(2 * cup.r_seat, "H8")[0] / 2, 0,
              at=(zm - L / 4, cup.r_seat)),
     ) + tuple(replace(l, sense=-1.0) for l in ecc), lower=gap_min * g,
@@ -441,7 +444,7 @@ def stackup(a: ActuatorDesign, asm: StackedAssembly | None = None, ecc_wc: float
              (obD_up - (-0.011)) / 2, 0, at=(sum(ob["x1"]) / 2, ob["D"] / 2), radial=True),
         Link(f"output bearing {ob['designation']} inner ring radial runout (0.006)", "THK catalogue", 0, 0.003, 0,
              at=(sum(ob["x1"]) / 2, ob["d"] / 2), radial=True),
-        Link("output bearing radial clearance (C0, ≤ 0.010)", "THK catalogue", 0, 0.005, 0,
+        Link("output bearing radial clearance (C0, 0 to +0.015)", "THK catalogue", 0, 0.0075, 0,
              at=(sum(ob["x1"]) / 2, ob["dp"] / 2), radial=True),
         Link(f"carrier seat Ø{ob['d']:g} h6 in the inner ring's bore", "PG carrier, THK catalogue", 0,
              (0.0 - obd_lo) / 2, 0, at=(sum(ob["x1"]) / 2, ob["d"] / 2 - 0.5), radial=True),
