@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 from matplotlib.figure import Figure
 
+from .tools import tool_info
 from ..drafting.sheet import DrawingInfo
 from ..drafting.cad import cut_away, as_shape, COLOURS
 from ..motors.spm_design.cad import end_overhang
@@ -76,8 +77,8 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      f"{G.Q} coils) from the front onto the tube, against the collar, the phase leads through the "
                      f"{cr['leads']['n']} lead holes of the carrier plate, the stator turned so tooth 1 sits where the "
                      f"connection sheet {info.part_number('wiring')} shows it and each start run ends beside its lead hole. "
-                     "Before the compound sets, centre the stack in the "
-                     "fixture (mandrel expanded in the bearing seat, collet closed on the stator OD) and leave it there until "
+                     "Before the compound sets, centre the stack in the stator "
+                     f"centring fixture {tool_info().part_number('stator_fixture')} (sleeve expanded in the bearing seat, collet closed on the stator OD) and leave it there until "
                      "the compound has cured. No heating.", ("stator stack", "coil "), S1, dz),
         AssemblyStep("stator sub-assembly", "Rear bearing",
                      f"Press the {b['designation']}-2Z from the rear, through the carrier plate and the stator tube, into the "
@@ -93,7 +94,7 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      f"{cl['T_friction']:.0f} N·m of friction torque. The ring bears on the stack only.",
                      ("clamp ring",), S3, 10),
         AssemblyStep("rotor sub-assembly", "Magnets in the rotor cup",
-                     f"Bond the {G.P} magnets into the rotor cup with alternate polarity as the motor set "
+                     f"Bond the {G.P} magnets into the rotor cup with alternate polarity, spaced by the magnet jig {tool_info().part_number('magnet_jig')}, as the motor set "
                      f"{mi.part_number('motor')}; cure.", R1, R1),
         AssemblyStep("rotor sub-assembly", "Rotor cup onto the shaft",
                      f"Slide the cup on from the front, over the sun teeth and the front journal, and press it onto the spigot "
@@ -131,9 +132,9 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      ("motor housing", "dowel pins"), H1, -20),
     ]) + [
         AssemblyStep("final assembly", "Rotor into stator",
-                     "Guide the rotor in from the front in a fixture (the magnets pull it in): the rear journal passes the "
+                     f"Guide the rotor in from the front in the fixture {tool_info().part_number('rotor_fixture')} (the magnets pull it in): the rear journal passes the "
                      f"clamp ring and enters the rear bearing. Support the bearing's inner ring from the rear, through the "
-                     f"carrier plate, and press the journal (k5) in until shoulder C seats on the inner ring. Fit "
+                     f"carrier plate, and press the journal (k5) in until the shaft's land shoulder seats on the inner ring. Fit "
                      f"{b['ring_shaft']} on the shaft from the rear. The shaft now turns freely.",
                      R3, F1, dz),
         AssemblyStep("final assembly", "Motor into the housing",
@@ -182,11 +183,11 @@ class StepRenderer:
     """
 
     def __init__(self, a: ActuatorDesign, asm: StackedAssembly | None = None, cut: bool = True,
-                 width: int = 560, height: int = 440, seed: int = 0):
+                 width: int = 560, height: int = 440, seed: int = 0, parts: list | None = None):
         self.asm = asm or stacked_assembly(a)
         self.size = (width, height)
         self.seed = seed
-        parts = assembly_solids(a, self.asm)
+        parts = assembly_solids(a, self.asm) if parts is None else parts
         parts = cut_away(parts) if cut else parts
         pal = {**COLOURS, "pcb": PCB_COLOUR}
         tol = max(2 * self.asm.can["r_out"], self.asm.length) / 400
