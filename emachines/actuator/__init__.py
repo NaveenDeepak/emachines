@@ -109,6 +109,15 @@ from emachines.actuator.tools import (
     render_tools,
     save_tools,
 )
+from emachines.actuator.wiring import (
+    WIRING_STEP,
+    LEAD_SLACK,
+    PhaseWiring,
+    WiringLayout,
+    coil_groups,
+    wiring_layout,
+    wiring_drawing,
+)
 
 __all__ = [
     'ARCMIN',
@@ -200,4 +209,11 @@ __all__ = [
     'tool_drawings',
     'render_tools',
     'save_tools',
+    'WIRING_STEP',
+    'LEAD_SLACK',
+    'PhaseWiring',
+    'WiringLayout',
+    'coil_groups',
+    'wiring_layout',
+    'wiring_drawing',
 ]

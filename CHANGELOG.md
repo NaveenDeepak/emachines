@@ -8,6 +8,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Winding connections (`actuator.wiring`, sheet ACT-190):** `coil_groups` splits each phase of a tooth-coil winding
+  into runs of adjacent coils; `wiring_layout` chooses the order of each phase's groups, the crossover directions,
+  the stator's orientation, the phase-to-pad assignment and the star point so the loose wires behind the stack pile
+  up least (two bundles of the 6-strand wire for the example), and `wiring_drawing` draws it for the winder and the
+  assembler. Each soldered lead joint (`SPLICE_D` × `LEAD_JOINT_L`) stands in its Ø4.5 hole in the carrier plate (`LEAD_HOLE`), so the lead leaves it straight for the pad, and the star point (`SPLICE_D` × `SPLICE_L`) lies radially behind the coil ends, all under thin-wall PVDF heat-shrink 2:1; only the three 1 mm² PTFE leads go through the carrier
+  plate into the pads. The parts list gains the leads, the joint sleeves and solder, and the stator step says
+  how to orient the stator.
+- **Room behind the stack for the connections:** `stacked_assembly(lead_layers=2)` keeps the carrier plate clear of
+  `lead_layers` light-wall PTFE-sleeved wire bundles and of the soldered joints (`SPLICE_D`) behind the coil ends, and keeps the
+  tube's collar low enough for one sleeved bundle beside it, with a check for each (and for the stack's pressure on
+  the collar on its real contact width, `COLLAR_EDGE`, with a sharp outer edge and an undercut called out on the
+  carrier sheet): the example's plate moves 1.6 mm back (115.6 mm long), the stator rise is 19.5 K of 20. `ACTUATOR_SHEETS` now lists the stack-up (ACT-180) and the
+  connection sheet (ACT-190).
+
 - **O-ring at the bulkhead joint:** the bulkhead's Ø76 k5 spigot (ACT-130) carries an O-ring 73 × 1 (ISO 3601-1,
   NBR 70, always stretched 1.2–2.8 %) in a Ø74.46 h8 × 1.5 groove that starts 0.5 mm beyond the gear housing bore's
   1 × 15° lead-in; an outer lip Ø76/Ø72 carries the spigot 1.1 mm on towards the gears (0.4 mm short of the planets

@@ -212,6 +212,8 @@ def stator_fixture(a: ActuatorDesign, asm: StackedAssembly | None = None, sleeve
         Check("pressure ring clear of the coil ends (radial)", G.r_tooth_root * k - r_p1, 1.0, "mm", upper=False),
         Check("pressure ring clear of the bond line (radial)", r_p0 - ro, 0.3, "mm", upper=False),
         Check("pressure ring's largest sideways shift: still on the yoke, clear of the coil ends", G.r_tooth_root * k - r_p1 - 0.2, 1.0, "mm", upper=False),
+        Check("pressure ring presses on the stack over the collar behind it (radial overlap)", min(r_p1, t["collar"][2]) - r_p0, 0.15, "mm", upper=False),
+        Check("plungers' pressure on the collar (3 × 18 N)", 54.0 / (math.pi * (t["collar"][2] ** 2 - r_p0 ** 2)), 10.0, "N/mm²"),
         Check("spring plungers' balls inside the pressure ring's edge (radial)", r_p1 - r_pl - 1.5, 0.5, "mm", upper=False),
         Check("arbor screw: thread left in its hole", L_scr - (t_base - L_sp) - 2.0, 10.0, "mm", upper=False),
         Check("arbor screw: room to the end of the thread", 16.0 - (L_scr - (t_base - L_sp) - 2.0), 1.0, "mm", upper=False),
@@ -795,7 +797,7 @@ def _fixture_drawing(a: ActuatorDesign, fx: StatorFixture, asm: StackedAssembly,
              f"Lower the stator carrier {ai.part_number('stator_carrier')} over the arbor, rim on item 12. Slide on item 6, tighten item 8 to "
              f"{fx.arbor['torque']:g} N·m: the sleeve now fills the bearing seat.",
              f"Apply retaining compound to the stator seat. Slide on the wound stator ({mi.part_number('stator')}, {mi.part_number('winding')}), its leads "
-             "through the carrier plate and the base's window, down to the collar.",
+             f"through the carrier plate and the base's window, down to the collar, tooth 1 turned to its place on {ai.part_number('wiring')}.",
              "Set item 7 on the stack. Lower the bell with item 4 hanging loose on items 10, the marks on bell and arbor in line, and seat it with item 9. "
              "Items 11 are set once so that their balls are pressed half way in.",
              f"Tighten items 10 crosswise in three passes to {fx.ring['torque']:g} N·m, before the compound sets. Check that the stack stands "
@@ -1271,10 +1273,11 @@ def _rotor_fixture_drawing(a: ActuatorDesign, rx: RotorFixture, asm: StackedAsse
              ("", "Press force", "", f"≤ {f['press'] / 1e3:.1f} kN for the k5 journal at the largest interference: {rx.drive['torque']:.0f} N·m on item 11"),
              ("", "Torques", "", f"items 9 on item 3: {rx.rods['torque']:g} N·m; all others by hand, then a quarter turn")]
     ai, mi = actuator_info(), motor_info()
+    z_j0 = rx.jack["z"] + rx.start - asm.clamp["z"][1]         # the jack's end at the start, from the clamp ring
     lines = [f"Before use: the stator {ai.part_number('stator_assembly')} is complete with clamp ring, rear bearing and spring; the rotor {ai.part_number('rotor_assembly')} "
              "is balanced and has its input bearing on. Clean the magnets of steel chips. Keep loose steel tools away.",
              "Set the stator on item 1, leads through the window and tied clear of item 13; item 5 comes up behind the rear bearing. Fit item 2 on the spigot, item 3 on top, and tighten items 9 on it.",
-             f"Turn item 7 up until its end is {abs(rx.jack['z'] + rx.start - asm.motor_z0):.0f} above the stack's front face. Oil the journal. Lower the rotor into item 2 until it rests on "
+             f"Turn item 7 up until its end is {abs(z_j0):.1f} {'below' if z_j0 < 0 else 'above'} the clamp ring's front face. Oil the journal. Lower the rotor into item 2 until it rests on "
              "item 7. Keep fingers out of the barrel.",
              "Put on item 6, 12 and item 4 with item 11, and set item 4 level.",
              "Turn item 7 down by one turn, then item 11 until the rotor rests on item 7 again. Repeat all the way: never leave more than 1.5 between them, or the magnets snatch the rotor in. Until the press starts, only item 7 holds the rotor.",
