@@ -96,6 +96,9 @@ from emachines.actuator.wiring import (
     coil_groups,
     wiring_layout,
     wiring_drawing,
+    LEAD_OD,
+    LEAD_CORE,
+    wiring_solids,
 )
 
 __all__ = [
@@ -176,4 +179,7 @@ __all__ = [
     'coil_groups',
     'wiring_layout',
     'wiring_drawing',
+    'LEAD_OD',
+    'LEAD_CORE',
+    'wiring_solids',
 ]

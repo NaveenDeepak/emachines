@@ -12,13 +12,15 @@ import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.patches import Polygon
 
+from ..drafting.cad import require_cadquery, cyl
 from ..drafting.sheet import DrawingInfo, Sheet, INK, THIN, table, notes, title_block
 from ..gears.components import Check
 from .system import ActuatorDesign
 from .assembly import SPLICE_D, SPLICE_L, SLEEVE_WALL, StackedAssembly, stacked_assembly, actuator_info, _spm, _title_line
 
 # %% auto #0
-__all__ = ['WIRING_STEP', 'LEAD_SLACK', 'PhaseWiring', 'WiringLayout', 'coil_groups', 'wiring_layout', 'wiring_drawing']
+__all__ = ['WIRING_STEP', 'LEAD_SLACK', 'LEAD_OD', 'LEAD_CORE', 'PhaseWiring', 'WiringLayout', 'coil_groups', 'wiring_layout',
+           'wiring_drawing', 'wiring_solids']
 
 # %% ../../nbs/actuator/09_wiring.ipynb #f782ebc6
 WIRING_STEP = 7.5        # the stator's orientations tried, in degrees (half a tooth pitch for 24 teeth)
@@ -238,27 +240,15 @@ def wiring_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stac
         sgn = "+" if pw.senses[k] > 0 else "−"
         sh.text(*P((r_root + r_g) / 2, th), f"{pw.phase}{k + 1}{sgn}", size=1.7, ha="center", va="center")
         sh.text(*P(r_g + 3.5, th), f"{t + 1}", size=1.9, ha="center", va="center")
-    # the ring: each bundle on its own radius so the layers show
-    lane: dict[int, int] = {}
-    def run(a0: float, a1: float, d: int, col: str, ls: str = "-") -> None:
-        cells = np.nonzero(_arc(a0, a1, d))[0]
-        k = max((lane.get(int(c), 0) for c in cells), default=0)
-        for c in cells:
-            lane[int(c)] = k + 1
+    # the ring: each bundle on its lane's radius so the layers show (the lanes of `wiring_solids`)
+    for ph, kind, a0, span, k in _lanes(wl):
         r = wl.r_ring - 0.6 + 0.9 * k
-        n = max(2, len(cells))
-        ths = np.linspace(a0, a0 + d * len(cells), n)
-        sh.ax.plot([P(r, t_)[0] for t_ in ths], [P(r, t_)[1] for t_ in ths], color=col, lw=1.1, ls=ls)
+        ths = np.linspace(a0, a0 + span, max(2, int(abs(span))))
+        sh.ax.plot([P(r, t_)[0] for t_ in ths], [P(r, t_)[1] for t_ in ths], color=_PHASE_COLOURS[ph], lw=1.1,
+                   ls={"crossover": "-", "start run": "--", "end run": ":"}[kind])
     for pw in wl.phases:
         col = _PHASE_COLOURS[pw.phase]
-        for f_, t_, d_ in pw.crossovers:
-            run(f_, t_, d_, col)
         h_th = math.degrees(math.atan2(pw.lead_xy[1], pw.lead_xy[0])) % 360   # the board's frame, seen from the rear
-        m1, d1 = _short(pw.start, h_th)
-        run(pw.start, h_th, d1, col, "--")
-        m2, d2 = _short(pw.end, wl.star)
-        if m2.sum():
-            run(pw.end, wl.star, d2, col, ":")
         hx, hy = P(math.hypot(*pw.lead_xy), h_th)
         sh.circle((hx, hy), s * asm.carrier["leads"]["d"] / 2, lw=INK)
         sh.line([P(wl.r_ring, h_th), (hx, hy)], lw=1.1, color=col)
@@ -314,4 +304,89 @@ def wiring_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stac
     title_block(sh, "Winding connections", s, info, "wiring", "—", None, (_title_line(a, asm), "Designed with emachines.actuator"))
     setattr(sh.fig, "fai", [])
     return sh.fig
+
+
+# %% ../../nbs/actuator/09_wiring.ipynb #9a0c1911
+LEAD_OD = 1.8            # 1 mm² lead over its PTFE insulation [mm]
+LEAD_CORE = 1.3          # its stranded conductor, through the board's pad [mm]
+
+
+@functools.lru_cache(maxsize=32)
+def _lanes_of(runs: tuple[tuple[str, str, float, float, int], ...]) -> tuple[tuple[str, str, float, float, int], ...]:
+    "Lanes for the runs (phase, kind, from, to, direction): each in the lowest lane free along it, the order giving the fewest lanes."
+    arcs = [(ph, kind, a0, d, _arc(a0, a1, d)) for ph, kind, a0, a1, d in runs]
+    arcs = [r for r in arcs if r[4].sum()]
+    lb = int(np.sum([m for *_, m in arcs], axis=0).max()) if arcs else 0   # no fewer lanes than the deepest pile
+    best: tuple | None = None
+    for order in itertools.permutations(range(len(arcs))):
+        used = np.zeros((len(arcs), 360), bool)
+        lanes = [0] * len(arcs)
+        for i in order:
+            cells = arcs[i][4].astype(bool)
+            k = next(k for k in range(len(arcs)) if not used[k][cells].any())
+            used[k] |= cells
+            lanes[i] = k
+        n = max(lanes, default=-1) + 1
+        if best is None or n < best[0]:
+            best = (n, tuple((ph, kind, a0, float(d * int(m.sum())), lanes[i]) for i, (ph, kind, a0, d, m) in enumerate(arcs)))
+            if n <= lb:
+                break
+    return best[1] if best else ()
+
+
+def _lanes(wl: WiringLayout) -> list[tuple[str, str, float, float, int]]:
+    """
+    (phase, kind, from, signed span [°], lane) of every run round the ring, seen from the rear: the crossovers, the
+    start runs to the lead joints and the end runs to the star point, each on a lane (0 against the stack) so that
+    no two runs share a lane where they overlap, in as few lanes as the pile allows (`wl.layers`).
+    """
+    runs = []
+    for pw in wl.phases:
+        for f_, t_, d_ in pw.crossovers:
+            runs.append((pw.phase, "crossover", f_, t_, d_))
+        h_th = math.degrees(math.atan2(pw.lead_xy[1], pw.lead_xy[0])) % 360
+        runs.append((pw.phase, "start run", pw.start, h_th, _short(pw.start, h_th)[1]))
+        runs.append((pw.phase, "end run", pw.end, wl.star, _short(pw.end, wl.star)[1]))
+    return list(_lanes_of(tuple(runs)))
+
+
+def wiring_solids(a: ActuatorDesign, asm: StackedAssembly | None = None,
+                  wl: WiringLayout | None = None) -> list[tuple[str, str, object]]:
+    """
+    (name, colour key, solid) of the loose wiring between the winding and the controller board, in the assembly's
+    frame [mm]: the sleeved bundles round the ring behind the stack, the soldered joints and the star point, and the
+    three leads through the carrier plate into the board's pads. All fixed. Needs CadQuery.
+    """
+    cq = require_cadquery()
+    asm = asm or stacked_assembly(a)
+    wl = wl or wiring_layout(a, asm)
+    t, ld = asm.tube, asm.tube["leads"]
+    z_s, r_col = t["collar"][1], t["collar"][2]             # the stack's rear face, the collar's radius
+    r_b = r_col + ld["ring"] / 2                            # the bundles' centre line, between collar and slot bottoms
+    d_sl = ld["sleeved"]
+    z_j = z_s - ld["l_end"] - 0.15 - SPLICE_D / 2           # the joints' centre, behind the coil ends
+    pcb = asm.encoder["pcb"]
+    asm_angle = lambda th: 180.0 - th                       # seen from the rear -> the assembly's frame
+    out: list[tuple[str, str, object]] = []
+    for ph, kind, a0, span, k in _lanes(wl):
+        lo, hi = sorted((a0, a0 + span))
+        z_k = z_s - d_sl * (k + 0.5)
+        arc = (cq.Workplane("XZ").moveTo(r_b, z_k).circle(d_sl / 2).revolve(hi - lo, (0, 0, 0), (0, 1, 0))
+               .rotate((0, 0, 0), (0, 0, 1), asm_angle(hi)))
+        out.append((f"winding wire {ph} {kind} {int(round(lo)) % 360}", "winding", arc))
+    def joint(name: str, th: float) -> None:
+        g = math.radians(asm_angle(th))
+        r0 = t["collar"][2] + ld["ring"] + 0.15          # outside the ring, over the coil ends
+        body = (cq.Workplane("YZ").workplane(offset=r0).center(0, z_j).circle(SPLICE_D / 2).extrude(SPLICE_L)
+                .rotate((0, 0, 0), (0, 0, 1), math.degrees(g)))
+        out.append((name, "seal", body))
+    for pw in wl.phases:
+        x_, y_ = pw.lead_xy
+        th = math.degrees(math.atan2(y_, x_)) % 360
+        joint(f"lead joint {pw.phase}", th)
+        at = (-x_, y_)                                      # the board's frame is seen from the rear
+        out.append((f"phase lead {pw.phase}", "seal", cyl(LEAD_OD / 2, pcb["z"][1], z_j, at)))
+        out.append((f"lead conductor {pw.phase}", "winding", cyl(LEAD_CORE / 2, pcb["z"][0] - 1.0, pcb["z"][1], at)))
+    joint("star point", wl.star)
+    return out
 

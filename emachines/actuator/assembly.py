@@ -83,7 +83,7 @@ PCB_COLOUR = (0.10, 0.45, 0.20)
 # pads), from the maker's drawing and STEP model; it is fitted with its axes on the actuator's x and y
 MOTEUS_X1: dict[str, Any] = {"name": "mjbots moteus-x1 r1", "size": 56.0, "corner_r": 3.0, "t": 1.55, "h_front": 2.84, "h_rear": 5.55,
              "holes": 25.0, "screw": "M3", "encoder": "MA600", "chip_h": 1.0, "pads_y": 25.2,
-             "phase_x": (-10.16, 0.0, 10.16), "phase_pads": ("C", "B", "A"), "fets": (54.0, 8.0, 15.4), "fet_h": 0.9, "standoff": 3.5,
+             "phase_x": (-10.16, 0.0, 10.16), "phase_pads": ("C", "B", "A"), "pad_hole": 1.91, "fets": (54.0, 8.0, 15.4), "fet_h": 0.9, "standoff": 3.5,
              # the motor thermistor's 2-pin 0.1 in header; the board's loss at the continuous current (an estimate:
              # MOSFET conduction and switching, gate drive, logic; no published figure)
              "temp_xy": (16.5, 26.5), "loss": 3.0}
@@ -827,12 +827,13 @@ def _motor_placed(a: ActuatorDesign, asm: StackedAssembly) -> list[tuple[str, st
     return [(n, k, s.mirror("XY").translate((0, 0, asm.motor_z0))) for n, k, s in motor_solids(_spm(a), asm.cup)]
 
 
-def assembly_solids(a: ActuatorDesign, asm: StackedAssembly | None = None) -> list[tuple[str, str, Any]]:
+def assembly_solids(a: ActuatorDesign, asm: StackedAssembly | None = None, wiring: bool = False) -> list[tuple[str, str, Any]]:
     """
     (name, colour key, solid) of every part of the actuator in the gear unit's frame [mm]: the gear unit's placed
     parts (its sun replaced by the motor shaft), the motor's active parts turned round and moved to `motor_z0`, the
     motor housing, stator carrier, clamp ring, rear cover, rear bearing (envelope), wave spring, dowel pins, the
-    retaining rings (`retaining_ring_solids`), encoder magnet and the controller board.
+    retaining rings (`retaining_ring_solids`), encoder magnet and the controller board; with `wiring`, also the loose
+    wiring from the winding to the board (`actuator.wiring.wiring_solids`, which lays it out first: about 20 s).
     """
     asm = asm or stacked_assembly(a)
     d, h = a.gearbox.planetary, a.gearbox.housing
@@ -856,7 +857,12 @@ def assembly_solids(a: ActuatorDesign, asm: StackedAssembly | None = None) -> li
     sz, cr_ = pcb["size"], pcb["corner_r"]
     board = (cq.Workplane("XY").box(sz, sz, pcb["z"][1] - pcb["z"][0]).edges("|Z").fillet(cr_)
              .translate((0, 0, (pcb["z"][0] + pcb["z"][1]) / 2)))
+    for x_, y_ in asm.carrier["leads"]["xy"]:          # the phase pads' plated holes; the board's frame is seen from the rear
+        board = board.cut(cyl(MOTEUS_X1["pad_hole"] / 2, pcb["z"][0] - 1, pcb["z"][1] + 1, (-x_, y_)))
     parts.append(("controller board", "pcb", board))
+    if wiring:
+        from emachines.actuator.wiring import wiring_solids    # the wiring module builds on this one
+        parts += wiring_solids(a, asm)
     return parts
 
 # %% ../../nbs/actuator/04_assembly.ipynb #ba5023af
@@ -927,7 +933,7 @@ def save_step(a: ActuatorDesign, folder: str | Path, info: DrawingInfo | None = 
     asm = asm or stacked_assembly(a)
     clean = lambda s: "".join(ch if ch.isalnum() else "_" for ch in s).strip("_")
     assy = cq.Assembly(name=f"{info.part_number('actuator')}_actuator")
-    for n, key, s in assembly_solids(a, asm):
+    for n, key, s in assembly_solids(a, asm, wiring=True):
         assy.add(s, name=clean(n), color=cq.Color(*({**COLOURS, "pcb": PCB_COLOUR}.get(key, (0.6, 0.6, 0.6)))))
     out = [folder / "actuator.step"]
     assy.export(str(out[0]), exportType="STEP")
