@@ -8,6 +8,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `actuator.wiring_solids` builds the loose wiring between the winding and the controller board as solids: the
+  PTFE-sleeved bundles round the ring behind the stack (in as few lanes as the layout's pile, now shared with the
+  ACT-190 sheet), the soldered lead joints and the star point, and the three leads through the carrier plate into the
+  board's pads. `assembly_solids(..., wiring=True)` adds them, and `save_step` writes them into actuator.step; the
+  board's solid has its phase pads' holes (`MOTEUS_X1["pad_hole"]`). Nothing turning comes within 0.5 mm of them.
 - **Winding connections (`actuator.wiring`, sheet ACT-190):** `coil_groups` splits each phase of a tooth-coil winding
   into runs of adjacent coils; `wiring_layout` chooses the order of each phase's groups, the crossover directions,
   the stator's orientation, the phase-to-pad assignment and the star point so the loose wires behind the stack pile
