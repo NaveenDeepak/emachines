@@ -8,6 +8,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `spm_design.winding_drawing` and `save_drawings` take `connections`: when another sheet governs how the coils are
+  connected, the winding sheet refers to it instead of drawing its own diagram and connection table, and names the
+  phases, leads, joints and sensor leads as there. The actuator release passes ACT-190, so MOT-150 and ACT-190 can no
+  longer disagree on tooth numbering, lead coils, phase names, lead length or joints; MOT-150 also states how far
+  beyond the core the winding may reach (5.5 mm, the star point laid directly on the coil ends), and gives each phase's
+  resistance with its runs and no per-coil leads, measured before the star point is soldered, with lead-to-lead values
+  after curing; MOT-100 points to ACT-190 for the connections. The stator parts list's sleeving is PTFE only.
 - **Winding connections (`actuator.wiring`, sheet ACT-190):** `coil_groups` splits each phase of a tooth-coil winding
   into runs of adjacent coils; `wiring_layout` chooses the order of each phase's groups, the crossover directions,
   the stator's orientation, the phase-to-pad assignment and the star point so the loose wires behind the stack pile

@@ -1073,7 +1073,7 @@ def stator_parts(a: ActuatorDesign, asm: StackedAssembly | None = None, info: Dr
                                                f"the star point, Ø{SPLICE_D:g} × {SPLICE_L:g}, over the coil ends",
          "PVDF (Kynar), rated 175 °C; solder Sn96.5Ag3.0Cu0.5"),
         ("Sleeving", 1, "PTFE sleeving over the crossovers and runs",
-         "PTFE, polyolefin")])
+         "PTFE")])
 
 
 def rotor_parts(a: ActuatorDesign, asm: StackedAssembly | None = None, info: DrawingInfo | None = None,
@@ -1601,7 +1601,18 @@ def release(a: ActuatorDesign, folder: str | Path, info: DrawingInfo | None = No
         for _, fig in figs:
             pdf.savefig(fig)
     out += gear_drawings(a.gearbox.planetary, str(folder / "gear_unit"), formats, info=gi)
-    out += motor_drawings(_spm(a), str(folder / "motor"), formats, info=mi, cup=asm.cup)
+    wsh = info.part_number("wiring")                   # the connection sheet governs the winding sheet's connections
+    from emachines.actuator.wiring import wiring_layout    # the wiring module builds on this one
+    wl = wiring_layout(a, asm)
+    conns = {"sheet": wsh, "names": "ABC", "lead_mm": 100.0, "lead_area": 1.0,
+             "loose_wire": {pw.phase: pw.lengths["crossovers"] + pw.lengths["start_run"] + pw.lengths["end_run"]
+                            for pw in sorted(wl.phases, key=lambda p: p.phase)},
+             "leads": f"1 mm² stranded, PTFE (IEC 60228 class 5), about 100 mm, A brown, B black, C grey ({wsh})",
+             "joints": f"Lead joints soldered, standing in the carrier plate's lead holes; star point soldered, laid directly "
+                       f"on the coil ends; thin-wall PVDF heat-shrink over each ({wsh}). Nothing but the lead joints more than "
+                       f"{math.ceil((asm.tube['leads']['l_end'] + SPLICE_D) * 10) / 10:.1f} mm beyond the core's rear end face.",
+             "sensor": f"its PTFE leads through the carrier plate to the board's thermistor header ({wsh})"}
+    out += motor_drawings(_spm(a), str(folder / "motor"), formats, info=mi, cup=asm.cup, connections=conns)
     if step:
         out += [str(p) for p in save_step(a, top, info, asm)]
         out += [str(p) for p in gear_cad.save_step(a.gearbox.planetary, folder / "gear_unit", gi, a.gearbox.housing)]
