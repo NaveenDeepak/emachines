@@ -75,7 +75,7 @@ def assembly_steps(a: ActuatorDesign, asm: StackedAssembly | None = None, info: 
                      f"Apply retaining compound to the seat and slide the wound stator ({mi.part_number('stator')} with "
                      f"{G.Q} coils) from the front onto the tube, against the collar, the phase leads through the "
                      f"{cr['leads']['n']} lead holes of the carrier plate, the stator turned so tooth 1 sits where the "
-                     f"connection sheet {info.part_number('wiring')} shows it and the lead splices come under their holes. "
+                     f"connection sheet {info.part_number('wiring')} shows it and each start run ends beside its lead hole. "
                      "Before the compound sets, centre the stack in the "
                      "fixture (mandrel expanded in the bearing seat, collet closed on the stator OD) and leave it there until "
                      "the compound has cured. No heating.", ("stator stack", "coil "), S1, dz),

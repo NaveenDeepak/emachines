@@ -320,7 +320,7 @@ def carrier_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Sta
     yl = cy - 10
     calls = [((X(t["z_end"] - 0.5), Y(rcl)), f"{cl['screws']} × {cl['screw']}-6H ↧{td - 1.0:g}, drill Ø2.05 ↧{td:g}, EQS on Ø{cl['pcd']:g} at 45° (clamp ring)"),
              ((X(cr["plate"][0]), Y(ld["r"])), f"{ld['n']} × Ø{ld['d']:g} through at x {', '.join(f'{x_:+g}' for x_, _ in ld['xy'])}, "
-                                               f"y +{ld['xy'][0][1]:g} (seen from the rear; phase leads); deburr, insulating sleeve"),
+                                               f"y +{ld['xy'][0][1]:g} (seen from the rear; phase leads); deburr, both edges R0.3 (the lead joints stand in them)"),
              ((X(cr["screw_z"]), Y(cr["r_bay"])), f"{cr['screws']} × M3-6H radial through the spigot into the plate, EQS at "
                                                   f"{math.degrees(cr['screw_angle']):g}° (carrier screws)"),
              ((X(cr["plate"][0]), Y(cr["pcb_screws"]["r"])),
