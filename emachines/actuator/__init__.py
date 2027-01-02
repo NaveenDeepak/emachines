@@ -88,6 +88,15 @@ from emachines.actuator.process import (
     assembly_steps,
     StepRenderer,
 )
+from emachines.actuator.wiring import (
+    WIRING_STEP,
+    LEAD_SLACK,
+    PhaseWiring,
+    WiringLayout,
+    coil_groups,
+    wiring_layout,
+    wiring_drawing,
+)
 
 __all__ = [
     'ARCMIN',
@@ -160,4 +169,11 @@ __all__ = [
     'AssemblyStep',
     'assembly_steps',
     'StepRenderer',
+    'WIRING_STEP',
+    'LEAD_SLACK',
+    'PhaseWiring',
+    'WiringLayout',
+    'coil_groups',
+    'wiring_layout',
+    'wiring_drawing',
 ]
