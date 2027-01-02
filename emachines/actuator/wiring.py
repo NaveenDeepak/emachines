@@ -381,12 +381,20 @@ def wiring_solids(a: ActuatorDesign, asm: StackedAssembly | None = None,
         body = (cq.Workplane("YZ").workplane(offset=r0).center(0, z_j).circle(SPLICE_D / 2).extrude(SPLICE_L)
                 .rotate((0, 0, 0), (0, 0, 1), math.degrees(g)))
         out.append((name, "seal", body))
+    jz = ld["joint_z"]                                      # each lead joint stands in its hole in the carrier plate
+    z_hop = z_s - ld["l_end"] - d_sl / 2                    # the bundle's path over the coil ends to the hole
     for pw in wl.phases:
         x_, y_ = pw.lead_xy
         th = math.degrees(math.atan2(y_, x_)) % 360
-        joint(f"lead joint {pw.phase}", th)
         at = (-x_, y_)                                      # the board's frame is seen from the rear
-        out.append((f"phase lead {pw.phase}", "seal", cyl(LEAD_OD / 2, pcb["z"][1], z_j, at)))
+        r_h = math.hypot(x_, y_)
+        hop = (cq.Workplane("YZ").workplane(offset=r_b).center(0, z_hop).circle(d_sl / 2).extrude(r_h - r_b)
+               .rotate((0, 0, 0), (0, 0, 1), asm_angle(th)))
+        hop = hop.union(cq.Workplane("XY").sphere(d_sl / 2).translate((*at, z_hop)))    # the bend into the hole
+        hop = hop.union(cyl(d_sl / 2, jz[0], z_hop, at))
+        out.append((f"winding wire {pw.phase} to lead joint", "winding", hop))
+        out.append((f"lead joint {pw.phase}", "seal", cyl(SPLICE_D / 2, jz[1], jz[0], at)))
+        out.append((f"phase lead {pw.phase}", "seal", cyl(LEAD_OD / 2, pcb["z"][1], jz[1], at)))
         out.append((f"lead conductor {pw.phase}", "winding", cyl(LEAD_CORE / 2, pcb["z"][0] - 1.0, pcb["z"][1], at)))
     joint("star point", wl.star)
     return out
