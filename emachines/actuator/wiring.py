@@ -291,10 +291,11 @@ def wiring_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stac
              ("Ring behind the stack", f"r {asm.tube['collar'][2]:.1f} to {r_root:.1f}, {asm.tube['leads']['depth']:.2f} deep: "
                                        f"at worst {wl.layers} sleeved bundles (Ø{asm.tube['leads']['sleeved']:g}) on top of each other "
                                        f"(room for {asm.tube['leads']['layers']})"),
-             ("Lead joints", f"one per phase, standing in its lead hole in the carrier plate: the bundle comes over the coil "
-                             f"ends to the hole and turns into it, lapped 4 mm with the lead's stripped end and soldered, thin-wall "
-                             f"PVDF heat-shrink over it, Ø{SPLICE_D:g} × {LEAD_JOINT_L:g} finished; the lead leaves its far end "
-                             f"straight for the pad"),
+             ("Lead joints", f"one per phase, standing in its lead hole in the carrier plate: the bundle's strands fanned flat "
+                             f"over the coil end, turning into the hole at ≥ 2 mm inner radius; tied to the end winding with "
+                             f"glass-fibre lacing cord just before the turn; the six stripped strands laid round the lead's stripped "
+                             f"end over 4 mm and soldered, thin-wall PVDF heat-shrink over it, about Ø2.9, Ø{SPLICE_D:g} max × "
+                             f"{LEAD_JOINT_L:g}; the lead leaves its far end straight for the pad"),
              ("Leads", f"1 mm² stranded, PTFE (IEC 60228 class 5), {max(pw.lengths['lead'] for pw in wl.phases):.0f} mm from its joint; "
                        f"through {lead['n']} × Ø{lead['d']:g} in the carrier plate straight up into the board's pads"),
              ("Star point", f"the three phase ends at {wl.star:.0f}°, twisted and soldered, thin-wall PVDF heat-shrink over them "
