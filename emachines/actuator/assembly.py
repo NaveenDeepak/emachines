@@ -1602,11 +1602,15 @@ def release(a: ActuatorDesign, folder: str | Path, info: DrawingInfo | None = No
             pdf.savefig(fig)
     out += gear_drawings(a.gearbox.planetary, str(folder / "gear_unit"), formats, info=gi)
     wsh = info.part_number("wiring")                   # the connection sheet governs the winding sheet's connections
-    conns = {"sheet": wsh, "names": "ABC",
+    from emachines.actuator.wiring import wiring_layout    # the wiring module builds on this one
+    wl = wiring_layout(a, asm)
+    conns = {"sheet": wsh, "names": "ABC", "lead_mm": 100.0, "lead_area": 1.0,
+             "loose_wire": {pw.phase: pw.lengths["crossovers"] + pw.lengths["start_run"] + pw.lengths["end_run"]
+                            for pw in sorted(wl.phases, key=lambda p: p.phase)},
              "leads": f"1 mm² stranded, PTFE (IEC 60228 class 5), about 100 mm, A brown, B black, C grey ({wsh})",
-             "joints": f"Lead joints soldered, standing in the carrier plate's lead holes; star point soldered, laid behind "
-                       f"the coil ends; thin-wall PVDF heat-shrink over each ({wsh}). Nothing but the lead joints more than "
-                       f"{asm.tube['leads']['depth'] - 0.15:.1f} mm beyond the core's rear end face.",
+             "joints": f"Lead joints soldered, standing in the carrier plate's lead holes; star point soldered, laid directly "
+                       f"on the coil ends; thin-wall PVDF heat-shrink over each ({wsh}). Nothing but the lead joints more than "
+                       f"{math.ceil((asm.tube['leads']['l_end'] + SPLICE_D) * 10) / 10:.1f} mm beyond the core's rear end face.",
              "sensor": f"its PTFE leads through the carrier plate to the board's thermistor header ({wsh})"}
     out += motor_drawings(_spm(a), str(folder / "motor"), formats, info=mi, cup=asm.cup, connections=conns)
     if step:

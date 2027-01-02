@@ -187,9 +187,11 @@ def motor_parts(m: SPMMotor, info: DrawingInfo | None = None, cup: RotorCup | No
              f"{pn('rotor')}: Ø{2 * max(cup.r_wall, cup.r_seat):.2f}, seat Ø{2 * cup.r_seat:.2f}", "C45E (1.0503), Zn-Ni")]
 
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #000709fc
-def motor_drawing(m: SPMMotor, info: DrawingInfo | None = None, cup: RotorCup | None = None) -> Figure:
+def motor_drawing(m: SPMMotor, info: DrawingInfo | None = None, cup: RotorCup | None = None,
+                  connections: dict | None = None) -> Figure:
     """
-    A3 assembly sheet of the motor: cross-section B–B with the winding, axial section A–A with the rotor cup (or
+    A3 assembly sheet of the motor (`connections`: as for `winding_drawing`, naming the sheet that governs the
+    coils' connections): cross-section B–B with the winding, axial section A–A with the rotor cup (or
     sleeve) and the main dimensions, detail Z of one slot pitch with the tooth, slot and magnet dimensions, the
     parts list with the drawing number of each part, and the motor data.
     """
@@ -262,7 +264,8 @@ def motor_drawing(m: SPMMotor, info: DrawingInfo | None = None, cup: RotorCup | 
           header=("#", "Part", "Qty", "Description", "Material"), max_lh=3.6)
     lines = [f"Motor parts only: shaft, bearings and housing are on the actuator assembly. Part sheets: {', '.join(info.part_number(n) for n in MOTOR_SHEETS[1:])}.",
              f"Winding: {G.Q} tooth coils, double layer, {m.turns} turns each, {m.winding.parallel_paths} parallel path(s), "
-             f"star connection; slot layout and connections on {info.part_number('winding')}.",
+             f"star connection; slot layout on {info.part_number('winding')}, connections on "
+             f"{(connections or {}).get('sheet', info.part_number('winding'))}.",
              f"Magnets: {G.P} × {req.magnet}, radially magnetised, alternate poles, bonded in the rotor {'cup' if cup.rotor == 'outer' else 'sleeve'} "
              f"(epoxy, ≥ 150 °C); magnet arc {G.alpha_m:g} of the pole pitch; Br {req.Br:.3f} T at {req.T_magnet:g} °C.",
              f"Air gap {G.g * 1e3:g} mm radial (magnetic, with the magnets' {MAGNET_BOND_LINE:g} mm bond line; mechanical "
@@ -746,6 +749,18 @@ def lead_size(i_rms: float, J: float = 6.0) -> float:
     return next((a for a in LEAD_MM2 if i_rms / a <= J), LEAD_MM2[-1])
 
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #5c86fe34
+def _phase_resistance_text(R20: float, area: float, c: dict) -> str:
+    "Phase resistance row when a connection sheet governs: each phase with its loose wire, and lead to lead [Ω, mm²]."
+    r_w = lambda mm: RHO_CU_20 * mm * 1e-3 / (area * 1e-6)
+    Rp = {ph: R20 + r_w(mm) for ph, mm in c.get("loose_wire", {}).items()} or {ph: R20 for ph in c.get("names", "UVW")}
+    r_lead = RHO_CU_20 * c.get("lead_mm", 0.0) * 1e-3 / (c.get("lead_area", 1.0) * 1e-6)
+    ph = list(Rp)
+    ll = ", ".join(f"{ph[i]}–{ph[(i + 1) % 3]} {(Rp[ph[i]] + Rp[ph[(i + 1) % 3]] + 2 * r_lead) * 1e3:.1f}" for i in range(3))
+    return (", ".join(f"{p_} {v * 1e3:.1f}" for p_, v in Rp.items()) + " mΩ at 20 °C ±5 %, balance ±2 %: each phase start to end, "
+            f"its runs included ({c['sheet']}), measured before the star point is soldered; after curing, lead to lead "
+            f"at the leads' free ends: {ll} mΩ")
+
+
 def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | None = None,
                     connections: dict | None = None) -> Figure:
     """
@@ -828,7 +843,8 @@ def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | N
     sh.leader(pm, pm + [16, 10], f"phase separator {sep:.2f} (Mylar)", char=True)
     sh.leader(pl, pl + [-16, -10], f"slot liner {lin:.3g} (NMN)", ha="right", char=True)
     sh.text(x0, y0 - 9, f"Slot section  {scale_text(sz)}", size=3.0, ha="center")
-    sh.text(x0, y0 - 13, "coil sides: phase and current direction, + away from the connection side", size=1.8, ha="center")
+    sh.text(x0, y0 - 13, "coil sides: phase and current direction, + away from the connection side"
+            + ("; seen from the front" if connections is not None else ""), size=1.8, ha="center")
     # ---- connection table, middle
     if connections is None:
         conn = []
@@ -854,10 +870,12 @@ def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | N
               ("Overall diameter", f"Ø{wire.d_over:.3f} mm max (grade 2)"),
               ("Copper area", f"{wire.area:.3f} mm² (model {wire.area_model:.3f} mm²)"),
               ("Slot fill", f"copper {wire.fill_cu:.2f}, with enamel {wire.fill_gross:.2f} of the net slot"),
-              ("Wire per coil", f"≈ {coil_len:.0f} mm incl. 2 × 30 mm leads"),
+              ("Wire per coil", f"≈ {coil_len:.0f} mm incl. 2 × 30 mm leads" if connections is None else
+                                f"≈ {m.turns * mlt * 1e3:.0f} mm; coils wound without a break as {connections['sheet']} gives"),
               ("Phase resistance", f"{R20 * 1e3:.1f} mΩ at 20 °C ±5 %, balance ±2 %: the coils alone, measured across the "
                                    f"phase's coil ends at the connection; with the {G.Q // 3 // W.parallel_paths} coils' 2 × 30 mm "
-                                   f"leads ≈ {(R20 + RHO_CU_20 * (G.Q // 3 // W.parallel_paths) * 0.06 / (wire.area * 1e-6 * W.parallel_paths)) * 1e3:.1f} mΩ"),
+                                   f"leads ≈ {(R20 + RHO_CU_20 * (G.Q // 3 // W.parallel_paths) * 0.06 / (wire.area * 1e-6 * W.parallel_paths)) * 1e3:.1f} mΩ"
+                                   if connections is None else _phase_resistance_text(R20, wire.area * W.parallel_paths, connections)),
               ("Current density", f"{i_rms / (wire.area * W.parallel_paths):.1f} A/mm² rated"),
               ("Winding method", "needle (or flyer) winding on the insulated core, tooth by tooth")]
     table(sh, "WINDING DATA", rows_w, (38.0, 87.0), (22, 52), y_top=287.0, y_bot=172.0, max_lh=4.0)
@@ -955,6 +973,7 @@ def save_drawings(m: SPMMotor, folder: str, formats: tuple[str, ...] = ("pdf",),
     make = {"motor": lambda: motor_drawing(m, info, cup), "stator": lambda: stator_drawing(m, info),
             "lamination": lambda: lamination_drawing(m, info), "magnet": lambda: magnet_drawing(m, info),
             "rotor": lambda: rotor_drawing(m, info, cup), "winding": lambda: winding_drawing(m, info, connections=connections)}
+    make["motor"] = lambda: motor_drawing(m, info, cup, connections)
     figs = [(name, make[name]()) for name in MOTOR_SHEETS]
     out = []
     for name, fig in figs:

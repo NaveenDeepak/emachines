@@ -299,7 +299,7 @@ def wiring_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stac
              ("Leads", f"1 mm² stranded, PTFE (IEC 60228 class 5), {max(pw.lengths['lead'] for pw in wl.phases):.0f} mm from its joint; "
                        f"through {lead['n']} × Ø{lead['d']:g} in the carrier plate straight up into the board's pads"),
              ("Star point", f"the three phase ends at {wl.star:.0f}°, twisted and soldered, thin-wall PVDF heat-shrink over them "
-                            f"(Ø{SPLICE_D:g} × {SPLICE_L:g} finished), laid radially, tied to the end winding"),
+                            f"(Ø{SPLICE_D:g} × {SPLICE_L:g} finished), laid radially directly on the coil ends, tied to them"),
              ("Temperature sensor", "NTC in the end winding (see the winding sheet); its leads through the Ø3 hole under the "
                                     "board's thermistor header")]
     table(sh, "CONNECTION DATA", rows2, (40.0, 150.0), (22, 90), x0=220.0, x1=410.0, y_top=258.0, y_bot=205.0, max_lh=3.8)
