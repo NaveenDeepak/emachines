@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import math
 import os
+import textwrap
 from dataclasses import dataclass
 from typing import Any
 
@@ -745,32 +746,47 @@ def lead_size(i_rms: float, J: float = 6.0) -> float:
     return next((a for a in LEAD_MM2 if i_rms / a <= J), LEAD_MM2[-1])
 
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #5c86fe34
-def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | None = None) -> Figure:
+def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | None = None,
+                    connections: dict | None = None) -> Figure:
     """
     A3 winding sheet: developed winding diagram (every tooth coil with its phase and connection), the series and
     parallel connection of each phase, a slot section with the coil sides, liner and phase separator, the wire and
     coil data, the insulation system, leads, temperature sensor and the electrical tests.
+
+    With `connections` (keys `sheet`, the connection sheet's number; `names`, the phase names; `leads`, `joints`,
+    `sensor`: the texts for those rows and notes), another sheet governs how the coils are connected (as
+    `actuator.wiring_drawing` does): the developed diagram and the connection table give way to a reference to it,
+    and the phases, leads, joints and sensor leads are named as there, so the two sheets cannot disagree.
     """
     G, req, W = m.geometry, m.req, m.winding
     info = info or motor_info()
     wire = wire or select_wire(m)
     sh = Sheet(info)
     k = 1e3
-    # ---- developed winding diagram from the winding pattern (emachines.winding), full width at the top
+    nms = (connections or {}).get("names", "UVW")
     x_l, x_r = 30.0, 276.0
-    p = (x_r - x_l) / G.Q
-    y_t = 254.0                                                 # connection side of the coils
-    y_low = draw_developed(W, sh.ax, x0=x_l, y0=y_t, pitch=p, unit=1.0, names="UVW", number_from=1,
-                           text=1.6 / 0.3528, lw=INK * 1.6)
-    y_leg = y_low - 1.0
-    for ph, nm in enumerate(("U  red (R)", "V  yellow (Y)", "W  blue (B)")):
-        x_k = x_l + 40 + ph * 40
-        sh.line([[x_k, y_leg], [x_k + 8, y_leg]], lw=INK * 1.6, color=PHASE_COLOURS[ph])
-        sh.text(x_k + 10, y_leg - 0.6, nm, size=1.9)
-    sh.text((x_l + x_r) / 2, y_leg - 5, "Developed winding diagram, seen from the air gap with the connection side down; "
-            "tooth 1 as in section B–B (MOT-100).", size=1.9, ha="center")
-    sh.text((x_l + x_r) / 2, y_leg - 8.5, "Each coil is one closed loop around its tooth, leads from its two slot sides; "
-            "arrows: current at a positive phase current; dots: joints on the phase and star buses.", size=1.9, ha="center")
+    if connections is None:
+        # ---- developed winding diagram from the winding pattern (emachines.winding), full width at the top
+        p = (x_r - x_l) / G.Q
+        y_t = 254.0                                             # connection side of the coils
+        y_low = draw_developed(W, sh.ax, x0=x_l, y0=y_t, pitch=p, unit=1.0, names="UVW", number_from=1,
+                               text=1.6 / 0.3528, lw=INK * 1.6)
+        y_leg = y_low - 1.0
+        for ph, nm in enumerate(("U  red (R)", "V  yellow (Y)", "W  blue (B)")):
+            x_k = x_l + 40 + ph * 40
+            sh.line([[x_k, y_leg], [x_k + 8, y_leg]], lw=INK * 1.6, color=PHASE_COLOURS[ph])
+            sh.text(x_k + 10, y_leg - 0.6, nm, size=1.9)
+        sh.text((x_l + x_r) / 2, y_leg - 5, "Developed winding diagram, seen from the air gap with the connection side down; "
+                "tooth 1 as in section B–B (MOT-100).", size=1.9, ha="center")
+        sh.text((x_l + x_r) / 2, y_leg - 8.5, "Each coil is one closed loop around its tooth, leads from its two slot sides; "
+                "arrows: current at a positive phase current; dots: joints on the phase and star buses.", size=1.9, ha="center")
+    else:
+        sh.text(x_l, 262.0, f"COIL CONNECTIONS: see {connections['sheet']}", size=3.2, weight="bold")
+        for i, s_ in enumerate(textwrap.wrap(
+                f"The winding order, each coil's sense, the tooth numbering, the phase names ({', '.join(nms)}), the runs "
+                f"behind the stack, the lead joints, the star point and the leads are given on {connections['sheet']}, "
+                "which governs. This sheet gives the wire, turns, insulation and tests.", 110)):
+            sh.text(x_l, 255.0 - 4.2 * i, s_, size=2.2)
     # ---- slot section: one slot pitch around tooth 1 with the coil sides
     lin, sep = (0.15 if m.A_slot * 1e6 > 25 else 0.125), 0.10
     span = abs(G.r_stator_gap - G.r_stator_back) * k
@@ -795,7 +811,7 @@ def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | N
             right = (near and side > 0) or (not near and side < 0)   # the coil's leg right of its tooth
             slot = (q + (1 if right else 0)) % G.Q
             k_, t_ = slots[slot]["left" if right else "right"]
-            lab = f"{'UVW'[k_]}{'+' if t_ > 0 else '−'}"
+            lab = f"{nms[k_]}{'+' if t_ > 0 else '−'}"
             sh.ax.add_patch(Polygon(P, closed=True, fc=PHASE_COLOURS[k_], alpha=0.45, lw=0))
             sh.poly(P, lw=THIN); sh.hatch(P, "xxxx")
             wid = [(h_ - l_) * r * sz for r, l_, h_ in zip(rr, lo, hi)]
@@ -814,14 +830,15 @@ def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | N
     sh.text(x0, y0 - 9, f"Slot section  {scale_text(sz)}", size=3.0, ha="center")
     sh.text(x0, y0 - 13, "coil sides: phase and current direction, + away from the connection side", size=1.8, ha="center")
     # ---- connection table, middle
-    conn = []
-    paths = W.paths()
-    for ph in range(3):
-        for j, path in enumerate(paths[ph]):
-            coils = " ".join(f"{'+' if W.coil_span(c)[0] == c.out_slot else '−'}{W.coil_span(c)[0] + 1}" for c in path)
-            conn.append(("UVW"[ph] + (f" path {j + 1}" if len(paths[ph]) > 1 else ""), coils, f"{'UVW'[ph]} → N"))
-    table(sh, "COIL CONNECTION (series, + start first, − end first)", conn, (18.0, 80.0, 20.0), (9, 50, 9),
-          x0=162.0, x1=280.0, y_top=200.0, y_bot=170.0, header=("Phase", "Coils (tooth no.)", "Ends"), max_lh=4.0)
+    if connections is None:
+        conn = []
+        paths = W.paths()
+        for ph in range(3):
+            for j, path in enumerate(paths[ph]):
+                coils = " ".join(f"{'+' if W.coil_span(c)[0] == c.out_slot else '−'}{W.coil_span(c)[0] + 1}" for c in path)
+                conn.append(("UVW"[ph] + (f" path {j + 1}" if len(paths[ph]) > 1 else ""), coils, f"{'UVW'[ph]} → N"))
+        table(sh, "COIL CONNECTION (series, + start first, − end first)", conn, (18.0, 80.0, 20.0), (9, 50, 9),
+              x0=162.0, x1=280.0, y_top=200.0, y_bot=170.0, header=("Phase", "Coils (tooth no.)", "Ends"), max_lh=4.0)
     # ---- data tables, right column
     rho_T = RHO_CU_20 * (1 + ALPHA_CU * (req.T_winding - 20))
     n_ph = m.turns * G.Q // 3 // W.parallel_paths
@@ -849,17 +866,20 @@ def winding_drawing(m: SPMMotor, info: DrawingInfo | None = None, wire: Wire | N
               ("Slot liner", f"Nomex-Mylar-Nomex {lin:.3g} mm, cuffed 1 mm beyond the core"),
               ("Phase separator", f"Mylar {sep:.2f} mm between coil sides of different phases"),
               ("Impregnation", "class H resin (IEC 60464-3), trickle or dip, cured"),
-              ("Phase leads", f"{a_lead:g} mm² stranded, PTFE or silicone, 300 mm, U brown, V black, W grey"),
-              ("Temperature sensor", "NTC 10 kΩ ±1 % at 25 °C, B25/85 ≈ 3435 K, glass-encapsulated, rated ≥ 155 °C, in the end winding, PTFE leads 300 mm, white"),
+              ("Phase leads", (connections or {}).get("leads", f"{a_lead:g} mm² stranded, PTFE or silicone, 300 mm, U brown, V black, W grey")),
+              ("Temperature sensor", "NTC 10 kΩ ±1 % at 25 °C, B25/85 ≈ 3435 K, glass-encapsulated, rated ≥ 155 °C, in the end winding, "
+                                     + (connections or {}).get("sensor", "PTFE leads 300 mm, white")),
               ("Hipot", f"{U_test:.0f} V AC 1 min, winding to core and sensor (IEC 60034-1); production 1.2 × for 1 s"),
               ("Surge test", f"{math.ceil(2 * math.sqrt(2) * U_test / 100) * 100:.0f} V peak, phase to phase, EAR ≤ 10 %"),
               ("Insulation resistance", "≥ 100 MΩ at 500 V DC")]
     table(sh, "INSULATION, LEADS, TESTS", rows_i, (38.0, 87.0), (22, 52), y_top=168.0, y_bot=70.0, max_lh=4.0)
     lines = [f"Wind on the bonded and insulated core {info.part_number('stator')}; slot liners fitted first, phase separators "
              "after the first coil side of each slot.",
-             "All coils wound in the same sense, start lead on the left of the tooth seen from the connection side; "
-             "connect per the table (− : end first).",
-             "Joints crimped or brazed, sleeved; star point insulated and tied to the end winding; leads strain-relieved.",
+             ("All coils wound in the same sense, start lead on the left of the tooth seen from the connection side; "
+              "connect per the table (− : end first)." if connections is None else
+              f"Wind and connect the coils as {connections['sheet']} gives (order, sense, runs, joints)."),
+             (connections or {}).get("joints", "Joints crimped or brazed, sleeved; star point insulated and tied to the end "
+                                               "winding; leads strain-relieved."),
              f"Temperature sensor bonded into the end winding between coils of one phase, before impregnation.",
              "Impregnate after the tests on the green winding; repeat resistance, hipot and surge after curing."]
     notes(sh, lines, info)
@@ -920,20 +940,21 @@ def motor_inspection_sheets(m: SPMMotor, info: DrawingInfo | None = None, cup: R
 
 # %% ../../../nbs/motors/spm_design/10_drawing.ipynb #be5cf2b5
 def save_drawings(m: SPMMotor, folder: str, formats: tuple[str, ...] = ("pdf",), info: DrawingInfo | None = None,
-                  fai: bool = True, cup: RotorCup | None = None, inspection: bool = True) -> list[str]:
+                  fai: bool = True, cup: RotorCup | None = None, inspection: bool = True,
+                  connections: dict | None = None) -> list[str]:
     """
     Write the motor set (`MOTOR_SHEETS`: assembly, stator core, lamination, magnet, rotor, winding) into `folder` as `<sheet>_drawing.<fmt>` ('pdf', 'svg', 'png', 'dxf'),
     all in `motor_drawings.pdf`, the lamination profile `lamination_profile.dxf` (if ezdxf is installed) and, if
     `fai`, the inspection templates `fai_<sheet>.csv`; if `inspection`, the inspection sheet of each part
     (`<part>_inspection.<fmt>`, also in `motor_drawings.pdf`) and its record form `inspection_record_<part>.csv`.
-    Returns the paths.
+    `connections` goes to `winding_drawing`. Returns the paths.
     """
     os.makedirs(folder, exist_ok=True)
     info = info or motor_info()
     cup = cup or rotor_cup(m)
     make = {"motor": lambda: motor_drawing(m, info, cup), "stator": lambda: stator_drawing(m, info),
             "lamination": lambda: lamination_drawing(m, info), "magnet": lambda: magnet_drawing(m, info),
-            "rotor": lambda: rotor_drawing(m, info, cup), "winding": lambda: winding_drawing(m, info)}
+            "rotor": lambda: rotor_drawing(m, info, cup), "winding": lambda: winding_drawing(m, info, connections=connections)}
     figs = [(name, make[name]()) for name in MOTOR_SHEETS]
     out = []
     for name, fig in figs:
