@@ -12,7 +12,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   into runs of adjacent coils; `wiring_layout` chooses the order of each phase's groups, the crossover directions,
   the stator's orientation, the phase-to-pad assignment and the star point so the loose wires behind the stack pile
   up least (two bundles of the 6-strand wire for the example), and `wiring_drawing` draws it for the winder and the
-  assembler. Soldered lead and star joints (`SPLICE_D` × `SPLICE_L`, thin-wall PVDF heat-shrink 2:1) sit radially behind the coil ends; only the three 1 mm² PTFE leads go through the carrier
+  assembler. Each soldered lead joint (`SPLICE_D` × `LEAD_JOINT_L`) stands in its Ø4.5 hole in the carrier plate (`LEAD_HOLE`), so the lead leaves it straight for the pad, and the star point (`SPLICE_D` × `SPLICE_L`) lies radially behind the coil ends, all under thin-wall PVDF heat-shrink 2:1; only the three 1 mm² PTFE leads go through the carrier
   plate into the pads. The parts list gains the leads, the joint sleeves and solder, and the stator step says
   how to orient the stator.
 - **Room behind the stack for the connections:** `stacked_assembly(lead_layers=2)` keeps the carrier plate clear of

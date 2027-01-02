@@ -15,7 +15,7 @@ from matplotlib.patches import Polygon
 from ..drafting.sheet import DrawingInfo, Sheet, INK, THIN, table, notes, title_block
 from ..gears.components import Check
 from .system import ActuatorDesign
-from .assembly import SPLICE_D, SPLICE_L, SLEEVE_WALL, StackedAssembly, stacked_assembly, actuator_info, _spm, _title_line
+from .assembly import SPLICE_D, SPLICE_L, SLEEVE_WALL, LEAD_JOINT_L, StackedAssembly, stacked_assembly, actuator_info, _spm, _title_line
 
 # %% auto #0
 __all__ = ['WIRING_STEP', 'LEAD_SLACK', 'PhaseWiring', 'WiringLayout', 'coil_groups', 'wiring_layout', 'wiring_drawing']
@@ -142,7 +142,7 @@ def wiring_layout(a: ActuatorDesign, asm: StackedAssembly | None = None, step: f
     coil groups in series, every orientation of the stator in steps of `step` degrees, every assignment of the phases
     to the controller's pads and every phase end for the star point, count how many wire bundles lie on top of each
     other round the ring between the coil ends and the tube's collar; keep the layout with the fewest at worst, then
-    the least wire. The lead joints sit under the pads' holes, the star point at the chosen end.
+    the least wire. The lead joints stand in the plate's holes under the pads, the star point at the chosen end.
     """
     asm = asm or stacked_assembly(a)
     m, W = _spm(a), _spm(a).winding
@@ -265,7 +265,7 @@ def wiring_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stac
         lx, ly = P(asm.can["r_in"] + 7.0, h_th)
         sh.line([(hx, hy), (lx, ly)], lw=THIN)
         sh.text(lx, ly + 1.0, f"lead {pw.phase} → pad {pw.pad}", size=2.0, ha="center")
-        sh.ax.plot(*P(wl.r_ring + 2.5, h_th), marker="s", ms=4, mfc="white", mec=col)
+        sh.ax.plot(hx, hy, marker="s", ms=4, mfc="white", mec=col)      # the joint stands in the hole
     sx, sy = P(wl.r_ring + 2.5, wl.star)
     sh.ax.plot(sx, sy, marker="*", ms=9, mfc="white", mec="k")
     sh.leader((sx, sy), (cx + s * 40, cy - s * 46), "star point: 3 phase ends, soldered and sleeved", size=2.2)
@@ -291,9 +291,10 @@ def wiring_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stac
              ("Ring behind the stack", f"r {asm.tube['collar'][2]:.1f} to {r_root:.1f}, {asm.tube['leads']['depth']:.2f} deep: "
                                        f"at worst {wl.layers} sleeved bundles (Ø{asm.tube['leads']['sleeved']:g}) on top of each other "
                                        f"(room for {asm.tube['leads']['layers']})"),
-             ("Lead joints", f"one per phase, behind the coil ends under its lead hole, laid radially: the stripped bundle "
-                             f"twisted with the lead's stripped end and soldered, thin-wall PVDF heat-shrink over it, Ø{SPLICE_D:g} × "
-                             f"{SPLICE_L:g} finished, tied to the end winding"),
+             ("Lead joints", f"one per phase, standing in its lead hole in the carrier plate: the bundle comes over the coil "
+                             f"ends to the hole and turns into it, lapped 4 mm with the lead's stripped end and soldered, thin-wall "
+                             f"PVDF heat-shrink over it, Ø{SPLICE_D:g} × {LEAD_JOINT_L:g} finished; the lead leaves its far end "
+                             f"straight for the pad"),
              ("Leads", f"1 mm² stranded, PTFE (IEC 60228 class 5), {max(pw.lengths['lead'] for pw in wl.phases):.0f} mm from its joint; "
                        f"through {lead['n']} × Ø{lead['d']:g} in the carrier plate straight up into the board's pads"),
              ("Star point", f"the three phase ends at {wl.star:.0f}°, twisted and soldered, thin-wall PVDF heat-shrink over them "
@@ -305,7 +306,7 @@ def wiring_drawing(a: ActuatorDesign, info: DrawingInfo | None = None, asm: Stac
              "behind the stack to the next group (the crossover), close to the collar, in the lane shown.",
              "Strip the enamel of the joint ends mechanically (class 200 enamel does not solder through) before soldering; "
              f"sleeve every crossover and run in PTFE sleeving (wall {SLEEVE_WALL:g} mm).",
-             "Fit the stator on the tube with tooth 1 at the angle given, so the lead joints come under their holes.",
+             "Fit the stator on the tube with tooth 1 at the angle given, so each start run ends beside its lead hole.",
              "Push each lead through its hole from the stator side before the carrier goes on; after the board is fitted, "
              f"solder each lead into the pad of the table with the board swung out on the {LEAD_SLACK:g} mm of slack, then fold the "
              "slack beside the pad row and tie it to the carrier, not to the board.",
